@@ -8,8 +8,18 @@ import { StudioSettingPanel } from '../src/components/studio/StudioSettingPanel'
 import { StudioStonePanel } from '../src/components/studio/StudioStonePanel'
 import { StudioSizePanel } from '../src/components/studio/StudioSizePanel'
 import { StudioMetalPanel } from '../src/components/studio/StudioMetalPanel'
+import { StudioElementPanel } from '../src/components/studio/StudioElementPanel'
 import { BrandButton } from '../src/components/ui/BrandButton'
-import { addStone, newBand, type StudioSetting } from '../src/lib/studioParams'
+import {
+  addElement,
+  addStone,
+  copyStepDeg,
+  elementPayload,
+  newBand,
+  pieceRadiusMm,
+  STUDIO_MAX_ELEMENTS,
+  type StudioSetting,
+} from '../src/lib/studioParams'
 import { t } from '../src/i18n'
 import type { DesignDetail } from '../src/types/api'
 
@@ -21,8 +31,19 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 // The icon package ships ES modules only; icons draw nothing in these tests.
 jest.mock('lucide-react-native', () => new Proxy({}, { get: (_target, key) => (key === '__esModule' ? false : () => null) }))
 jest.mock('react-native-webview', () => 'WebView')
-// The 3D viewer is a WebView; the studio's own logic is what these tests drive.
-jest.mock('../src/components/studio/StudioViewer', () => ({ StudioViewer: () => null }))
+// The 3D viewer is a WebView; the studio's own logic is what these tests drive. The mock keeps the
+// props it was last given and answers the screen's handle (a drag from the list over the model).
+const mockViewer = {
+  props: {} as Record<string, any>,
+  handle: { dropHover: jest.fn(), dropEnd: jest.fn(), drop: jest.fn() },
+}
+jest.mock('../src/components/studio/StudioViewer', () => ({
+  StudioViewer: (props: Record<string, any>) => {
+    mockViewer.props = props
+    require('react').useImperativeHandle(props.ref, () => mockViewer.handle)
+    return null
+  },
+}))
 jest.mock('../src/components/studio/TryOnPlacement', () => ({ TryOnPlacement: () => null }))
 jest.mock('../src/components/chats/ChatImageViewer', () => ({ ChatImageViewer: () => null }))
 
@@ -127,6 +148,8 @@ beforeEach(() => {
 })
 
 const mounted: ReactTestRenderer[] = []
+/** The screen at the window's top; the model 100 points down it, 300 high. */
+const SCREEN_FRAMES: Record<string, number[]> = { 'studio-root': [0, 0, 400, 800], 'studio-viewer-slot': [0, 100, 400, 300] }
 
 afterEach(async () => {
   // Unmounted: the element chips' gesture detectors cancel the frame they set up their relations on.
@@ -148,6 +171,11 @@ async function renderStudio(): Promise<ReactTestRenderer> {
     )
   })
   mounted.push(tree)
+  // Where the screen and the model are in the window (the test renderer's views measure nothing).
+  for (const [testID, frame] of Object.entries(SCREEN_FRAMES)) {
+    const view = tree.root.findAll((node) => node.props.testID === testID && node.instance?.measureInWindow)[0]
+    if (view) view.instance.measureInWindow = (done: (...f: number[]) => void) => done(...frame)
+  }
   return tree
 }
 
@@ -474,5 +502,143 @@ describe('the try-on and the export say what they do (notes of 24.11)', () => {
     await press(tree, 'ייצוא')
     expect(alert.mock.calls[0][1]).toContain('STL – קובץ תלת-ממד')
     expect(alert.mock.calls[0][1]).toContain('תמונת HD – תמונה נקייה של העיצוב, בלי רקע')
+  })
+})
+
+describe('drag & drop and duplicate in the elements tab (1.12)', () => {
+  const panel = (tree: ReactTestRenderer) => tree.root.findByType(StudioElementPanel)
+  const heart = (placement: Record<string, unknown> = {}) => ({ elementCode: 'HEART', sizeMm: 6, placement })
+  const withElements = (elements: unknown[]) => {
+    saved = { ...ring(), parameters: { ...ring().parameters, elements } }
+  }
+  const earrings = (style: string, extra: Record<string, unknown> = {}) => {
+    saved = {
+      ...ring(),
+      itemType: { id: 'ear-type', code: 'EARRINGS', labelHe: 'עגילים', labelEn: 'Earrings' },
+      parameters: { size: { earringStyleCode: style }, metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K' }, ...extra },
+    }
+  }
+  /** Holds the add chip of `code`, carries it to (x, y) in the window and lets go. */
+  async function dragFromList(tree: ReactTestRenderer, code: string, x: number, y: number) {
+    await act(async () => panel(tree).props.onDragStart(code))
+    await act(async () => panel(tree).props.onDragMove(x, y))
+    await act(async () => panel(tree).props.onDragEnd(x, y))
+  }
+  const label = (tree: ReactTestRenderer) => tree.root.findAll((node) => node.props.testID === 'studio-drag-label')
+  const scroll = (tree: ReactTestRenderer) =>
+    tree.root.find((node) => node.props.testID === 'studio-panel-scroll' && 'scrollEnabled' in node.props)
+
+  it('on the elements tab a touch on the model can move the elements standing on their own, and selects one', async () => {
+    withElements([heart({ angleDeg: 200 }), { elementCode: 'LETTERS', text: 'D', placement: { onElement: 0 } }, heart({ angleDeg: 300 })])
+    const tree = await renderStudio()
+    expect(mockViewer.props.grabElements ?? null).toBeNull()
+    await openTab(tree, 'elements')
+    expect(mockViewer.props.grabElements).toEqual([0, 2])
+    await act(async () => mockViewer.props.onSelectElement(2))
+    expect(panel(tree).props.selected).toBe(2)
+    await openTab(tree, 'metal')
+    expect(mockViewer.props.grabElements ?? null).toBeNull()
+  })
+
+  it('an element dragged from the list and let go on the model goes where it landed, is selected, and is saved', async () => {
+    const tree = await renderStudio()
+    await openTab(tree, 'elements')
+    await act(async () => panel(tree).props.onDragStart('HEART'))
+    // The floating label follows the finger; the panel does not scroll meanwhile.
+    expect(label(tree).length).toBeGreaterThan(0)
+    expect(texts(tree)).toContain('לב')
+    expect(scroll(tree).props.scrollEnabled).toBe(false)
+    await act(async () => panel(tree).props.onDragMove(150, 250))
+    // In the model's own points (it is 100 points down the window).
+    expect(mockViewer.handle.dropHover).toHaveBeenCalledWith(150, 150)
+    await act(async () => panel(tree).props.onDragEnd(160, 260))
+    const expected = elementPayload(addElement('RING', [], { elementCode: 'HEART' }, 6)[0])
+    expect(mockViewer.handle.drop.mock.calls).toEqual([[160, 160, expected]])
+    expect(label(tree)).toHaveLength(0)
+    expect(scroll(tree).props.scrollEnabled).toBe(true)
+    await act(async () => mockViewer.props.onDrop({ angleDeg: 120, offsetMm: 0.5 }))
+    expect(panel(tree).props.elements).toEqual([
+      expect.objectContaining({ elementCode: 'HEART', placement: { angleDeg: 120, offsetMm: 0.5, rotationDeg: 0 } }),
+    ])
+    expect(panel(tree).props.selected).toBe(0)
+    await press(tree, 'סיימתי')
+    expect(savedParameters().elements).toEqual([
+      expect.objectContaining({ elementCode: 'HEART', placement: { angleDeg: 120, offsetMm: 0.5, rotationDeg: 0 } }),
+    ])
+  })
+
+  it('let go off the piece, outside the model, or cut short: nothing is added', async () => {
+    const tree = await renderStudio()
+    await openTab(tree, 'elements')
+    await dragFromList(tree, 'HEART', 160, 260)
+    await act(async () => mockViewer.props.onDrop({ miss: true }))
+    expect(panel(tree).props.elements).toEqual([])
+    // Over the model, then back over the panel: the place shown on the model goes.
+    await act(async () => panel(tree).props.onDragStart('HEART'))
+    await act(async () => panel(tree).props.onDragMove(150, 250))
+    mockViewer.handle.dropEnd.mockClear()
+    await act(async () => panel(tree).props.onDragMove(150, 600))
+    expect(mockViewer.handle.dropEnd).toHaveBeenCalled()
+    mockViewer.handle.drop.mockClear()
+    await act(async () => panel(tree).props.onDragEnd(150, 600))
+    expect(mockViewer.handle.drop).not.toHaveBeenCalled()
+    // A drop answer with no drop of this screen pending is ignored.
+    await act(async () => mockViewer.props.onDrop({ angleDeg: 10, offsetMm: 0 }))
+    await act(async () => panel(tree).props.onDragStart('HEART'))
+    mockViewer.handle.dropEnd.mockClear()
+    await act(async () => panel(tree).props.onDragCancel())
+    expect(mockViewer.handle.dropEnd).toHaveBeenCalled()
+    expect(label(tree)).toHaveLength(0)
+    expect(panel(tree).props.elements).toEqual([])
+  })
+
+  it('no drop beyond the most elements', async () => {
+    withElements(Array.from({ length: STUDIO_MAX_ELEMENTS }, (_, i) => heart({ angleDeg: i * 50 })))
+    const tree = await renderStudio()
+    await openTab(tree, 'elements')
+    await dragFromList(tree, 'HEART', 160, 260)
+    expect(mockViewer.handle.drop).not.toHaveBeenCalled()
+    await act(async () => mockViewer.props.onDrop({ angleDeg: 10, offsetMm: 0 }))
+    expect(panel(tree).props.elements).toHaveLength(STUDIO_MAX_ELEMENTS)
+  })
+
+  it('the first element of a drop earring goes to its fixed place (below), wherever it was let go; the next where it lands', async () => {
+    earrings('drop')
+    const tree = await renderStudio()
+    await openTab(tree, 'elements')
+    await dragFromList(tree, 'HEART', 160, 260)
+    await act(async () => mockViewer.props.onDrop({ angleDeg: 200, offsetMm: 3 }))
+    expect(panel(tree).props.elements).toEqual([
+      expect.objectContaining({ elementCode: 'HEART', placement: { angleDeg: null, offsetMm: 0, rotationDeg: 0 } }),
+    ])
+    await dragFromList(tree, 'HEART', 160, 260)
+    await act(async () => mockViewer.props.onDrop({ angleDeg: 90, offsetMm: 6 }))
+    expect(panel(tree).props.elements[1].placement).toEqual({ angleDeg: 90, offsetMm: 6, rotationDeg: 0 })
+  })
+
+  it('an element let go on the stone of a stud goes behind it', async () => {
+    earrings('stud', { stones: [{ stoneCode: 'SAPPHIRE' }] })
+    const tree = await renderStudio()
+    await openTab(tree, 'elements')
+    await dragFromList(tree, 'HEART', 160, 260)
+    await act(async () => mockViewer.props.onDrop({ angleDeg: 30, offsetMm: 0, behindHead: true }))
+    expect(panel(tree).props.elements[0].placement).toEqual({ angleDeg: 30, offsetMm: 0, rotationDeg: 0, behindHead: true })
+  })
+
+  it('duplicate: the copy goes a step along the piece from the chosen element, last, and is selected', async () => {
+    withElements([heart({ angleDeg: 100, rotationDeg: 15 }), heart({ angleDeg: 300 })])
+    const tree = await renderStudio()
+    await openTab(tree, 'elements')
+    await act(async () => panel(tree).props.onSelect(0))
+    await act(async () => panel(tree).props.onDuplicate())
+    const placement = { angleDeg: 100, offsetMm: 0, rotationDeg: 15 }
+    const step = copyStepDeg(6, pieceRadiusMm('RING', { bandWidthMm: 6 }, null, placement))
+    const elements = panel(tree).props.elements
+    expect(elements).toHaveLength(3)
+    expect(elements[2]).toEqual(expect.objectContaining({ elementCode: 'HEART', sizeMm: 6 }))
+    expect(elements[2].placement.angleDeg).toBeCloseTo(100 + step, 5)
+    expect(elements[2].placement.rotationDeg).toBe(15)
+    expect(panel(tree).props.selected).toBe(2)
+    expect(panel(tree).props.moving).toBe(false)
   })
 })

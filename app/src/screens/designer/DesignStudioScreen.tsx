@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+// The panel scrolls in the gesture handler's system, so an add chip's long-press drag takes the touch from it.
+import { ScrollView } from 'react-native-gesture-handler'
 import { useNavigation, usePreventRemove, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { HomeHeader } from '@/src/components/home/HomeHeader'
-import { StudioViewer, type StudioPlacementEvent } from '@/src/components/studio/StudioViewer'
+import {
+  StudioViewer,
+  type StudioDropResult,
+  type StudioPlacementEvent,
+  type StudioViewerHandle,
+} from '@/src/components/studio/StudioViewer'
 import { StudioTabBar, type StudioTabId } from '@/src/components/studio/StudioTabBar'
 import { StudioSizePanel } from '@/src/components/studio/StudioSizePanel'
 import { StudioMetalPanel } from '@/src/components/studio/StudioMetalPanel'
@@ -40,6 +47,7 @@ import { isDesignReadOnly } from '@/src/lib/designActions'
 import { jobRefusal, tryOnGate, withPhotoRemovedOnRefusal } from '@/src/lib/tryOn'
 import type { TryOnPlacementValue } from '@/src/lib/tryOnPlacement'
 import {
+  AUTO_PLACEMENT,
   FALLBACK_METALS,
   STUDIO_MAX_ELEMENTS,
   WRIST_MAX_CM,
@@ -47,12 +55,17 @@ import {
   addElement,
   bandWidthConflict,
   changedDrafts,
+  copyStepDeg,
+  duplicateElement,
   elementPayload,
   elementsFromParameters,
+  grabbableElements,
   inspirationUploadFromParameters,
   isNecklaceLength,
+  itemControls,
   metalFromParameters,
   noteFromParameters,
+  pieceRadiusMm,
   ringChartDiameterMm,
   settingFromParameters,
   settingSetsBand,
@@ -82,6 +95,9 @@ import type { DesignDetail } from '@/src/types/api'
 type Nav = NativeStackNavigationProp<HomeStackParamList, 'DesignStudio'>
 type TabNav = BottomTabNavigationProp<DesignerTabParamList>
 type Route = RouteProp<HomeStackParamList, 'DesignStudio'>
+
+/** How often (ms) at most the model is told where an element carried over it would go. */
+const DROP_HOVER_MS = 50
 
 const TAB_TITLE: Record<StudioTabId, TranslationKey> = {
   size: 'studioTabSize',
@@ -243,6 +259,110 @@ export function DesignStudioScreen() {
     if (event.kind === 'stone') setStonesDraft((current) => (current ? withDraggedPlacement(current, event.index, event) : current))
     else setElementsDraft((current) => (current ? withDraggedPlacement(current, event.index, event) : current))
   }
+  // The elements tab (the notes of 1.12): a touch on the model selects an element and moves those
+  // standing on their own (not in a fixed place); elsewhere it turns the view.
+  const grabElements = useMemo(
+    () => (tab === 'elements' && elementsDraft ? grabbableElements(itemType, elementsDraft, previewParameters) : null),
+    [tab, elementsDraft, itemType, previewParameters],
+  )
+
+  // An element dragged from the list onto the model: where the screen and the model are in the
+  // window (measured when the drag starts), whether the finger is over the model, and the element
+  // whose drop the model is placing.
+  const viewerHandle = useRef<StudioViewerHandle>(null)
+  const rootRef = useRef<View>(null)
+  const viewerSlotRef = useRef<View>(null)
+  type Frame = { x: number; y: number; width: number; height: number }
+  const listDrag = useRef<{ code: string; root: Frame | null; frame: Frame | null; over: boolean; hoverAt: number } | null>(null)
+  const pendingDrop = useRef<string | null>(null)
+  const [dragLabel, setDragLabel] = useState<string | null>(null)
+  const dragPos = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current
+  const inFrame = (frame: Frame | null, x: number, y: number): frame is Frame =>
+    frame != null && x >= frame.x && x <= frame.x + frame.width && y >= frame.y && y <= frame.y + frame.height
+
+  const onElementDragStart = (code: string) => {
+    const drag = { code, root: null as Frame | null, frame: null as Frame | null, over: false, hoverAt: 0 }
+    listDrag.current = drag
+    rootRef.current?.measureInWindow((x, y, width, height) => {
+      drag.root = { x, y, width, height }
+    })
+    viewerSlotRef.current?.measureInWindow((x, y, width, height) => {
+      drag.frame = { x, y, width, height }
+    })
+    const def = elementDef(code)
+    setDragLabel(def ? (locale === 'en' ? def.labelEn : def.labelHe) : code)
+  }
+  const onElementDragMove = (x: number, y: number) => {
+    const drag = listDrag.current
+    if (!drag) return
+    dragPos.setValue({ x: x - (drag.root?.x ?? 0), y: y - (drag.root?.y ?? 0) })
+    if (inFrame(drag.frame, x, y)) {
+      // Where it would go, on the model: at most every DROP_HOVER_MS.
+      const now = Date.now()
+      if (!drag.over || now - drag.hoverAt >= DROP_HOVER_MS) {
+        drag.hoverAt = now
+        viewerHandle.current?.dropHover(x - drag.frame.x, y - drag.frame.y)
+      }
+      drag.over = true
+    } else if (drag.over) {
+      drag.over = false
+      viewerHandle.current?.dropEnd()
+    }
+  }
+  const endListDrag = () => {
+    listDrag.current = null
+    setDragLabel(null)
+  }
+  const onElementDragEnd = (x: number, y: number) => {
+    const drag = listDrag.current
+    endListDrag()
+    if (!drag) return
+    const list = elementsDraft ?? []
+    if (inFrame(drag.frame, x, y) && list.length < STUDIO_MAX_ELEMENTS) {
+      // The model places it on the design with it added (its size for that place), then answers.
+      const added = addElement(itemType, list, { elementCode: drag.code }, previewSize.bandWidthMm, stonesCount)
+      pendingDrop.current = drag.code
+      viewerHandle.current?.drop(x - drag.frame.x, y - drag.frame.y, elementPayload(added[added.length - 1]))
+    } else {
+      viewerHandle.current?.dropEnd()
+    }
+  }
+  const onElementDragCancel = () => {
+    endListDrag()
+    viewerHandle.current?.dropEnd()
+  }
+  /** The model's answer to a drop: added where it landed (a fixed-place element in its place), or not at all. */
+  const onDrop = (result: StudioDropResult) => {
+    const code = pendingDrop.current
+    pendingDrop.current = null
+    if (!code || 'miss' in result) return
+    setElementsDraft((current) => {
+      const list = current ?? []
+      const slot = list.filter((element) => element.placement.onElement == null).length
+      const fixed = !itemControls(itemType, 'ELEMENT', slot, previewParameters).angle
+      const placement = fixed
+        ? AUTO_PLACEMENT
+        : { angleDeg: result.angleDeg, offsetMm: result.offsetMm, rotationDeg: 0, ...(result.behindHead ? { behindHead: true as const } : {}) }
+      const next = addElement(itemType, list, { elementCode: code }, previewSize.bandWidthMm, stonesCount, placement)
+      if (next !== list) setElementIndex(next.length - 1)
+      return next
+    })
+    setMoving(false)
+  }
+  /** A copy of the chosen element, a step along the piece from it (in its automatic place if it is). */
+  const onDuplicateElement = () => {
+    setElementsDraft((current) => {
+      const list = current ?? []
+      const source = list[elementIndex]
+      if (!source) return list
+      const step = copyStepDeg(source.sizeMm ?? 6, pieceRadiusMm(itemType, previewSize, chartDiameter, source.placement))
+      const next = duplicateElement(list, elementIndex, step)
+      if (next !== list) setElementIndex(next.length - 1)
+      return next
+    })
+    setMoving(false)
+  }
+
   const editTarget =
     moving && tab === 'stone' && stonesDraft?.[stoneIndex]
       ? { kind: 'stone' as const, index: stoneIndex }
@@ -798,7 +918,7 @@ export function DesignStudioScreen() {
   }
 
   return (
-    <View style={[styles.root, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+    <View ref={rootRef} testID="studio-root" collapsable={false} style={[styles.root, { paddingBottom: Math.max(insets.bottom, 8) }]}>
       <HomeHeader backdropColor="#F6F2FF" onBack={() => navigation.goBack()} />
       {design && tryOnPhoto ? (
         <TryOnPlacement
@@ -823,13 +943,17 @@ export function DesignStudioScreen() {
       ) : (
         <>
           <View style={styles.stage}>
-            <View style={styles.viewerSlot}>
+            <View ref={viewerSlotRef} testID="studio-viewer-slot" collapsable={false} style={styles.viewerSlot}>
             <StudioViewer
+              ref={viewerHandle}
               itemType={itemType}
               parameters={previewParameters}
               ringChartDiameterMm={chartDiameter}
               editTarget={editTarget}
               onPlacement={onPlacement}
+              grabElements={grabElements}
+              onSelectElement={setElementIndex}
+              onDrop={onDrop}
             />
             {!tab ? (
               <Pressable
@@ -858,6 +982,8 @@ export function DesignStudioScreen() {
                 </Pressable>
               </View>
               <ScrollView
+                testID="studio-panel-scroll"
+                scrollEnabled={!dragLabel}
                 style={styles.panelBody}
                 contentContainerStyle={styles.panelBodyContent}
                 keyboardShouldPersistTaps="handled"
@@ -935,6 +1061,11 @@ export function DesignStudioScreen() {
                   }}
                   moving={moving}
                   onToggleMove={() => setMoving((on) => !on)}
+                  onDuplicate={onDuplicateElement}
+                  onDragStart={onElementDragStart}
+                  onDragMove={onElementDragMove}
+                  onDragEnd={onElementDragEnd}
+                  onDragCancel={onElementDragCancel}
                 />
               ) : null}
               {tab === 'inspiration' && noteDraft != null && jewelerNotesDraft != null ? (
@@ -1003,6 +1134,18 @@ export function DesignStudioScreen() {
         </>
       )}
       <ChatImageViewer imageUri={previewUri} onClose={() => setPreviewUri(null)} />
+      {dragLabel ? (
+        // The element carried from the list, just above the finger (over the model and the panel).
+        <Animated.View
+          testID="studio-drag-label"
+          pointerEvents="none"
+          style={[styles.dragLabel, { transform: dragPos.getTranslateTransform() }]}
+        >
+          <Text style={styles.dragLabelText} numberOfLines={1}>
+            {dragLabel}
+          </Text>
+        </Animated.View>
+      ) : null}
     </View>
   )
 }
@@ -1011,6 +1154,26 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: '#FFFFFF',
+  },
+  dragLabel: {
+    position: 'absolute',
+    left: -70,
+    top: -64,
+    width: 140,
+    alignItems: 'center',
+    zIndex: 50,
+    elevation: 50,
+  },
+  dragLabelText: {
+    fontFamily: 'Heebo',
+    fontSize: 14,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    backgroundColor: colors.brand,
+    borderRadius: 18,
+    overflow: 'hidden',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
   },
   errorWrap: {
     flex: 1,
