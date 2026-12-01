@@ -436,13 +436,17 @@ export function elementsFromParameters(parameters: Record<string, unknown> | und
   })
 }
 
-/** The list with a new catalogue element (its first style, an empty text) or an uploaded picture. */
+/**
+ * The list with a new catalogue element (its first style, an empty text) or an uploaded picture,
+ * in its automatic place, or where it was dropped on the piece (`placement`).
+ */
 export function addElement(
   itemType: StudioItemType,
   list: StudioElement[],
   item: { elementCode?: string; customUploadId?: string },
   bandWidthMm: number,
   stones = 0,
+  placement: StudioPlacement = AUTO_PLACEMENT,
 ): StudioElement[] {
   if (list.length >= STUDIO_MAX_ELEMENTS) return list
   const def = elementDef(item.elementCode)
@@ -456,9 +460,42 @@ export function addElement(
         variant: def?.variants.length ? def.variants[0] : undefined,
       },
       newElementSizeMm(itemType, item.elementCode, list.length, stones, bandWidthMm),
-      { ...AUTO_PLACEMENT },
+      { ...placement },
     ),
   ]
+}
+
+/**
+ * The list with a copy of the `index`th element at its end: the same element or picture, text,
+ * style, size and turn. In its automatic place when the source is; else `stepDeg` along the piece
+ * from it, so the two do not cover each other. Never on another element nor behind an earring's
+ * head (two in one place would cover each other).
+ */
+export function duplicateElement(list: StudioElement[], index: number, stepDeg: number): StudioElement[] {
+  const source = list[index]
+  if (!source || list.length >= STUDIO_MAX_ELEMENTS) return list
+  const { angleDeg, offsetMm, rotationDeg } = source.placement
+  const angle = angleDeg == null ? null : (((angleDeg + stepDeg) % 360) + 360) % 360
+  return [...list, elementOf(source, source.sizeMm, { angleDeg: angle, offsetMm, rotationDeg })]
+}
+
+/** The radius (mm) of the circle along which the piece carries its elements (a copy's step). */
+export function pieceRadiusMm(
+  itemType: StudioItemType,
+  size: StudioSize,
+  ringDiameterMm: number | null,
+  placement: StudioPlacement,
+): number {
+  if (itemType === 'NECKLACE') return ((size.necklaceLengthCm ?? 45) * 10) / (2 * Math.PI)
+  if (itemType === 'BRACELET') return ((size.wristCircumferenceCm ?? DEFAULT_WRIST_CM) * 10) / (2 * Math.PI)
+  if (itemType === 'EARRINGS') return Math.max(placement.offsetMm, 4)
+  return (ringDiameterMm ?? 17) / 2 + 1.6
+}
+
+/** Degrees along a circle of `radiusMm` for an element of `sizeMm` and a little room (8°–60°). */
+export function copyStepDeg(sizeMm: number, radiusMm: number): number {
+  const deg = (((sizeMm + 1) / radiusMm) * 180) / Math.PI
+  return Math.round(Math.min(60, Math.max(8, deg)) * 10) / 10
 }
 
 export function elementPayload(element: StudioElement): Record<string, unknown> {
@@ -631,6 +668,26 @@ export function itemControls(
   parameters: Record<string, unknown> | undefined,
 ): PlacementControls {
   return placementControls(itemType, kind, index, pieceOf(itemType, parameters))
+}
+
+/**
+ * The elements a touch on the 3D model can pick up and move: those standing on their own (an
+ * element on another moves with it) that are not in a fixed place (a drop earring's first
+ * element, a stud's face).
+ */
+export function grabbableElements(
+  itemType: StudioItemType,
+  elements: StudioElement[],
+  parameters: Record<string, unknown> | undefined,
+): number[] {
+  const out: number[] = []
+  let slot = 0
+  elements.forEach((element, index) => {
+    if (element.placement.onElement != null) return
+    if (itemControls(itemType, 'ELEMENT', slot, parameters).angle) out.push(index)
+    slot += 1
+  })
+  return out
 }
 
 /** The angle the geometry gives an item the user has not placed. */

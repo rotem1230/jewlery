@@ -4,12 +4,16 @@ import {
   autoAngleDeg,
   bandWidthConflict,
   caratLabel,
+  copyStepDeg,
   draftsChanged,
+  duplicateElement,
   elementHosts,
   elementsFromParameters,
+  grabbableElements,
   itemControls,
   metalFromParameters,
   newBand,
+  pieceRadiusMm,
   placedOnElement,
   placementPayload,
   settingFromParameters,
@@ -22,6 +26,7 @@ import {
   viewerParameters,
   withDraggedPlacement,
   withoutElement,
+  STUDIO_MAX_ELEMENTS,
   type StudioSetting,
 } from '../src/lib/studioParams'
 import { JEWELRY_GEOMETRY_JS } from '../src/lib/jewelryGeometry.generated'
@@ -307,5 +312,79 @@ describe('an element put on another (a name in the middle of a Star of David, no
     expect(elementHosts(list, 2)).toEqual([0])
     expect(elementHosts(list, 1)).toEqual([0, 2])
     expect(elementHosts(list, 0)).toEqual([])
+  })
+})
+
+describe('drag & drop and duplicate in the elements tab (1.12)', () => {
+  const heart = addElement('RING', [], { elementCode: 'HEART' }, 3)[0]
+  const placed = (element: typeof heart, placement: Partial<typeof heart.placement>) => ({ ...element, placement: { ...element.placement, ...placement } })
+
+  it('an element dropped on the piece is added where it was dropped', () => {
+    const at = { angleDeg: 120, offsetMm: 0.5, rotationDeg: 0 }
+    const [added] = addElement('RING', [], { elementCode: 'HEART' }, 3, 0, at)
+    expect(added.placement).toEqual(at)
+    expect(added.placement).not.toBe(at)
+    // A tap still adds it in its automatic place.
+    expect(addElement('RING', [], { elementCode: 'HEART' }, 3)[0].placement).toEqual({ angleDeg: null, offsetMm: 0, rotationDeg: 0 })
+  })
+
+  it('a copy has the same element, picture, text, style, size and turn, and goes last', () => {
+    const name = { elementCode: 'LETTERS', text: 'DANA', variant: 'SCRIPT', sizeMm: 6, placement: { angleDeg: 90, offsetMm: 0.4, rotationDeg: 15 } }
+    const picture = { customUploadId: 'u1', sizeMm: null, placement: { angleDeg: null, offsetMm: 0, rotationDeg: 30 } }
+    const list = duplicateElement([name, picture], 0, 20)
+    expect(list).toHaveLength(3)
+    expect(list.slice(0, 2)).toEqual([name, picture])
+    expect(list[2]).toEqual({ ...name, placement: { angleDeg: 110, offsetMm: 0.4, rotationDeg: 15 } })
+    expect(duplicateElement([name, picture], 1, 20)[2]).toEqual(picture)
+  })
+
+  it('a copy of an element in its automatic place is automatic too; a placed one goes a step along (round the circle)', () => {
+    expect(duplicateElement([heart], 0, 30)[1].placement.angleDeg).toBeNull()
+    expect(duplicateElement([placed(heart, { angleDeg: 350 })], 0, 30)[1].placement.angleDeg).toBe(20)
+  })
+
+  it('a copy is never on another element nor behind an earring head (two would cover each other)', () => {
+    const nested = placed(heart, { angleDeg: 40, onElement: 0 })
+    const behind = placed(heart, { angleDeg: 0, offsetMm: 0, behindHead: true })
+    const copy = duplicateElement([heart, nested, behind], 1, 10)[3]
+    expect(copy.placement).toEqual({ angleDeg: 50, offsetMm: 0, rotationDeg: 0 })
+    expect(duplicateElement([heart, nested, behind], 2, 10)[3].placement).toEqual({ angleDeg: 10, offsetMm: 0, rotationDeg: 0 })
+  })
+
+  it('no copy beyond the most elements, or of an element that is not there', () => {
+    const full = Array.from({ length: STUDIO_MAX_ELEMENTS }, () => heart)
+    expect(duplicateElement(full, 0, 10)).toBe(full)
+    expect(duplicateElement([heart], 3, 10)).toEqual([heart])
+    expect(duplicateElement([heart], -1, 10)).toEqual([heart])
+  })
+
+  it('the step of a copy: the width of the element and a little more along the piece, between 8° and 60°', () => {
+    expect(copyStepDeg(6, 10)).toBeCloseTo(40.1, 5)
+    expect(copyStepDeg(2, 100)).toBe(8)
+    expect(copyStepDeg(20, 5)).toBe(60)
+  })
+
+  it('the radius along which the piece carries its elements (mm)', () => {
+    const auto = { angleDeg: null, offsetMm: 0, rotationDeg: 0 }
+    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, 17, auto)).toBeCloseTo(10.1, 5)
+    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(10.1, 5)
+    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, 20, auto)).toBeCloseTo(11.6, 5)
+    expect(pieceRadiusMm('NECKLACE', { bandWidthMm: 3, necklaceLengthCm: 50 }, null, auto)).toBeCloseTo(500 / (2 * Math.PI), 5)
+    expect(pieceRadiusMm('NECKLACE', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(450 / (2 * Math.PI), 5)
+    expect(pieceRadiusMm('BRACELET', { bandWidthMm: 3, wristCircumferenceCm: 18 }, null, auto)).toBeCloseTo(180 / (2 * Math.PI), 5)
+    expect(pieceRadiusMm('BRACELET', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(165 / (2 * Math.PI), 5)
+    expect(pieceRadiusMm('EARRINGS', { bandWidthMm: 3 }, null, { ...auto, offsetMm: 6 })).toBe(6)
+    expect(pieceRadiusMm('EARRINGS', { bandWidthMm: 3 }, null, { ...auto, offsetMm: 1 })).toBe(4)
+  })
+
+  it('the elements a touch on the model can move: standing on their own, not in a fixed place', () => {
+    const name = placed(heart, { onElement: 0 })
+    expect(grabbableElements('RING', [heart, heart], {})).toEqual([0, 1])
+    expect(grabbableElements('NECKLACE', [heart, name, heart], {})).toEqual([0, 2])
+    // A drop earring's first element hangs below; a stud without a stone has its first as the face.
+    expect(grabbableElements('EARRINGS', [heart, heart], { size: { earringStyleCode: 'drop' } })).toEqual([1])
+    expect(grabbableElements('EARRINGS', [heart, name, heart], { size: { earringStyleCode: 'stud' } })).toEqual([2])
+    expect(grabbableElements('EARRINGS', [heart], { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'DIAMOND' }] })).toEqual([0])
+    expect(grabbableElements('RING', [], {})).toEqual([])
   })
 })
