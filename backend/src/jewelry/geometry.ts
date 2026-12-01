@@ -131,6 +131,25 @@ export interface JewelryPart {
   /** Stones that let no light through (opal, lapis lazuli…). */
   opaque?: boolean;
   mesh: MeshData;
+  /**
+   * On the metal part: the triangles each element the user put on the piece was drawn with (an
+   * element put on another is drawn in its host's range; an earring element has one range per
+   * earring). The studio uses them to know which element a touch is on; the mesh is the same.
+   */
+  elementRanges?: ElementRange[];
+}
+
+/** Triangles `start` .. `start + count - 1` of the metal mesh are the `index`th element's. */
+export interface ElementRange {
+  index: number;
+  start: number;
+  count: number;
+}
+
+/** The element whose triangles include `triangle` (a raycast hit's face), or null for none. */
+export function elementOfTriangle(ranges: ElementRange[] | undefined, triangle: number): number | null {
+  const range = ranges?.find((r) => triangle >= r.start && triangle < r.start + r.count);
+  return range ? range.index : null;
 }
 
 export interface JewelryModel {
@@ -1812,6 +1831,16 @@ function nestOnBand(set: PartSet, spec: JewelrySpec, host: number, hostSize: num
 class PartSet {
   metal = new MeshBuilder();
   private stones = new Map<string, { mesh: MeshBuilder; color: string; opaque: boolean }>();
+  private ranges: ElementRange[] = [];
+
+  /** Draws the `index`th element (and what is put on it) with `build`, noting its metal triangles. */
+  element<T>(index: number, build: () => T): T {
+    const start = this.metal.indices.length / 3;
+    const out = build();
+    const count = this.metal.indices.length / 3 - start;
+    if (count > 0) this.ranges.push({ index, start, count });
+    return out;
+  }
 
   /** The mesh of the stones of one colour (opaque stones apart). */
   stone(color: string, opaque: boolean): MeshBuilder {
@@ -1825,7 +1854,9 @@ class PartSet {
   }
 
   parts(metalCode: string): JewelryPart[] {
-    const out: JewelryPart[] = [{ material: 'metal', code: metalCode, mesh: this.metal.data() }];
+    const metal: JewelryPart = { material: 'metal', code: metalCode, mesh: this.metal.data() };
+    if (this.ranges.length) metal.elementRanges = this.ranges.map((r) => ({ ...r }));
+    const out: JewelryPart[] = [metal];
     this.stones.forEach((entry) => {
       if (entry.mesh.indices.length) out.push({ material: 'stone', code: entry.color, ...(entry.opaque ? { opaque: true } : {}), mesh: entry.mesh.data() });
     });
@@ -2241,8 +2272,10 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
     // An element put on another is drawn on it, below.
     if (!standsAlone(element)) return;
     const z = shank === 'SINGLE' ? clamp(element.offsetMm, -w / 2, w / 2) : onShank(spec, a, element.offsetMm, 0);
-    bandElement(set.metal, element, size, ro, a, z);
-    nestOnBand(set, spec, index, size, ro, a, z);
+    set.element(index, () => {
+      bandElement(set.metal, element, size, ro, a, z);
+      nestOnBand(set, spec, index, size, ro, a, z);
+    });
   });
 }
 
@@ -2349,8 +2382,11 @@ function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3,
   // Elements put on another hang on it, not on the chain.
   let elements = spec.elements.filter(standsAlone);
   const hang = (element: ElementSpec, p: Vec3, size: number) => {
-    const frame = charm(set, element, p, norm(sub(p, centre)), size);
-    nestOnFlat(set, spec, spec.elements.indexOf(element), frame, size);
+    const index = spec.elements.indexOf(element);
+    set.element(index, () => {
+      const frame = charm(set, element, p, norm(sub(p, centre)), size);
+      nestOnFlat(set, spec, index, frame, size);
+    });
   };
   if (main) {
     const size = stoneSize(main, spec.itemType === 'NECKLACE' ? 6 : 5);
@@ -2424,9 +2460,12 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
   const base: Vec3 = [offsetX, 0, 0];
   const FACING = { x: [1, 0, 0] as Vec3, y: [0, 1, 0] as Vec3, z: [0, 0, 1] as Vec3 };
   const face = (el: ElementSpec, origin: Vec3, size: number) => {
-    const frame: Frame = { origin, ...FACING };
-    flatElement(set.metal, frame, el, size);
-    nestOnFlat(set, spec, spec.elements.indexOf(el), frame, size);
+    const index = spec.elements.indexOf(el);
+    set.element(index, () => {
+      const frame: Frame = { origin, ...FACING };
+      flatElement(set.metal, frame, el, size);
+      nestOnFlat(set, spec, index, frame, size);
+    });
   };
   // Further stones and elements go around the centre where the user put them.
   const orbit = (angle: number, offset: number, fallback: number): Vec3 => {
@@ -2501,8 +2540,11 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
     if (main) torus(set.metal, add(base, [0, y - 1.1, 0]), [0, 1, 0], [0, 0, 1], 1.1, 0.35, 20);
     const anchor = main ? y - 2.2 : 0;
     const size = elementSize(element, 9);
-    const frame = charm(set, element, add(base, [0, anchor, 0]), [0, -1, 0], size);
-    nestOnFlat(set, spec, spec.elements.indexOf(element), frame, size);
+    const index = spec.elements.indexOf(element);
+    set.element(index, () => {
+      const frame = charm(set, element, add(base, [0, anchor, 0]), [0, -1, 0], size);
+      nestOnFlat(set, spec, index, frame, size);
+    });
   } else if (!main) {
     // A polished metal teardrop.
     const tear: P2[] = [];

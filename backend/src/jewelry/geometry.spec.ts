@@ -2,6 +2,7 @@ import { ELEMENTS, SETTINGS, bandMetalThicknessMm, placementControls } from './c
 import {
   buildJewelry,
   dragPlacement,
+  elementOfTriangle,
   modelBounds,
   placementFromPoint,
   ringInnerDiameterMm,
@@ -780,5 +781,87 @@ describe('the client notes of 24.11: an element put on another (a name in the mi
     const spec = specFromParameters('NECKLACE', { elements: [{}, star, name({ onElement: 1 })] });
     expect(spec.elements.map((e) => e.code)).toEqual(['STAR_OF_DAVID', 'LETTERS']);
     expect(spec.elements[1].onElement).toBe(0);
+  });
+});
+
+describe('element ranges for the studio: which element a touch on the metal is on', () => {
+  const heart = (placement: Record<string, unknown> = {}) => ({ elementCode: 'HEART', sizeMm: 7, placement });
+  const star = { elementCode: 'STAR_OF_DAVID', variant: 'OPENWORK', sizeMm: 8, placement: { angleDeg: 270 } };
+  const name = { elementCode: 'LETTERS', text: 'D', placement: { onElement: 0 } };
+  const ring = (elements: unknown[]) =>
+    buildJewelry(specFromParameters('RING', { size: { standard: 'IL', sizeCode: '54', bandWidthMm: 6 }, elements }));
+  const metalOf = (model: JewelryModel) => model.parts.find((p) => p.material === 'metal')!;
+  const metalTriangles = (model: JewelryModel) => metalOf(model).mesh.indices.length / 3;
+  /** The metal's ranges, checked: inside the mesh, not overlapping, each found by its first and last triangle. */
+  const rangesOf = (model: JewelryModel) => {
+    const ranges = metalOf(model).elementRanges ?? [];
+    const total = metalTriangles(model);
+    const sorted = [...ranges].sort((a, b) => a.start - b.start);
+    sorted.forEach((r, i) => {
+      expect(r.count).toBeGreaterThan(0);
+      expect(r.start).toBeGreaterThanOrEqual(0);
+      expect(r.start + r.count).toBeLessThanOrEqual(total);
+      if (i > 0) expect(r.start).toBeGreaterThanOrEqual(sorted[i - 1].start + sorted[i - 1].count);
+      expect(elementOfTriangle(ranges, r.start)).toBe(r.index);
+      expect(elementOfTriangle(ranges, r.start + r.count - 1)).toBe(r.index);
+      // Just past the range: another element's range that starts there, or no element.
+      const after = elementOfTriangle(ranges, r.start + r.count);
+      expect(after === null || sorted.some((o) => o.start === r.start + r.count && o.index === after)).toBe(true);
+    });
+    expect(elementOfTriangle(ranges, total)).toBeNull();
+    expect(elementOfTriangle(ranges, -1)).toBeNull();
+    model.parts.filter((p) => p.material !== 'metal').forEach((p) => expect(p.elementRanges).toBeUndefined());
+    return ranges;
+  };
+
+  it('a ring: one range per element, exactly the triangles the element adds; the band is no element', () => {
+    const bare = ring([]);
+    const one = ring([heart({ angleDeg: 200 })]);
+    const two = ring([heart({ angleDeg: 200 }), heart({ angleDeg: 330 })]);
+    expect(metalOf(bare).elementRanges).toBeUndefined();
+    const [r] = rangesOf(one);
+    expect(r).toEqual({ index: 0, start: expect.any(Number), count: metalTriangles(one) - metalTriangles(bare) });
+    expect(rangesOf(two).map((x) => x.index)).toEqual([0, 1]);
+    expect(elementOfTriangle(rangesOf(two), 0)).toBeNull();
+    expect(elementOfTriangle(undefined, 0)).toBeNull();
+  });
+
+  it('an element put on another has no range of its own: its triangles are in the host range', () => {
+    const withStar = ring([star]);
+    const nested = ring([star, name]);
+    const [alone] = rangesOf(withStar);
+    const ranges = rangesOf(nested);
+    expect(ranges.map((x) => x.index)).toEqual([0]);
+    expect(ranges[0].count - alone.count).toBe(metalTriangles(nested) - metalTriangles(withStar));
+    expect(ranges[0].count - alone.count).toBeGreaterThan(0);
+  });
+
+  it('a necklace and a bracelet: a range per hanging element, a stone station is no element', () => {
+    const necklace = buildJewelry(specFromParameters('NECKLACE', { size: { necklaceLengthCm: 45 }, elements: [{ ...star, sizeMm: 16 }, heart({ angleDeg: 200 })] }));
+    expect(rangesOf(necklace).map((x) => x.index)).toEqual([0, 1]);
+    const params = { size: { wristCircumferenceCm: 16 }, stones: [{ stoneCode: 'RUBY' }] };
+    const bracelet = buildJewelry(specFromParameters('BRACELET', { ...params, elements: [heart({ angleDeg: 120 })] }));
+    const bare = buildJewelry(specFromParameters('BRACELET', params));
+    const [r] = rangesOf(bracelet);
+    expect(r).toEqual({ index: 0, start: expect.any(Number), count: metalTriangles(bracelet) - metalTriangles(bare) });
+  });
+
+  it('earrings: each element is drawn on both earrings, so it has two ranges', () => {
+    // With a stone head (a stud without stone or element shows a metal ball instead).
+    const studParams = { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'SAPPHIRE', sizeMm: 5 }] };
+    const stud = buildJewelry(specFromParameters('EARRINGS', { ...studParams, elements: [heart({ angleDeg: 90, offsetMm: 6 })] }));
+    const bare = buildJewelry(specFromParameters('EARRINGS', studParams));
+    const ranges = rangesOf(stud);
+    expect(ranges.map((x) => x.index)).toEqual([0, 0]);
+    expect(ranges[0].count + ranges[1].count).toBe(metalTriangles(stud) - metalTriangles(bare));
+    const drop = buildJewelry(
+      specFromParameters('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }], elements: [heart(), { ...star, sizeMm: 16 }] }),
+    );
+    expect(rangesOf(drop).map((x) => x.index)).toEqual([0, 1, 0, 1]);
+  });
+
+  it('turning the model for the view keeps the ranges', () => {
+    const model = ring([heart({ angleDeg: 200 }), heart({ angleDeg: 330 })]);
+    expect(metalOf(turnedModel(model, 0.5)).elementRanges).toEqual(metalOf(model).elementRanges);
   });
 });
