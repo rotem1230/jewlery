@@ -47,7 +47,6 @@ import { isDesignReadOnly } from '@/src/lib/designActions'
 import { jobRefusal, tryOnGate, withPhotoRemovedOnRefusal } from '@/src/lib/tryOn'
 import type { TryOnPlacementValue } from '@/src/lib/tryOnPlacement'
 import {
-  AUTO_PLACEMENT,
   FALLBACK_METALS,
   STUDIO_MAX_ELEMENTS,
   WRIST_MAX_CM,
@@ -337,14 +336,16 @@ export function DesignStudioScreen() {
     pendingDrop.current = null
     if (!code || 'miss' in result) return
     setElementsDraft((current) => {
-      const list = current ?? []
-      const slot = list.filter((element) => element.placement.onElement == null).length
+      // The tab was closed (cancelled / done) before the answer came: nothing to add it to.
+      if (!current) return current
+      const added = addElement(itemType, current, { elementCode: code }, previewSize.bandWidthMm, stonesCount)
+      if (added === current) return current
+      const slot = current.filter((element) => element.placement.onElement == null).length
       const fixed = !itemControls(itemType, 'ELEMENT', slot, previewParameters).angle
-      const placement = fixed
-        ? AUTO_PLACEMENT
-        : { angleDeg: result.angleDeg, offsetMm: result.offsetMm, rotationDeg: 0, ...(result.behindHead ? { behindHead: true as const } : {}) }
-      const next = addElement(itemType, list, { elementCode: code }, previewSize.bandWidthMm, stonesCount, placement)
-      if (next !== list) setElementIndex(next.length - 1)
+      // Placed as a drag on the model places it: the angle 0-360°, an earring's distance up to what
+      // the server takes (the geometry answers -180..180° and any distance).
+      const next = fixed ? added : withDraggedPlacement(added, added.length - 1, result)
+      setElementIndex(next.length - 1)
       return next
     })
     setMoving(false)

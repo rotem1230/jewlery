@@ -5,6 +5,8 @@ import { colors } from '@/src/theme/tokens'
 
 /** How long (ms) a finger holds an add chip before moving it drags the element (a quick swipe scrolls). */
 export const ADD_CHIP_LONG_PRESS_MS = 250
+/** How far (points) a held finger may wander and still count as a (slow) tap when let go. */
+const SLOW_TAP_SLOP = 10
 
 type DraggableAddChipProps = {
   /** The element's code: names the chip's gestures (`studio-add-tap-…`, `studio-add-drag-…`). */
@@ -30,6 +32,8 @@ type DraggableAddChipProps = {
 export function DraggableAddChip(props: DraggableAddChipProps) {
   const latest = useRef(props)
   latest.current = props
+  /** Where the held finger started, and whether it has moved away since (a drag, not a slow tap). */
+  const held = useRef({ x: 0, y: 0, moved: false })
   const { id, label, disabled = false } = props
 
   const pan = usePanGesture({
@@ -38,13 +42,22 @@ export function DraggableAddChip(props: DraggableAddChipProps) {
     disableReanimated: true,
     activateAfterLongPress: ADD_CHIP_LONG_PRESS_MS,
     onActivate: (event) => {
+      held.current = { x: event.absoluteX, y: event.absoluteY, moved: false }
       latest.current.onDragStart()
       latest.current.onDragMove(event.absoluteX, event.absoluteY)
     },
-    onUpdate: (event) => latest.current.onDragMove(event.absoluteX, event.absoluteY),
+    onUpdate: (event) => {
+      const start = held.current
+      if (Math.hypot(event.absoluteX - start.x, event.absoluteY - start.y) > SLOW_TAP_SLOP) start.moved = true
+      latest.current.onDragMove(event.absoluteX, event.absoluteY)
+    },
     onDeactivate: (event) => {
       if (event.canceled) latest.current.onDragCancel()
-      else latest.current.onDragEnd(event.absoluteX, event.absoluteY)
+      else if (!held.current.moved) {
+        // Held past the long press but let go where it was: a slow tap adds it, as a tap does.
+        latest.current.onDragCancel()
+        latest.current.onAdd()
+      } else latest.current.onDragEnd(event.absoluteX, event.absoluteY)
     },
   })
   const tap = useTapGesture({

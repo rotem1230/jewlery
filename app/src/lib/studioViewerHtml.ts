@@ -127,7 +127,7 @@ let grab = null;
 /** The metal mesh shown, and its elements' triangles (from the shared geometry). */
 let metalMesh = null;
 let metalRanges = null;
-/** The middle of each element range, in the piece's own frame: [{ index, point }]. */
+/** The middle of each element range, in the piece's own frame, and half its size: [{ index, point, radius }]. */
 let anchors = [];
 /** The last design message: a drop is placed on it with the new element added. */
 let lastDesign = null;
@@ -202,8 +202,20 @@ function screenOf(local) {
   return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height, front: v.z < 1 };
 }
 /**
- * The element under a finger: the one whose triangles it touches, else the one whose middle is
- * nearest within GRAB_TOLERANCE points (one a drag can move first). Null: none.
+ * Whether an element's middle (a: { index, point, radius }, s: its place on the screen) is in
+ * sight: the first thing on the piece along the ray to it is the element itself, or nothing nearer
+ * than the element. An element on the far side, behind the band, is not.
+ */
+function anchorVisible(a, s) {
+  const hit = rayAt(s);
+  if (!hit) return true;
+  if (hit.object === metalMesh && metalRanges && GEO.elementOfTriangle && GEO.elementOfTriangle(metalRanges, hit.faceIndex) === a.index) return true;
+  const world = pieceGroup.localToWorld(a.point.clone());
+  return hit.distance >= camera.position.distanceTo(world) - a.radius;
+}
+/**
+ * The element under a finger: the one whose triangles it touches, else the one in sight whose
+ * middle is nearest within GRAB_TOLERANCE points (one a drag can move first). Null: none.
  */
 function elementAt(p) {
   const hit = rayAt(p);
@@ -218,6 +230,7 @@ function elementAt(p) {
     if (!s.front) return;
     const d = Math.hypot(s.x - p.x, s.y - p.y);
     if (d > GRAB_TOLERANCE) return;
+    if (!anchorVisible(a, s)) return;
     if (!best || d < best.d) best = { index: a.index, d: d };
     if (grabList && grabList.indexOf(a.index) >= 0 && (!bestMovable || d < bestMovable.d)) bestMovable = { index: a.index, d: d };
   });
@@ -471,15 +484,15 @@ function frame(force) {
   applyCamera();
 }
 
-/** The middle of the box round an element range's triangles, in the piece's own frame. */
-function rangeMiddle(mesh, range) {
+/** The box round an element range's triangles, in the piece's own frame: its middle and half its diagonal. */
+function rangeAnchor(mesh, range) {
   const box = new THREE.Box3();
   const v = new THREE.Vector3();
   for (let i = range.start * 3; i < (range.start + range.count) * 3; i++) {
     const k = mesh.indices[i] * 3;
     box.expandByPoint(v.set(mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2]));
   }
-  return box.getCenter(new THREE.Vector3());
+  return { index: range.index, point: box.getCenter(new THREE.Vector3()), radius: box.getSize(v).length() / 2 };
 }
 
 function setDesign(msg) {
@@ -499,7 +512,7 @@ function setDesign(msg) {
     if (part.material === 'metal' && !metalMesh) {
       metalMesh = mesh;
       metalRanges = part.elementRanges || null;
-      anchors = (metalRanges || []).map(function (r) { return { index: r.index, point: rangeMiddle(part.mesh, r) }; });
+      anchors = (metalRanges || []).map(function (r) { return rangeAnchor(part.mesh, r); });
     }
   });
   // A ring stands with its head on top wherever its centre stone was put, so turning the view and

@@ -121,6 +121,12 @@ describe('the 3D model in the elements tab: touching and dropping elements (1.12
     expect(html).not.toContain('DROP_RINGS')
   })
 
+  it('an element hidden behind the piece is not picked up by a touch near where it would be', () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    expect(html).toContain('function anchorVisible(a, s)')
+    expect(html).toContain('if (!anchorVisible(a, s)) return;')
+  })
+
   it('an element picked up on the model follows the finger near the piece too (a chain is a pixel or two wide)', () => {
     const html = studioViewerHtml({ itemType: 'NECKLACE' })
     // The picked-up element is placed with the drop's tolerance; the edit drag (the toggle) as before.

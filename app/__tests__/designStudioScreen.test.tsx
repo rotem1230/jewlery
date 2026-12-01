@@ -616,6 +616,29 @@ describe('drag & drop and duplicate in the elements tab (1.12)', () => {
     expect(panel(tree).props.elements[1].placement).toEqual({ angleDeg: 90, offsetMm: 6, rotationDeg: 0 })
   })
 
+  it('an earring drop below the centre or far out is saved in the range the server takes (0-360°, up to 15 mm)', async () => {
+    earrings('stud', { stones: [{ stoneCode: 'SAPPHIRE' }] })
+    const tree = await renderStudio()
+    await openTab(tree, 'elements')
+    await dragFromList(tree, 'HEART', 160, 260)
+    // What the shared geometry answers for a drop on the bottom of the earring.
+    await act(async () => mockViewer.props.onDrop({ angleDeg: -90, offsetMm: 19.6 }))
+    expect(panel(tree).props.elements[0].placement).toEqual({ angleDeg: 270, offsetMm: 15, rotationDeg: 0 })
+    await press(tree, 'סיימתי')
+    expect(savedParameters().elements).toEqual([expect.objectContaining({ placement: { angleDeg: 270, offsetMm: 15, rotationDeg: 0 } })])
+  })
+
+  it('a drop answer after the tab was cancelled changes nothing (the saved elements stay)', async () => {
+    withElements([heart({ angleDeg: 200 })])
+    const tree = await renderStudio()
+    await openTab(tree, 'elements')
+    await dragFromList(tree, 'HEART', 160, 260)
+    await press(tree, t('cancel'))
+    await act(async () => mockViewer.props.onDrop({ angleDeg: 10, offsetMm: 0 }))
+    // The model still shows the saved design: the one saved heart, not a list of the dropped one only.
+    expect(mockViewer.props.parameters.elements).toEqual([heart({ angleDeg: 200 })])
+  })
+
   it('an element let go on the stone of a stud goes behind it', async () => {
     earrings('stud', { stones: [{ stoneCode: 'SAPPHIRE' }] })
     const tree = await renderStudio()

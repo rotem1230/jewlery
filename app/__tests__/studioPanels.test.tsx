@@ -524,6 +524,24 @@ describe('drag & drop and duplicate in the elements tab (1.12)', () => {
     expect(props.onAdd).not.toHaveBeenCalled()
   })
 
+  it('held past the long press but not moved (a slow tap): the element is added, nothing is let go on the model', async () => {
+    const props = panelProps()
+    await render(<StudioElementPanel {...props} elements={[heart]} selected={0} />)
+    await act(async () =>
+      drag(first.code, [
+        { state: State.BEGAN, absoluteX: 100, absoluteY: 600 },
+        { state: State.ACTIVE, absoluteX: 100, absoluteY: 600 },
+        { absoluteX: 103, absoluteY: 598 },
+        { state: State.END, absoluteX: 103, absoluteY: 598 },
+      ]),
+    )
+    expect(props.onAdd.mock.calls).toEqual([[first.code]])
+    expect(props.onSelect).toHaveBeenCalledWith(1)
+    expect(props.onDragEnd).not.toHaveBeenCalled()
+    // The floating label goes.
+    expect(props.onDragCancel).toHaveBeenCalledTimes(1)
+  })
+
   it('a drag cut short (the system took the touch) lets nothing go', async () => {
     const props = panelProps()
     await render(<StudioElementPanel {...props} elements={[]} selected={0} />)
