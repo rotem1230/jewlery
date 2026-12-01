@@ -1,11 +1,14 @@
 import { Text, TextInput, View } from 'react-native'
 import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
+import { GestureHandlerRootView, State } from 'react-native-gesture-handler'
+import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils'
 import { StudioElementPanel } from '../src/components/studio/StudioElementPanel'
 import { StudioSettingPanel } from '../src/components/studio/StudioSettingPanel'
 import { StudioStonePanel } from '../src/components/studio/StudioStonePanel'
 import { placementFromMessage, StudioViewer } from '../src/components/studio/StudioViewer'
 import { StudioSizePanel } from '../src/components/studio/StudioSizePanel'
-import { addElement, addStone, newBand, type StudioElement, type StudioSetting, type StudioSize, type StudioStone } from '../src/lib/studioParams'
+import { ELEMENTS, ELEMENT_CATEGORIES } from '../src/lib/jewelryCatalog.generated'
+import { addElement, addStone, newBand, STUDIO_MAX_ELEMENTS, type StudioElement, type StudioSetting, type StudioSize, type StudioStone } from '../src/lib/studioParams'
 
 jest.mock('nativewind/jsx-runtime', () => require('react/jsx-runtime'))
 jest.mock('react-native-css-interop/jsx-runtime', () => require('react/jsx-runtime'))
@@ -14,11 +17,26 @@ jest.mock('react-native-webview', () => 'WebView')
 
 jest.setTimeout(60_000)
 
+/** In the gesture handler's root view, as the app is (the add chips' drag needs it). */
+function rooted(element: React.ReactElement): React.ReactElement {
+  return <GestureHandlerRootView>{element}</GestureHandlerRootView>
+}
+
+const mounted: ReactTestRenderer[] = []
+// Unmounted after each test: the chips' gesture detectors cancel the frame they set up their
+// relations on, which would otherwise run after the test environment is gone.
+afterEach(async () => {
+  await act(async () => {
+    mounted.splice(0).forEach((tree) => tree.unmount())
+  })
+})
+
 async function render(element: React.ReactElement): Promise<ReactTestRenderer> {
   let tree!: ReactTestRenderer
   await act(async () => {
-    tree = renderer.create(element)
+    tree = renderer.create(rooted(element))
   })
+  mounted.push(tree)
   return tree
 }
 
@@ -161,7 +179,7 @@ describe('the elements tab', () => {
     })
     expect(elements[0].text).toBe('DANA')
     await act(async () => {
-      tree.update(<StudioElementPanel {...props} elements={elements} selected={1} />)
+      tree.update(rooted(<StudioElementPanel {...props} elements={elements} selected={1} />))
     })
     await press(pressableWithText(tree, 'כנף אחת'))
     expect(elements[1].variant).toBe('SINGLE')
@@ -227,13 +245,13 @@ describe('the elements tab', () => {
     expect(typeof elements[0].placement.angleDeg).toBe('number')
     expect(elements[0].placement.behindHead).toBeUndefined()
     await act(async () => {
-      tree.update(<StudioElementPanel {...props} parameters={stud} elements={elements} selected={0} />)
+      tree.update(rooted(<StudioElementPanel {...props} parameters={stud} elements={elements} selected={0} />))
     })
     expect(texts(tree)).toContain('אוטומטי')
     await press(pressableWithText(tree, 'למרכז, מאחורי האבן'))
     expect(elements[0].placement).toMatchObject({ offsetMm: 0, behindHead: true })
     await act(async () => {
-      tree.update(<StudioElementPanel {...props} parameters={stud} elements={elements} selected={0} />)
+      tree.update(rooted(<StudioElementPanel {...props} parameters={stud} elements={elements} selected={0} />))
     })
     expect(texts(tree)).toContain('במרכז, מאחורי האבן')
     // Moving it out again takes it from behind the stone.
@@ -269,7 +287,7 @@ describe('the setting tab', () => {
     await press(pressableWithText(tree, 'פאווה – 2 שורות ומעלה (Pavé)'))
     expect(value.band).toMatchObject({ settingCode: 'PAVE', stoneCode: 'DIAMOND', rows: 2, stoneSizeMm: 1.5 })
     await act(async () => {
-      tree.update(<StudioSettingPanel {...props} value={value} />)
+      tree.update(rooted(<StudioSettingPanel {...props} value={value} />))
     })
     await press(pressableWithText(tree, '3'))
     expect(value.band?.rows).toBe(3)
@@ -406,7 +424,7 @@ describe('combining elements (notes of 24.11)', () => {
     // Too big for the star (10 of 16 mm): made to fit inside it.
     expect(elements[1].sizeMm).toBe(7)
     await act(async () => {
-      tree.update(<StudioElementPanel {...props} elements={elements} selected={1} />)
+      tree.update(rooted(<StudioElementPanel {...props} elements={elements} selected={1} />))
     })
     const texts = tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join(''))
     expect(texts).toContain('במרכז מגן דוד')
@@ -436,5 +454,98 @@ describe('combining elements (notes of 24.11)', () => {
     expect(() => slider(tree, 'הזזה לאורך התכשיט')).toThrow()
     expect(() => slider(tree, 'מרחק מהמרכז')).toThrow()
     expect(() => slider(tree, 'סיבוב על הציר')).not.toThrow()
+  })
+})
+
+describe('drag & drop and duplicate in the elements tab (1.12)', () => {
+  // An element of the category the tab opens on.
+  const first = ELEMENTS.find((def) => def.category === ELEMENT_CATEGORIES[0].code)!
+  const heart = addElement('RING', [], { elementCode: 'HEART' }, 3)[0]
+  const full = Array.from({ length: STUDIO_MAX_ELEMENTS }, () => heart)
+  const panelProps = () => ({
+    itemType: 'RING' as const,
+    onChange: jest.fn(),
+    onAdd: jest.fn(),
+    onUpload: jest.fn(),
+    offered: [],
+    parameters: {},
+    bandWidthMm: 3,
+    onSelect: jest.fn(),
+    moving: false,
+    onToggleMove: jest.fn(),
+    onDuplicate: jest.fn(),
+    onDragStart: jest.fn(),
+    onDragMove: jest.fn(),
+    onDragEnd: jest.fn(),
+    onDragCancel: jest.fn(),
+  })
+  const tap = (code: string) => fireGestureHandler(getByGestureTestId(`studio-add-tap-${code}`))
+  const drag = (code: string, events: Array<Record<string, number>>) => fireGestureHandler(getByGestureTestId(`studio-add-drag-${code}`), events)
+
+  it('the chosen element has a duplicate button beside remove, off at the most elements', async () => {
+    const props = panelProps()
+    const tree = await render(<StudioElementPanel {...props} elements={[heart]} selected={0} />)
+    await press(pressableWithText(tree, 'שכפול'))
+    expect(props.onDuplicate).toHaveBeenCalledTimes(1)
+    expect(pressableWithText(tree, 'שכפול').props.disabled).toBe(false)
+    await act(async () => {
+      tree.update(rooted(<StudioElementPanel {...props} elements={full} selected={0} />))
+    })
+    expect(pressableWithText(tree, 'שכפול').props.disabled).toBe(true)
+  })
+
+  it('says how to add: hold and drag onto the piece, or tap; a tap adds the element once and selects it', async () => {
+    const props = panelProps()
+    const tree = await render(<StudioElementPanel {...props} elements={[heart]} selected={0} />)
+    const texts = tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join(''))
+    expect(texts).toContain('לחיצה ארוכה וגרירה אל התכשיט — או לחיצה להוספה')
+    await act(async () => tap(first.code))
+    expect(props.onAdd.mock.calls).toEqual([[first.code]])
+    expect(props.onSelect).toHaveBeenCalledWith(1)
+    expect(props.onDragStart).not.toHaveBeenCalled()
+  })
+
+  it('a long press then a drag carries the element (window points) and lets it go, without adding it by tap', async () => {
+    const props = panelProps()
+    await render(<StudioElementPanel {...props} elements={[]} selected={0} />)
+    await act(async () =>
+      drag(first.code, [
+        { state: State.BEGAN, absoluteX: 100, absoluteY: 600 },
+        { state: State.ACTIVE, absoluteX: 100, absoluteY: 600 },
+        { absoluteX: 120, absoluteY: 300 },
+        { state: State.END, absoluteX: 130, absoluteY: 250 },
+      ]),
+    )
+    expect(props.onDragStart.mock.calls).toEqual([[first.code]])
+    expect(props.onDragMove).toHaveBeenCalledWith(100, 600)
+    expect(props.onDragMove).toHaveBeenLastCalledWith(120, 300)
+    expect(props.onDragEnd.mock.calls).toEqual([[130, 250]])
+    expect(props.onDragCancel).not.toHaveBeenCalled()
+    expect(props.onAdd).not.toHaveBeenCalled()
+  })
+
+  it('a drag cut short (the system took the touch) lets nothing go', async () => {
+    const props = panelProps()
+    await render(<StudioElementPanel {...props} elements={[]} selected={0} />)
+    await act(async () =>
+      drag(first.code, [
+        { state: State.BEGAN, absoluteX: 100, absoluteY: 600 },
+        { state: State.ACTIVE, absoluteX: 100, absoluteY: 600 },
+        { state: State.CANCELLED, absoluteX: 110, absoluteY: 500 },
+      ]),
+    )
+    expect(props.onDragCancel).toHaveBeenCalledTimes(1)
+    expect(props.onDragEnd).not.toHaveBeenCalled()
+  })
+
+  it('at the most elements the chips neither add nor drag', async () => {
+    const props = panelProps()
+    const tree = await render(<StudioElementPanel {...props} elements={full} selected={0} />)
+    await act(async () => tap(first.code))
+    await act(async () => drag(first.code, [{ state: State.BEGAN }, { state: State.ACTIVE }, { state: State.END }]))
+    expect(props.onAdd).not.toHaveBeenCalled()
+    expect(props.onDragStart).not.toHaveBeenCalled()
+    const chip = tree.root.find((node) => node.props.accessibilityLabel === `+ ${first.labelHe}` && node.props.accessibilityState)
+    expect(chip.props.accessibilityState).toEqual({ disabled: true })
   })
 })

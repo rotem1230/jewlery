@@ -1,5 +1,6 @@
 import { Alert, Text, type AlertButton } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
+import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { getDesign, lockDesign, unlockDesign, updateDesign } from '../src/api/designs'
 import { DesignStudioScreen } from '../src/screens/designer/DesignStudioScreen'
 import { StudioTabBar, type StudioTabId } from '../src/components/studio/StudioTabBar'
@@ -125,16 +126,28 @@ beforeEach(() => {
   delete mockRouteParams.start
 })
 
-afterEach(() => {
+const mounted: ReactTestRenderer[] = []
+
+afterEach(async () => {
+  // Unmounted: the element chips' gesture detectors cancel the frame they set up their relations on.
+  await act(async () => {
+    mounted.splice(0).forEach((tree) => tree.unmount())
+  })
   jest.clearAllMocks()
   alert.mockRestore()
 })
 
+/** The screen in the gesture handler's root view, as the app shows it. */
 async function renderStudio(): Promise<ReactTestRenderer> {
   let tree!: ReactTestRenderer
   await act(async () => {
-    tree = renderer.create(<DesignStudioScreen />)
+    tree = renderer.create(
+      <GestureHandlerRootView>
+        <DesignStudioScreen />
+      </GestureHandlerRootView>,
+    )
   })
+  mounted.push(tree)
   return tree
 }
 

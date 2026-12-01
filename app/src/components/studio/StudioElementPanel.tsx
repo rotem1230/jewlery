@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { DraggableAddChip } from '@/src/components/studio/DraggableAddChip'
 import { StudioChips } from '@/src/components/studio/StudioChips'
 import { StudioPlacementControls } from '@/src/components/studio/StudioPlacementControls'
 import { StudioSlider } from '@/src/components/studio/StudioSlider'
@@ -40,6 +41,13 @@ type StudioElementPanelProps = {
   onSelect: (index: number) => void
   moving: boolean
   onToggleMove: () => void
+  /** Duplicates the chosen element (the screen places the copy and selects it). */
+  onDuplicate?: () => void
+  /** An add chip held and dragged (its element's code); the screen shows it and drops it on the piece. */
+  onDragStart?: (elementCode: string) => void
+  onDragMove?: (x: number, y: number) => void
+  onDragEnd?: (x: number, y: number) => void
+  onDragCancel?: () => void
 }
 
 /** Custom pictures and the older round initial: no sheet range of their own. */
@@ -63,6 +71,11 @@ export function StudioElementPanel({
   onSelect,
   moving,
   onToggleMove,
+  onDuplicate,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  onDragCancel,
 }: StudioElementPanelProps) {
   const { t, locale } = useTranslation()
   const en = locale === 'en'
@@ -149,25 +162,37 @@ export function StudioElementPanel({
           onToggleMove={onToggleMove}
           onChange={update}
           onRemove={() => remove(selected)}
+          canDuplicate={!atMax}
+          onDuplicate={() => onDuplicate?.()}
         />
       ) : null}
 
       <View style={styles.addSection}>
         <Text style={styles.title}>{t('studioElementAddTitle')}</Text>
         <Text style={styles.hint}>{t('studioElementAddSteps')}</Text>
+        <Text style={styles.hint}>{t('studioElementDragHint')}</Text>
         <StudioChips
           items={ELEMENT_CATEGORIES.map((c) => ({ id: c.code, label: en ? c.labelEn : c.labelHe, selected: c.code === category }))}
           onSelect={(id) => setCategory(id as ElementCategory)}
         />
-        <StudioChips
-          wrap
-          disabled={atMax}
-          items={inCategory.map((def) => ({ id: def.code, label: `+ ${en ? def.labelEn : def.labelHe}` }))}
-          onSelect={(code) => {
-            onAdd(code)
-            onSelect(elements.length)
-          }}
-        />
+        <View style={styles.addRow}>
+          {inCategory.map((def) => (
+            <DraggableAddChip
+              key={def.code}
+              id={def.code}
+              label={`+ ${en ? def.labelEn : def.labelHe}`}
+              disabled={atMax}
+              onAdd={() => {
+                onAdd(def.code)
+                onSelect(elements.length)
+              }}
+              onDragStart={() => onDragStart?.(def.code)}
+              onDragMove={(x, y) => onDragMove?.(x, y)}
+              onDragEnd={(x, y) => onDragEnd?.(x, y)}
+              onDragCancel={() => onDragCancel?.()}
+            />
+          ))}
+        </View>
         <Pressable onPress={onUpload} disabled={atMax} accessibilityRole="button">
           <Text style={[styles.upload, atMax && styles.off]}>{t('studioUploadElement')}</Text>
         </Pressable>
@@ -197,6 +222,9 @@ type ElementEditorProps = {
   onToggleMove: () => void
   onChange: (element: StudioElement) => void
   onRemove: () => void
+  /** Off at the most elements. */
+  canDuplicate: boolean
+  onDuplicate: () => void
 }
 
 function ElementEditor({
@@ -213,6 +241,8 @@ function ElementEditor({
   onToggleMove,
   onChange,
   onRemove,
+  canDuplicate,
+  onDuplicate,
 }: ElementEditorProps) {
   const { t } = useTranslation()
   const def = element.elementCode === 'INITIAL' ? null : elementDef(element.elementCode)
@@ -232,9 +262,19 @@ function ElementEditor({
   return (
     <View style={styles.editor}>
       <View style={styles.row}>
-        <Pressable onPress={onRemove} accessibilityRole="button">
-          <Text style={styles.remove}>{t('studioRemove')}</Text>
-        </Pressable>
+        <View style={styles.actions}>
+          <Pressable onPress={onRemove} accessibilityRole="button">
+            <Text style={styles.remove}>{t('studioRemove')}</Text>
+          </Pressable>
+          <Pressable
+            onPress={onDuplicate}
+            disabled={!canDuplicate}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canDuplicate }}
+          >
+            <Text style={[styles.remove, !canDuplicate && styles.off]}>{t('studioDuplicate')}</Text>
+          </Pressable>
+        </View>
         <Text style={styles.section}>{t('studioElementEditTitle').replace('{{name}}', name)}</Text>
       </View>
 
@@ -379,6 +419,14 @@ const styles = StyleSheet.create({
     writingDirection: 'rtl',
   },
   remove: { fontFamily: 'Heebo', fontSize: 13, color: colors.brand },
+  actions: { flexDirection: 'row', gap: 16 },
+  addRow: {
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-start',
+    gap: 8,
+    paddingVertical: 4,
+  },
   input: {
     borderWidth: 1,
     borderColor: colors.formBorder,
