@@ -20,7 +20,7 @@ import { JEWELRY_GEOMETRY_JS } from '@/src/lib/jewelryGeometry.generated'
  * An element dragged from the list: { type: 'dropHover', x, y } shows where it would go,
  * { type: 'dropEnd' } stops, and { type: 'drop', x, y, element } posts 'drop:' + JSON
  * { angleDeg, offsetMm, behindHead? } placed on the design with the element added, or
- * { miss: true } off the piece (x, y in the page's points; a miss by up to the last of DROP_RINGS
+ * { miss: true } off the piece (x, y in the page's points; a miss by up to DROP_TOLERANCE points
  * still lands).
  */
 export function studioViewerHtml(options: { itemType?: string } = {}): string {
@@ -116,8 +116,8 @@ let drag = null;
 let pinch0 = 0;
 /** How near (screen points) a finger must be to an element's middle to pick it up. */
 const GRAB_TOLERANCE = 24;
-/** Rings (screen points) searched round a drop that just misses the piece, nearest first. */
-const DROP_RINGS = [10, 20, 30];
+/** How far (screen points) a drop, or a finger moving an element, may miss the piece and still land. */
+const DROP_TOLERANCE = 30;
 /** How far (points) a finger on an element moves before it drags it. */
 const GRAB_SLOP = 6;
 /** The elements tab is open: the elements a drag moves (a touch on any element selects it); null = off. */
@@ -157,18 +157,43 @@ function pieceHit(p) {
   const hit = rayAt(p);
   return hit ? hit.point : null;
 }
-/** The point of the piece under a screen position or, missing it, the nearest within DROP_RINGS. */
-function nearPieceHit(p) {
-  const exact = pieceHit(p);
-  if (exact) return exact;
-  for (let r = 0; r < DROP_RINGS.length; r++) {
-    for (let k = 0; k < 8; k++) {
-      const a = (k * Math.PI) / 4;
-      const hit = pieceHit({ x: p.x + DROP_RINGS[r] * Math.cos(a), y: p.y + DROP_RINGS[r] * Math.sin(a) });
-      if (hit) return hit;
+/**
+ * The point of the piece nearest a screen position (within tolerance points) on its side facing
+ * the camera, or null: its vertices projected to the screen. One pass over the vertices (a
+ * necklace has ~17k); rays round the finger instead cost ~40 ms on a desktop for its 33k triangles.
+ */
+const nearV = new THREE.Vector3();
+const nearW = new THREE.Vector3();
+const nearN = new THREE.Vector3();
+const nearMvp = new THREE.Matrix4();
+const nearNormal = new THREE.Matrix3();
+function nearestFacingPoint(p, tolerance) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  let best = null;
+  let bestD = tolerance;
+  pieceGroup.children.forEach(function (mesh) {
+    const pos = mesh.geometry && mesh.geometry.attributes.position;
+    const nor = mesh.geometry && mesh.geometry.attributes.normal;
+    if (!pos || !nor) return;
+    nearMvp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+    nearNormal.getNormalMatrix(mesh.matrixWorld);
+    for (let i = 0; i < pos.count; i++) {
+      nearV.fromBufferAttribute(pos, i).applyMatrix4(nearMvp);
+      if (nearV.z > 1) continue;
+      const d = Math.hypot(rect.left + ((nearV.x + 1) / 2) * rect.width - p.x, rect.top + ((1 - nearV.y) / 2) * rect.height - p.y);
+      if (d >= bestD) continue;
+      nearW.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      nearN.fromBufferAttribute(nor, i).applyMatrix3(nearNormal);
+      if (nearN.dot(nearV.copy(camera.position).sub(nearW)) <= 0) continue;
+      bestD = d;
+      best = nearW.clone();
     }
-  }
-  return null;
+  });
+  return best;
+}
+/** The point of the piece under a screen position or, missing it, the nearest within DROP_TOLERANCE. */
+function nearPieceHit(p) {
+  return pieceHit(p) || nearestFacingPoint(p, DROP_TOLERANCE);
 }
 /** Where a point of the piece's own frame is on the screen; front: not behind the camera. */
 function screenOf(local) {
@@ -213,10 +238,13 @@ function itemAngleDeg(target) {
   const seat = GEO.ringLayout(currentSpec).elements[target.index];
   return seat ? (seat.angle * 180) / Math.PI : null;
 }
-/** Places the item (the edit target, or an element picked up) where the finger is on the piece. */
-function placeAt(p, target) {
+/**
+ * Places the item (the edit target, or an element picked up) where the finger is on the piece;
+ * near: or within DROP_TOLERANCE of it (a chain is a pixel or two wide).
+ */
+function placeAt(p, target, near) {
   const item = target || editTarget;
-  const hit = pieceHit(p);
+  const hit = near ? nearPieceHit(p) : pieceHit(p);
   if (!hit || !currentSpec || !item) return;
   // The piece may be shown turned (a ring's head on top): placements are in the model's own frame.
   const local = pieceGroup.worldToLocal(hit.clone());
@@ -300,7 +328,7 @@ function onMove(e) {
         dragFrom = itemAngleDeg(item);
       }
       drag = p;
-      placeAt(p, item);
+      placeAt(p, item, true);
       return;
     }
     // An element in a fixed place is only selected; dragging from it turns the view.

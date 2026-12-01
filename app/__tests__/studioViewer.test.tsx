@@ -114,6 +114,18 @@ describe('the 3D model in the elements tab: touching and dropping elements (1.12
     expect(html).toContain('GEO.dragPlacement(')
     // Within this many screen points of the finger (the spec's tolerances).
     expect(html).toContain('GRAB_TOLERANCE = 24')
-    expect(html).toContain('DROP_RINGS = [10, 20, 30]')
+    expect(html).toContain('DROP_TOLERANCE = 30')
+    // Missing the piece by a little: its nearest point facing the camera on the screen, found from
+    // the vertices (a ring of rays cost ~40 ms on a desktop for a necklace's 33k triangles).
+    expect(html).toContain('function nearestFacingPoint(p, tolerance)')
+    expect(html).not.toContain('DROP_RINGS')
+  })
+
+  it('an element picked up on the model follows the finger near the piece too (a chain is a pixel or two wide)', () => {
+    const html = studioViewerHtml({ itemType: 'NECKLACE' })
+    // The picked-up element is placed with the drop's tolerance; the edit drag (the toggle) as before.
+    expect(html).toContain('placeAt(p, item, true)')
+    expect(html).toContain('const hit = near ? nearPieceHit(p) : pieceHit(p)')
+    expect(html).toContain('if (editTarget) { drag = p; placeAt(p); return; }')
   })
 })
