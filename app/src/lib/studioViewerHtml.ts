@@ -12,6 +12,16 @@ import { JEWELRY_GEOMETRY_JS } from '@/src/lib/jewelryGeometry.generated'
  * that item instead of turning the view. Where the finger lets go is posted back as
  * 'placement:' + JSON { kind, index, angleDeg, offsetMm } (the angle on the piece and the place
  * across the band, from the shared geometry).
+ *
+ * The elements tab (1.12): { type: 'grab', elements: number[] | null } - while a list is set, a
+ * touch on an element (its triangles, or within GRAB_TOLERANCE points of its middle) posts
+ * 'select:' + JSON { kind: 'element', index }, and a drag from one of the listed elements moves it
+ * like the edit drag above ('placement:' when let go; an element on another moves its host).
+ * An element dragged from the list: { type: 'dropHover', x, y } shows where it would go,
+ * { type: 'dropEnd' } stops, and { type: 'drop', x, y, element } posts 'drop:' + JSON
+ * { angleDeg, offsetMm, behindHead? } placed on the design with the element added, or
+ * { miss: true } off the piece (x, y in the page's points; a miss by up to the last of DROP_RINGS
+ * still lands).
  */
 export function studioViewerHtml(options: { itemType?: string } = {}): string {
   const item = JSON.stringify(options.itemType ?? 'RING')
@@ -104,6 +114,23 @@ function applyCamera() {
 
 let drag = null;
 let pinch0 = 0;
+/** How near (screen points) a finger must be to an element's middle to pick it up. */
+const GRAB_TOLERANCE = 24;
+/** Rings (screen points) searched round a drop that just misses the piece, nearest first. */
+const DROP_RINGS = [10, 20, 30];
+/** How far (points) a finger on an element moves before it drags it. */
+const GRAB_SLOP = 6;
+/** The elements tab is open: the elements a drag moves (a touch on any element selects it); null = off. */
+let grabList = null;
+/** A touch that began on an element: { index, movable, start, moved }. */
+let grab = null;
+/** The metal mesh shown, and its elements' triangles (from the shared geometry). */
+let metalMesh = null;
+let metalRanges = null;
+/** The middle of each element range, in the piece's own frame: [{ index, point }]. */
+let anchors = [];
+/** The last design message: a drop is placed on it with the new element added. */
+let lastDesign = null;
 /** The item a drag places ({ kind, index }), or null: a drag turns the view. */
 let editTarget = null;
 let placing = null;
@@ -117,13 +144,67 @@ marker.renderOrder = 10;
 marker.visible = false;
 scene.add(marker);
 
-/** The point of the piece under a screen position, or null. */
-function pieceHit(p) {
+/** The nearest intersection of the piece under a screen position, or null. */
+function rayAt(p) {
   const rect = renderer.domElement.getBoundingClientRect();
   const ndc = new THREE.Vector2(((p.x - rect.left) / rect.width) * 2 - 1, -((p.y - rect.top) / rect.height) * 2 + 1);
   raycaster.setFromCamera(ndc, camera);
   const hits = raycaster.intersectObjects(pieceGroup.children, false);
-  return hits.length ? hits[0].point : null;
+  return hits.length ? hits[0] : null;
+}
+/** The point of the piece under a screen position, or null. */
+function pieceHit(p) {
+  const hit = rayAt(p);
+  return hit ? hit.point : null;
+}
+/** The point of the piece under a screen position or, missing it, the nearest within DROP_RINGS. */
+function nearPieceHit(p) {
+  const exact = pieceHit(p);
+  if (exact) return exact;
+  for (let r = 0; r < DROP_RINGS.length; r++) {
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      const hit = pieceHit({ x: p.x + DROP_RINGS[r] * Math.cos(a), y: p.y + DROP_RINGS[r] * Math.sin(a) });
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+/** Where a point of the piece's own frame is on the screen; front: not behind the camera. */
+function screenOf(local) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const v = pieceGroup.localToWorld(local.clone()).project(camera);
+  return { x: rect.left + ((v.x + 1) / 2) * rect.width, y: rect.top + ((1 - v.y) / 2) * rect.height, front: v.z < 1 };
+}
+/**
+ * The element under a finger: the one whose triangles it touches, else the one whose middle is
+ * nearest within GRAB_TOLERANCE points (one a drag can move first). Null: none.
+ */
+function elementAt(p) {
+  const hit = rayAt(p);
+  if (hit && hit.object === metalMesh && metalRanges && GEO.elementOfTriangle) {
+    const index = GEO.elementOfTriangle(metalRanges, hit.faceIndex);
+    if (index != null) return index;
+  }
+  let best = null;
+  let bestMovable = null;
+  anchors.forEach(function (a) {
+    const s = screenOf(a.point);
+    if (!s.front) return;
+    const d = Math.hypot(s.x - p.x, s.y - p.y);
+    if (d > GRAB_TOLERANCE) return;
+    if (!best || d < best.d) best = { index: a.index, d: d };
+    if (grabList && grabList.indexOf(a.index) >= 0 && (!bestMovable || d < bestMovable.d)) bestMovable = { index: a.index, d: d };
+  });
+  return bestMovable ? bestMovable.index : best ? best.index : null;
+}
+function postSelect(index) {
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('select:' + JSON.stringify({ kind: 'element', index: index }));
+}
+function showMarker(hit) {
+  marker.position.copy(hit);
+  marker.scale.setScalar(Math.max(0.6, frameRadius * 0.035));
+  marker.visible = true;
 }
 /** Where the item being dragged was when the drag began (degrees), for keeping it off the head. */
 let dragFrom = null;
@@ -132,28 +213,44 @@ function itemAngleDeg(target) {
   const seat = GEO.ringLayout(currentSpec).elements[target.index];
   return seat ? (seat.angle * 180) / Math.PI : null;
 }
-function placeAt(p) {
+/** Places the item (the edit target, or an element picked up) where the finger is on the piece. */
+function placeAt(p, target) {
+  const item = target || editTarget;
   const hit = pieceHit(p);
-  if (!hit || !currentSpec) return;
+  if (!hit || !currentSpec || !item) return;
   // The piece may be shown turned (a ring's head on top): placements are in the model's own frame.
   const local = pieceGroup.worldToLocal(hit.clone());
   const point = [local.x, local.y, local.z];
   // An element dragged over the head stays against it, on the side it came from.
   const from = placing ? placing.angleDeg : dragFrom;
-  placing = GEO.dragPlacement ? GEO.dragPlacement(currentSpec, editTarget, point, from) : GEO.placementFromPoint(currentSpec, point);
-  marker.position.copy(hit);
-  marker.scale.setScalar(Math.max(0.6, frameRadius * 0.035));
-  marker.visible = true;
+  placing = GEO.dragPlacement ? GEO.dragPlacement(currentSpec, item, point, from) : GEO.placementFromPoint(currentSpec, point);
+  showMarker(hit);
 }
-function finishPlacing() {
+function finishPlacing(target) {
+  const item = target || editTarget;
   marker.visible = false;
-  if (placing && editTarget && window.ReactNativeWebView) {
+  if (placing && item && window.ReactNativeWebView) {
     window.ReactNativeWebView.postMessage('placement:' + JSON.stringify({
-      kind: editTarget.kind, index: editTarget.index, angleDeg: placing.angleDeg, offsetMm: placing.offsetMm,
+      kind: item.kind, index: item.index, angleDeg: placing.angleDeg, offsetMm: placing.offsetMm,
       behindHead: placing.behindHead === true,
     }));
   }
   placing = null;
+}
+/** Where an element dragged from the list (element: its saved form) goes if let go at p, or null. */
+function dropPlacement(p, element) {
+  const hit = nearPieceHit(p);
+  if (!hit || !currentSpec || !lastDesign) return null;
+  const params = Object.assign({}, lastDesign.parameters || {});
+  params.elements = (Array.isArray(params.elements) ? params.elements : []).concat([element || {}]);
+  const spec = GEO.specFromParameters(ITEM, params, { ringChartDiameterMm: lastDesign.ringChartDiameterMm });
+  const index = spec.elements.length > currentSpec.elements.length ? spec.elements.length - 1 : -1;
+  const local = pieceGroup.worldToLocal(hit.clone());
+  const point = [local.x, local.y, local.z];
+  const placed = GEO.dragPlacement ? GEO.dragPlacement(spec, { kind: 'element', index: index }, point, null) : GEO.placementFromPoint(spec, point);
+  return placed.behindHead === true
+    ? { angleDeg: placed.angleDeg, offsetMm: placed.offsetMm, behindHead: true }
+    : { angleDeg: placed.angleDeg, offsetMm: placed.offsetMm };
 }
 function pos(e) {
   var t = e.touches ? e.touches[0] : e;
@@ -165,12 +262,16 @@ function pinchDist(e) {
 }
 function onDown(e) {
   if (e.type.indexOf('pointer') === 0 && e.pointerType !== 'mouse') return;
-  if (e.touches && e.touches.length === 2) { drag = null; placing = null; marker.visible = false; pinch0 = pinchDist(e); return; }
+  if (e.touches && e.touches.length === 2) { drag = null; grab = null; placing = null; marker.visible = false; pinch0 = pinchDist(e); return; }
   drag = pos(e);
+  grab = null;
   if (editTarget) {
     placing = null;
     dragFrom = itemAngleDeg(editTarget);
     placeAt(drag);
+  } else if (grabList) {
+    const index = elementAt(drag);
+    if (index != null) grab = { index: index, movable: grabList.indexOf(index) >= 0, start: drag, moved: false };
   }
 }
 function onMove(e) {
@@ -188,6 +289,23 @@ function onMove(e) {
   if (e.buttons !== undefined && e.pointerType === 'mouse' && !(e.buttons & 1)) return;
   var p = pos(e);
   if (editTarget) { drag = p; placeAt(p); return; }
+  if (grab) {
+    if (!grab.moved && Math.hypot(p.x - grab.start.x, p.y - grab.start.y) < GRAB_SLOP) return;
+    if (grab.movable) {
+      const item = { kind: 'element', index: grab.index };
+      if (!grab.moved) {
+        grab.moved = true;
+        postSelect(grab.index);
+        placing = null;
+        dragFrom = itemAngleDeg(item);
+      }
+      drag = p;
+      placeAt(p, item);
+      return;
+    }
+    // An element in a fixed place is only selected; dragging from it turns the view.
+    grab = null;
+  }
   spherical.theta -= (p.x - drag.x) * 0.008;
   // A finger keeps off the pole (where the view would spin); only the "top" button goes nearer.
   var minPhi = Math.min(0.12, spherical.phi);
@@ -197,6 +315,9 @@ function onMove(e) {
 }
 function onUp() {
   if (editTarget && drag) finishPlacing();
+  else if (grab && grab.moved) finishPlacing({ kind: 'element', index: grab.index });
+  else if (grab) postSelect(grab.index);
+  grab = null;
   drag = null;
   pinch0 = 0;
 }
@@ -322,15 +443,36 @@ function frame(force) {
   applyCamera();
 }
 
+/** The middle of the box round an element range's triangles, in the piece's own frame. */
+function rangeMiddle(mesh, range) {
+  const box = new THREE.Box3();
+  const v = new THREE.Vector3();
+  for (let i = range.start * 3; i < (range.start + range.count) * 3; i++) {
+    const k = mesh.indices[i] * 3;
+    box.expandByPoint(v.set(mesh.positions[k], mesh.positions[k + 1], mesh.positions[k + 2]));
+  }
+  return box.getCenter(new THREE.Vector3());
+}
+
 function setDesign(msg) {
   if (msg.itemType && msg.itemType !== ITEM) ITEM = msg.itemType;
   const spec = GEO.specFromParameters(ITEM, msg.parameters || {}, { ringChartDiameterMm: msg.ringChartDiameterMm });
   const model = GEO.buildJewelry(spec);
   currentSpec = spec;
+  lastDesign = msg;
   clearPiece();
+  metalMesh = null;
+  metalRanges = null;
+  anchors = [];
   model.parts.forEach(function (part) {
     const material = part.material === 'metal' ? metalMaterial(part.code, spec.purityCode, spec.finishCode) : stoneMaterial(part.code, part.opaque);
-    pieceGroup.add(new THREE.Mesh(geometryOf(part.mesh), material));
+    const mesh = new THREE.Mesh(geometryOf(part.mesh), material);
+    pieceGroup.add(mesh);
+    if (part.material === 'metal' && !metalMesh) {
+      metalMesh = mesh;
+      metalRanges = part.elementRanges || null;
+      anchors = (metalRanges || []).map(function (r) { return { index: r.index, point: rangeMiddle(part.mesh, r) }; });
+    }
   });
   // A ring stands with its head on top wherever its centre stone was put, so turning the view and
   // the front / side / top buttons show it the right way up (the client's notes of 24.11).
@@ -390,6 +532,21 @@ window.__studioSet = function (msg) {
       editTarget = target && (target.kind === 'stone' || target.kind === 'element') && Number.isInteger(target.index) ? target : null;
       placing = null;
       marker.visible = false;
+    }
+    else if (msg.type === 'grab') {
+      grabList = Array.isArray(msg.elements) ? msg.elements.filter(function (i) { return Number.isInteger(i); }) : null;
+      grab = null;
+    }
+    else if (msg.type === 'dropHover') {
+      const hit = nearPieceHit({ x: Number(msg.x), y: Number(msg.y) });
+      if (hit) showMarker(hit);
+      else marker.visible = false;
+    }
+    else if (msg.type === 'dropEnd') marker.visible = false;
+    else if (msg.type === 'drop') {
+      marker.visible = false;
+      const placed = dropPlacement({ x: Number(msg.x), y: Number(msg.y) }, msg.element);
+      if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('drop:' + JSON.stringify(placed || { miss: true }));
     }
   } catch (err) {
     fail(err);

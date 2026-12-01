@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, type ComponentType, type Ref } from 'react'
+import { useEffect, useImperativeHandle, useMemo, useRef, type ComponentType, type Ref } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import WebView from 'react-native-webview'
 import type { WebView as WebViewRef, WebViewMessageEvent } from 'react-native-webview'
@@ -35,6 +35,50 @@ export function placementFromMessage(data: string): StudioPlacementEvent | null 
   }
 }
 
+/** An element touched on the model (its index), posted by the page; null for any other message. */
+export function selectFromMessage(data: string): number | null {
+  if (!data.startsWith('select:')) return null
+  try {
+    const value = JSON.parse(data.slice('select:'.length)) as Record<string, unknown>
+    const index = value?.index
+    if (value?.kind !== 'element' || typeof index !== 'number' || !Number.isInteger(index) || index < 0) return null
+    return index
+  } catch {
+    return null
+  }
+}
+
+/** Where an element dragged from the list was let go on the piece, or that it missed the piece. */
+export type StudioDropResult = { miss: true } | { angleDeg: number; offsetMm: number; behindHead?: true }
+
+/** A drop result posted by the page, or null for any other message. */
+export function dropFromMessage(data: string): StudioDropResult | null {
+  if (!data.startsWith('drop:')) return null
+  try {
+    const value = JSON.parse(data.slice('drop:'.length)) as Record<string, unknown>
+    if (!value || typeof value !== 'object') return null
+    if (value.miss === true) return { miss: true }
+    const { angleDeg, offsetMm } = value
+    if (typeof angleDeg !== 'number' || !Number.isFinite(angleDeg) || typeof offsetMm !== 'number' || !Number.isFinite(offsetMm)) {
+      return null
+    }
+    return value.behindHead === true ? { angleDeg, offsetMm, behindHead: true } : { angleDeg, offsetMm }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * What the screen drives while an element is dragged from the list over the model (x, y in the
+ * viewer's own points): show where it would go, drop it (the page answers through `onDrop`), or
+ * stop showing it.
+ */
+export type StudioViewerHandle = {
+  dropHover(x: number, y: number): void
+  dropEnd(): void
+  drop(x: number, y: number, element: Record<string, unknown>): void
+}
+
 type StudioViewerProps = {
   itemType?: StudioItemType
   /** The design's parameters with the open tab's draft applied: what the piece looks like now. */
@@ -45,6 +89,14 @@ type StudioViewerProps = {
   /** While set, a one-finger drag on the model moves this item (the view no longer turns). */
   editTarget?: StudioEditTarget | null
   onPlacement?: (event: StudioPlacementEvent) => void
+  /**
+   * The elements tab is open: a touch on an element selects it, and a drag moves the ones listed
+   * here (those standing on their own, not in a fixed place). Null / left out: a touch turns the view.
+   */
+  grabElements?: number[] | null
+  onSelectElement?: (index: number) => void
+  onDrop?: (result: StudioDropResult) => void
+  ref?: Ref<StudioViewerHandle>
 }
 
 type StudioWebViewProps = {
@@ -92,6 +144,10 @@ export function StudioViewer({
   interactive = true,
   editTarget = null,
   onPlacement,
+  grabElements = null,
+  onSelectElement,
+  onDrop,
+  ref: handleRef,
 }: StudioViewerProps) {
   const { t } = useTranslation()
   const ref = useRef<WebViewRef>(null)
@@ -110,9 +166,28 @@ export function StudioViewer({
   const editJson = JSON.stringify(edit)
   const onPlacementRef = useRef(onPlacement)
   onPlacementRef.current = onPlacement
+  const onSelectRef = useRef(onSelectElement)
+  onSelectRef.current = onSelectElement
+  const onDropRef = useRef(onDrop)
+  onDropRef.current = onDrop
+
+  const grab = useMemo(() => ({ type: 'grab', elements: grabElements }), [grabElements])
+  const grabRef = useRef(grab)
+  grabRef.current = grab
+  const grabJson = JSON.stringify(grab)
+
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      dropHover: (x: number, y: number) => send(ref.current, { type: 'dropHover', x, y }),
+      dropEnd: () => send(ref.current, { type: 'dropEnd' }),
+      drop: (x: number, y: number, element: Record<string, unknown>) => send(ref.current, { type: 'drop', x, y, element }),
+    }),
+    [],
+  )
 
   const html = useMemo(() => studioViewerHtml({ itemType }), [itemType])
-  const htmlRev = `studio-${itemType}-parametric-v25`
+  const htmlRev = `studio-${itemType}-parametric-v26`
   const baseUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '')
   const layout = useRef({ width: 0, height: 0 })
 
@@ -129,6 +204,12 @@ export function StudioViewer({
     if (!ready.current) return
     send(ref.current, editRef.current)
   }, [editJson])
+
+  // After the design (declared after it): the page tags the elements of the piece it last built.
+  useEffect(() => {
+    if (!ready.current) return
+    send(ref.current, grabRef.current)
+  }, [grabJson])
 
   return (
     <View
@@ -171,6 +252,16 @@ export function StudioViewer({
             if (placement) onPlacementRef.current?.(placement)
             return
           }
+          if (typeof data === 'string' && data.startsWith('select:')) {
+            const index = selectFromMessage(data)
+            if (index != null) onSelectRef.current?.(index)
+            return
+          }
+          if (typeof data === 'string' && data.startsWith('drop:')) {
+            const result = dropFromMessage(data)
+            if (result) onDropRef.current?.(result)
+            return
+          }
           if (data !== 'ready') return
           ready.current = true
           if (layout.current.width > 0) {
@@ -178,6 +269,7 @@ export function StudioViewer({
           }
           send(ref.current, designRef.current)
           send(ref.current, editRef.current)
+          send(ref.current, grabRef.current)
         }}
       />
       <View style={styles.zoomStack} pointerEvents="box-none">
