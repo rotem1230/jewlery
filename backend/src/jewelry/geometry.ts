@@ -2334,6 +2334,15 @@ function stoneStation(set: PartSet, stone: StoneSpec, centre: Vec3, size: number
 }
 
 /**
+ * A head chosen before its stone (the client's notes of 7.12, note 5): the head alone, where a
+ * round stone of `size` will sit, as `stoneStation` would draw it.
+ */
+function headStation(set: PartSet, centre: Vec3, size: number, head: string, prongs: number): void {
+  const frame = frameFromUp(centre, [0, 0, 1], [0, 1, 0]);
+  setHead(set, set.metal, frame, 'ROUND', size, head, prongs, size * 0.3, size * 0.25);
+}
+
+/**
  * A charm hanging from `anchor` in direction `down` (unit, in the XY plane), facing +Z. Returns the
  * frame it was drawn in (for the elements put on it).
  */
@@ -2388,12 +2397,16 @@ function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3,
       nestOnFlat(set, spec, index, frame, size);
     });
   };
-  if (main) {
+  if (main || spec.setting) {
+    // The pendant: its stone, or the head chosen before the stone (then the elements go where
+    // they would beside the stone).
     const size = stoneSize(main, spec.itemType === 'NECKLACE' ? 6 : 5);
-    const p = main.placed ? pointAt(main.angle) : bottom;
+    const p = main?.placed ? pointAt(main.angle) : bottom;
     const down = norm(sub(p, centre));
     torus(set.metal, add(p, scale(down, 1.6)), down, [0, 0, 1], 1.6, 0.5, 20);
-    stoneStation(set, main, add(p, scale(down, 3.2 + size / 2 + 0.6)), size, spec.setting, spec.prongs);
+    const at = add(p, scale(down, 3.2 + size / 2 + 0.6));
+    if (main) stoneStation(set, main, at, size, spec.setting, spec.prongs);
+    else headStation(set, at, size, spec.setting!, spec.prongs);
   } else if (elements.length) {
     const first = elements[0];
     hang(first, first.placed ? pointAt(first.angle) : bottom, elementSize(first, spec.itemType === 'NECKLACE' ? 11 : 8));
@@ -2441,7 +2454,8 @@ const STUD_BEHIND_HEAD_Z = -0.4;
  */
 function studHeadReachMm(spec: JewelrySpec): number | null {
   const [main, second] = spec.stones;
-  if (spec.itemType !== 'EARRINGS' || spec.earrings.style !== 'stud' || !main) return null;
+  // A head chosen before its stone stands where the stone will.
+  if (spec.itemType !== 'EARRINGS' || spec.earrings.style !== 'stud' || (!main && !spec.setting)) return null;
   const size = stoneSize(main, 5);
   if (!second || second.placed) return size / 2;
   const melee = clamp(second.sizeMm ?? size * 0.22, 0.9, 1.6);
@@ -2487,12 +2501,15 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
   if (spec.earrings.style === 'stud') {
     // Post behind the face, then a stone in its head, a shaped element, or a polished dome.
     tube(set.metal, [add(base, [0, 0, -0.5]), add(base, [0, 0, -11])], 0.45, 10, false);
-    if (main) {
+    if (main || spec.setting) {
+      // The stone in its head, or the head chosen before its stone (the client's notes of 7.12).
       const size = stoneSize(main, 5);
-      const { pavilion } = cutProfile(main.shape, size);
+      const shape: CutCode = main?.shape ?? 'ROUND';
+      const { pavilion } = cutProfile(shape, size);
       const lift = Math.max(pavilion, size * 0.2) + 0.8;
       const frame = frameFromUp(add(base, [0, 0, lift]), [0, 0, 1], [0, 1, 0]);
-      setStone(set, set.metal, frame, main, size, spec.setting ?? 'BASKET', spec.prongs, lift + 0.4, size * 0.3);
+      if (main) setStone(set, set.metal, frame, main, size, spec.setting ?? 'BASKET', spec.prongs, lift + 0.4, size * 0.3);
+      else setHead(set, set.metal, frame, shape, size, spec.setting!, spec.prongs, lift + 0.4, size * 0.3);
       let reach = size / 2;
       // The second stone rings the centre stone, until the user moves it somewhere else.
       if (second && second.placed) extraStones.unshift(second);
@@ -2531,21 +2548,25 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
   tube(set.metal, hook, 0.42, 8, false);
   torus(set.metal, add(base, [0, 1.3, 0]), [0, 1, 0], [0, 0, 1], 1.3, 0.4, 20);
   let y = 0;
-  if (main) {
+  // The stone in its head, or the head chosen before its stone (the client's notes of 7.12).
+  const hanging = !!main || !!spec.setting;
+  if (hanging) {
     const size = stoneSize(main, 6);
-    stoneStation(set, main, add(base, [0, -(size / 2 + 1.4), 0]), size, spec.setting, spec.prongs);
+    const at = add(base, [0, -(size / 2 + 1.4), 0]);
+    if (main) stoneStation(set, main, at, size, spec.setting, spec.prongs);
+    else headStation(set, at, size, spec.setting!, spec.prongs);
     y = -(size + 2.2);
   }
   if (element) {
-    if (main) torus(set.metal, add(base, [0, y - 1.1, 0]), [0, 1, 0], [0, 0, 1], 1.1, 0.35, 20);
-    const anchor = main ? y - 2.2 : 0;
+    if (hanging) torus(set.metal, add(base, [0, y - 1.1, 0]), [0, 1, 0], [0, 0, 1], 1.1, 0.35, 20);
+    const anchor = hanging ? y - 2.2 : 0;
     const size = elementSize(element, 9);
     const index = spec.elements.indexOf(element);
     set.element(index, () => {
       const frame = charm(set, element, add(base, [0, anchor, 0]), [0, -1, 0], size);
       nestOnFlat(set, spec, index, frame, size);
     });
-  } else if (!main) {
+  } else if (!hanging) {
     // A polished metal teardrop.
     const tear: P2[] = [];
     for (let i = 0; i <= 20; i++) {
@@ -2555,7 +2576,7 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
     revolve(set.metal, tear, 32, 'Y', add(base, [0, -7, 0]), false, [0, 0]);
   }
   if (second) extraStones.unshift(second);
-  decorate(main ? stoneSize(main, 6) / 2 : 3);
+  decorate(hanging ? stoneSize(main, 6) / 2 : 3);
 }
 
 function buildEarrings(spec: JewelrySpec, set: PartSet): void {

@@ -651,10 +651,26 @@ export function hasCentreHead(itemType: StudioItemType, parameters: Record<strin
 
 type Piece = { stones: number; centreHead: boolean; earringStyle?: string }
 
+/**
+ * A necklace's, bracelet's or earring's head chosen before its stone: the geometry draws it where
+ * the stone will be, and the elements go where they would beside that stone (the client's notes
+ * of 7.12, note 5).
+ */
+function emptyHeadChosen(itemType: StudioItemType, parameters: Record<string, unknown> | undefined): boolean {
+  if (itemType === 'RING' || stonesFromParameters(parameters).length > 0) return false
+  const setting = recordOf(parameters?.setting)
+  // As the geometry reads it: the head code, else the older setting code.
+  const code = (value: unknown) => (typeof value === 'string' ? value.trim().toUpperCase() : '')
+  const asked = code(setting?.headCode) || code(setting?.settingCode)
+  return Boolean(LEGACY_SETTINGS[asked]) || settingDef(asked)?.kind === 'HEAD'
+}
+
 function pieceOf(itemType: StudioItemType, parameters: Record<string, unknown> | undefined): Piece {
   const style = recordOf(parameters?.size)?.earringStyleCode
+  const saved = Array.isArray(parameters?.stones) ? parameters.stones.length : 0
   return {
-    stones: Array.isArray(parameters?.stones) ? parameters.stones.length : 0,
+    // An empty head counts as the stone it stands for.
+    stones: saved || (emptyHeadChosen(itemType, parameters) ? 1 : 0),
     centreHead: hasCentreHead(itemType, parameters),
     earringStyle: typeof style === 'string' ? style : undefined,
   }
