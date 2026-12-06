@@ -129,9 +129,29 @@ describe('the 3D model in the elements tab: touching and dropping elements (1.12
 
   it('an element picked up on the model follows the finger near the piece too (a chain is a pixel or two wide)', () => {
     const html = studioViewerHtml({ itemType: 'NECKLACE' })
-    // The picked-up element is placed with the drop's tolerance; the edit drag (the toggle) as before.
     expect(html).toContain('placeAt(p, item, true)')
-    expect(html).toContain('const hit = near ? nearPieceHit(p) : pieceHit(p)')
+    expect(html).toContain('const hit = placeHit(p, near)')
     expect(html).toContain('if (editTarget) { drag = p; placeAt(p); return; }')
+  })
+})
+
+describe('moving a stone or an element on the model (the client notes of 7.12, note 7)', () => {
+  it('on a chain "move on the model" lands within the drop tolerance of it, a stone too', () => {
+    const html = studioViewerHtml({ itemType: 'NECKLACE' })
+    // Not only an element picked up: the edit drag (a stone, an element) as well.
+    expect(html).toMatch(/function placeHit\(p, near\) \{[\s\S]*?ITEM === 'NECKLACE' \|\| ITEM === 'BRACELET'[\s\S]*?nearPieceHit\(p\)/)
+  })
+
+  it("on earrings the finger lands on the earrings' face plane (an item goes round the head, off the metal)", () => {
+    const html = studioViewerHtml({ itemType: 'EARRINGS' })
+    expect(html).toContain('function facePlaneHit(p)')
+    expect(html).toContain("if (ITEM === 'EARRINGS') return facePlaneHit(p);")
+    // The plane z = 0 of the piece's own frame; edge-on, nothing.
+    expect(html).toContain('ray.intersectPlane(')
+  })
+
+  it('a ring still takes the exact point under the finger for "move on the model"', () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    expect(html).toMatch(/function placeHit\(p, near\) \{[\s\S]*?: pieceHit\(p\);/)
   })
 })

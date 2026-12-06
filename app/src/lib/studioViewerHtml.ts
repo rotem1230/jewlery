@@ -195,6 +195,32 @@ function nearestFacingPoint(p, tolerance) {
 function nearPieceHit(p) {
   return pieceHit(p) || nearestFacingPoint(p, DROP_TOLERANCE);
 }
+/**
+ * Where a screen position meets the earrings' face plane (z = 0 in the piece's own frame), or null
+ * when the view is edge-on to it: an earring's stone or element goes round its head, where there
+ * is no metal to touch (the client's notes of 7.12, note 7).
+ */
+const faceNormal = new THREE.Vector3();
+const facePlane = new THREE.Plane();
+function facePlaneHit(p) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  const ndc = new THREE.Vector2(((p.x - rect.left) / rect.width) * 2 - 1, -((p.y - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  pieceGroup.updateMatrixWorld();
+  faceNormal.set(0, 0, 1).transformDirection(pieceGroup.matrixWorld);
+  if (Math.abs(raycaster.ray.direction.dot(faceNormal)) < 0.05) return null;
+  facePlane.setFromNormalAndCoplanarPoint(faceNormal, pieceGroup.localToWorld(new THREE.Vector3(0, 0, 0)));
+  return raycaster.ray.intersectPlane(facePlane, new THREE.Vector3());
+}
+/**
+ * Where a finger moving an item puts it: on earrings their face plane; on a chain the piece or
+ * within DROP_TOLERANCE of it (a chain is a pixel or two wide), for "move on the model" too; on a
+ * ring the piece (near: an element picked up, also within DROP_TOLERANCE).
+ */
+function placeHit(p, near) {
+  if (ITEM === 'EARRINGS') return facePlaneHit(p);
+  return near || ITEM === 'NECKLACE' || ITEM === 'BRACELET' ? nearPieceHit(p) : pieceHit(p);
+}
 /** Where a point of the piece's own frame is on the screen; front: not behind the camera. */
 function screenOf(local) {
   const rect = renderer.domElement.getBoundingClientRect();
@@ -251,13 +277,10 @@ function itemAngleDeg(target) {
   const seat = GEO.ringLayout(currentSpec).elements[target.index];
   return seat ? (seat.angle * 180) / Math.PI : null;
 }
-/**
- * Places the item (the edit target, or an element picked up) where the finger is on the piece;
- * near: or within DROP_TOLERANCE of it (a chain is a pixel or two wide).
- */
+/** Places the item (the edit target, or an element picked up) where the finger is (placeHit). */
 function placeAt(p, target, near) {
   const item = target || editTarget;
-  const hit = near ? nearPieceHit(p) : pieceHit(p);
+  const hit = placeHit(p, near);
   if (!hit || !currentSpec || !item) return;
   // The piece may be shown turned (a ring's head on top): placements are in the model's own frame.
   const local = pieceGroup.worldToLocal(hit.clone());
