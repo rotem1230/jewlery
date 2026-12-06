@@ -569,6 +569,13 @@ function splitAmount(angle: number, top: number, spanRad: number): number {
   return x * x * (3 - 2 * x);
 }
 
+/** Half the opening between a split shank's arms under the head (0 on other shanks). */
+function splitGapHalfMm(spec: JewelrySpec): number {
+  if (spec.ring.shankStyle !== 'SPLIT') return 0;
+  const s = splitShank(spec);
+  return Math.max(0, s.base + s.spread - s.armWidth / 2);
+}
+
 /** Half the ring's width across the finger at its widest (all its bands, a split shank's open arms). */
 export function ringHalfWidthMm(spec: JewelrySpec): number {
   const w = spec.ring.bandWidthMm;
@@ -1253,16 +1260,53 @@ interface HeadInput {
   /**
    * A ring's head sits on the band (the client's notes of 23.11: "at height 0, the prongs come
    * straight out of the ring"): the prongs rise from the band's surface beside the stone, no more
-   * than this far across the band (its half width, less the wire).
+   * than this far across the band (its half width, less the wire). On a split shank `gapHalf` is
+   * half the opening between its arms under the head: nothing stands over it (note 14 of 7.12).
+   * `radiusMm` is the band's outer radius: what the head stands on curves away under its ends.
    */
-  onBand?: { halfWidth: number };
+  onBand?: { halfWidth: number; gapHalf?: number; radiusMm?: number };
+}
+
+/** The prong wire's radius for a stone of `size`. */
+const prongWire = (size: number) => clamp(size * 0.085, 0.32, 0.6);
+
+/** On a ring, how far along the band (signed, mm) the head's point (x, ·, z) lies from the stone's middle. */
+function bandOffset(h: HeadInput, x: number, z: number): number {
+  return dot(dirToWorld(h.frame, [x, 0, z]), norm(cross(h.frame.y, [0, 0, 1])));
+}
+
+/** On a ring, how far the band's top lies below its top under the stone's middle, `along` mm away (0 off a ring). */
+function bandSag(h: HeadInput, along: number): number {
+  const r = h.onBand?.radiusMm;
+  if (!r) return 0;
+  const d = Math.min(Math.abs(along), r);
+  return r - Math.sqrt(r * r - d * d);
+}
+
+/**
+ * Where a wire of the head (a prong, a post) stands, going out along `dir`: near the head's axis on
+ * a pendant; on a ring on the band beside the stone, within its width and, on a split shank, out on
+ * an arm, never over the opening between them.
+ */
+function footOf(h: HeadInput, dir: Vec3, reach: number, wire: number): Vec3 {
+  if (!h.onBand) return add([0, -h.baseDepth, 0], scale(dir, h.baseSpread));
+  const { halfWidth, gapHalf = 0 } = h.onBand;
+  const limit = Math.max(0, halfWidth - wire);
+  const p = add([0, -h.baseDepth, 0], scale(dir, reach * 0.9));
+  let z = clamp(p[2], -limit, limit);
+  if (gapHalf > 0) {
+    // On the arm beside the opening (its middle, if the arm is narrower than the wire).
+    const out = Math.min(gapHalf + wire, (gapHalf + halfWidth) / 2);
+    if (Math.abs(z) < out) z = (z < 0 ? -1 : 1) * out;
+  }
+  return [p[0], p[1], z];
 }
 
 /** Prongs from the base to over the girdle; `cross` turns their bases (a trellis), `peg` joins them in one post. */
 function prongSet(h: HeadInput, opts: { cross?: boolean; peg?: boolean } = {}): number {
-  const { metal, frame, outline, size, baseDepth, baseSpread, prongs } = h;
+  const { metal, frame, outline, size, baseDepth, prongs } = h;
   const { crown, pavilion } = cutProfile(h.shape, size);
-  const wire = clamp(size * 0.085, 0.32, 0.6);
+  const wire = prongWire(size);
   const below = Math.max(pavilion, size * 0.25);
   for (let k = 0; k < prongs; k++) {
     const a = (k / prongs) * Math.PI * 2 + Math.PI / prongs;
@@ -1270,14 +1314,13 @@ function prongSet(h: HeadInput, opts: { cross?: boolean; peg?: boolean } = {}): 
     const dir: Vec3 = [Math.cos(a), 0, Math.sin(a)];
     const baseAngle = opts.cross ? a + Math.PI / prongs : a;
     const baseDir: Vec3 = [Math.cos(baseAngle), 0, Math.sin(baseAngle)];
-    let base: Vec3 = opts.peg ? [0, -baseDepth, 0] : add([0, -baseDepth, 0], scale(baseDir, baseSpread));
+    const base: Vec3 = opts.peg ? [0, -baseDepth, 0] : footOf(h, baseDir, reach, wire);
     let middle: Vec3 = add([0, -below * 0.6, 0], scale(opts.cross ? norm(add(dir, baseDir)) : dir, reach * 0.55));
     if (h.onBand && !opts.peg) {
       // Straight up from the band beside the stone, within the band's width.
       const limit = Math.max(0, h.onBand.halfWidth - wire);
-      const across = (p: Vec3): Vec3 => [p[0], p[1], clamp(p[2], -limit, limit)];
-      base = across(add([0, -baseDepth, 0], scale(baseDir, reach * 0.9)));
-      middle = across(add([0, -baseDepth * 0.45, 0], scale(dir, reach * 0.95)));
+      const m = add([0, -baseDepth * 0.45, 0], scale(dir, reach * 0.95));
+      middle = [m[0], m[1], clamp(m[2], -limit, limit)];
     }
     const control: Vec3[] = [
       base,
@@ -1322,7 +1365,12 @@ function bezelWall(h: HeadInput, keep: (angle: number) => boolean = () => true):
     { offset: -wall * 0.5, y: -size * 0.03 },
     { offset: -wall * 0.5, y: -baseDepth + wall * 0.4 },
   ];
-  const rings = sections.map((s) => offsetOutline(outline, s.offset).map(([x, z]) => toWorld(frame, [x, s.y, z])));
+  // On a ring the wall's foot follows the band as it curves away, in it all round.
+  const foot = (r: number) => r === 0 || r === sections.length - 1;
+  const drop = (x: number, z: number) => (h.onBand?.radiusMm ? bandSag(h, bandOffset(h, x, z)) : 0);
+  const rings = sections.map((s, r) =>
+    offsetOutline(outline, s.offset).map(([x, z]) => toWorld(frame, [x, foot(r) ? s.y - drop(x, z) : s.y, z])),
+  );
   const count = outline.length;
   const kept = outline.map(([x, z]) => keep(Math.atan2(z, x)));
   let area = 0;
@@ -1358,7 +1406,14 @@ function bezelWall(h: HeadInput, keep: (angle: number) => boolean = () => true):
 }
 
 function headBox(h: HeadInput, centre: Vec3, half: Vec3): void {
-  box(h.metal, h.frame, centre, half);
+  // On a ring a block beside the stone's middle (a bar channel's bar) reaches down into the band
+  // where the band is highest under it; one across the middle stands in it already.
+  let drop = 0;
+  if (h.onBand?.radiusMm) {
+    const along = [-1, 1].flatMap((sx) => [-1, 1].map((sz) => bandOffset(h, centre[0] + sx * half[0], centre[2] + sz * half[2])));
+    if (Math.min(...along) > 0 || Math.max(...along) < 0) drop = bandSag(h, Math.min(...along.map(Math.abs)));
+  }
+  box(h.metal, h.frame, [centre[0], centre[1] - drop / 2, centre[2]], [half[0], half[1] + drop / 2, half[2]]);
 }
 
 /** Builds the head `code` around a stone (the stone itself is drawn by the caller). */
@@ -1418,9 +1473,17 @@ function buildHead(code: string, h: HeadInput): void {
       return;
     }
     case 'BRIGHT_CUT': {
-      // The stone set in a square block, bright-cut beads at its corners.
+      // The stone set in a square block, bright-cut beads at its corners. The block is open beneath
+      // (note 14 of 7.12): four walls round a seat a little smaller than the stone.
       const half = Math.max(reachX, reachZ) + wall * 1.2;
-      headBox(h, [0, (-baseDepth - h.size * 0.02) / 2, 0], [half, (baseDepth - h.size * 0.02) / 2, half]);
+      const openX = reachX * 0.9;
+      const openZ = reachZ * 0.9;
+      const y = (-baseDepth - h.size * 0.02) / 2;
+      const hy = (baseDepth - h.size * 0.02) / 2;
+      [-1, 1].forEach((side) => {
+        headBox(h, [0, y, (side * (openZ + half)) / 2], [half, hy, (half - openZ) / 2]);
+        headBox(h, [(side * (openX + half)) / 2, y, 0], [(half - openX) / 2, hy, openZ]);
+      });
       [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sx, sz]) =>
         sphere(h.metal, toWorld(h.frame, [sx * reachX * 0.75, crown * 0.05, sz * reachZ * 0.75]), Math.max(0.25, h.size * 0.05), 10),
       );
@@ -1446,7 +1509,15 @@ function buildHead(code: string, h: HeadInput): void {
         h.metal.flatPolygon([it[i], it[j], ib[j], ib[i]], dirToWorld(h.frame, [-inner[i][0], 0, -inner[i][1]]));
         sphere(h.metal, scale(add(ot[i], ot[j]), 0.5), Math.max(0.2, wall * 0.35), 8);
       }
-      tube(h.metal, [toWorld(h.frame, [0, -baseDepth, 0]), toWorld(h.frame, [0, bottom, 0])], Math.max(reachX, reachZ) * 0.45, 16, false);
+      // Open beneath (note 14 of 7.12): four short posts hold the plate, from under its edge down to
+      // where the head stands.
+      const wire = prongWire(h.size);
+      for (let k = 0; k < 4; k++) {
+        const a = ((k + 0.5) / 4) * Math.PI * 2;
+        const dir: Vec3 = [Math.cos(a), 0, Math.sin(a)];
+        const reach = outlineReach(outline, a);
+        tube(h.metal, [toWorld(h.frame, footOf(h, dir, reach, wire)), toWorld(h.frame, add([0, bottom, 0], scale(dir, reach + wall * 0.6)))], wire, 10, false);
+      }
       return;
     }
     case 'BRIDGE_ACCENT': {
@@ -2201,8 +2272,9 @@ function buildShank(spec: JewelrySpec, set: PartSet, ri: number, ro: number): vo
 }
 
 /**
- * The bands of a double / triple shank, and a split shank's arms, are joined under the head by a
- * plate across them (a double / triple shank is joined on its top even without a head).
+ * The bands of a double / triple shank are joined on the ring's top (under the head, if any) by a
+ * plate across them. A split shank's arms have none: the head stands on them, open between (the
+ * client's notes of 7.12, note 14).
  */
 function buildShankBridge(spec: JewelrySpec, set: PartSet, ri: number, ro: number, angle: number, headHalfMm: number): void {
   const w = spec.ring.bandWidthMm;
@@ -2225,7 +2297,7 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
   const layout = ringLayout(spec);
   const { headAngle, headHalfMm } = layout;
   const centreSize = stoneSize(centre ?? undefined, CENTER_STONE_MM);
-  if (shank === 'DOUBLE' || shank === 'TRIPLE' || (shank === 'SPLIT' && headAngle != null)) {
+  if (shank === 'DOUBLE' || shank === 'TRIPLE') {
     buildShankBridge(spec, set, ri, ro, headAngle ?? RING_TOP_DEG * DEG, headAngle != null ? headHalfMm : 0);
   }
 
@@ -2250,7 +2322,7 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
     const seat = pavilion > 0 ? Math.max(pavilion * 0.45, ri + 0.3 + pavilion + girdle / 2 - ro) : girdle / 2 + 0.05;
     const radial: Vec3 = [Math.cos(headAngle), Math.sin(headAngle), 0];
     const frame = frameFromUp(scale(radial, ro + seat), radial, [0, 0, 1]);
-    const onBand = { halfWidth: ringHalfWidthMm(spec) };
+    const onBand = { halfWidth: ringHalfWidthMm(spec), gapHalf: splitGapHalfMm(spec), radiusMm: ro };
     const baseDepth = seat + 0.25;
     const baseSpread = Math.min(w * 0.38, size * 0.3);
     if (centre) setStone(set, set.metal, frame, centre, size, head, spec.prongs, baseDepth, baseSpread, onBand);
