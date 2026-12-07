@@ -141,7 +141,7 @@ const strings = {
     chatQuoteApprovedLink: 'להלן קישור להמשך התקשרות ישירה מול הצורף',
     atelierTitle: 'Atelier (אָטֶלְיֶה)',
     atelierSubtitle: 'גלו צורפים מומחים ואטליה בהתאמה אישית ליצירת המופת הבאה שלכם.',
-    atelierDesignsSubtitle: 'הגישו הצעות מחיר לעיצובים שפורסמו במרקטפלייס',
+    atelierDesignsSubtitle: 'הגישו הצעות מחיר לעיצובים שפורסמו באטליה',
     atelierTabJewelers: 'צורפים',
     atelierTabDesigns: 'עיצובים',
     atelierSearchPlaceholder: 'חיפוש צורף או סגנון',
@@ -416,7 +416,7 @@ const strings = {
     businessProfileReviewsEmpty: 'אין המלצות להצגה',
     businessProfileReviewsPickHint: 'יש לסמן את הביקורות שתרצו שיוצגו בפרופיל שלך',
     businessProfilePreviewCta: 'לתצוגה מקדימה',
-    businessProfilePublishCta: 'פרסום הפרופיל שלי במרקטפלייס',
+    businessProfilePublishCta: 'פרסום הפרופיל שלי באטליה',
     businessProfileBackToEditCta: 'חזרה לעריכה',
     businessProfileSaveCta: 'שמירת שינויים',
     businessProfileEditLink: 'עריכה',
@@ -464,6 +464,7 @@ const strings = {
     designTitleRequired: 'יש להזין שם לעיצוב',
     designSaveFailed: 'שמירת העיצוב נכשלה',
     designSaveCta: 'שמירת שינויים',
+    designEditNameA11y: 'עריכת שם ותיאור',
     quoteNeedLabor: 'יש להזין עלות עבודה',
     quoteDeclineCta: 'דחיית ההצעה',
     pricingUnavailable: 'מסלולי המנוי אינם זמינים כרגע',
@@ -498,7 +499,7 @@ const strings = {
     termsIntro1:
       'ברוכים הבאים לאפליקציית עיצוב התכשיטים. השימוש באפליקציה מהווה הסכמה לתנאי תקנון זה ולמדיניות הפרטיות המפורטת להלן.',
     termsIntro2:
-      'האפליקציה מאפשרת למשתמשים לעצב תכשיטים, לפרסם עיצובים במרקטפלייס, לקבל הצעות מחיר מצורפים ולנהל תקשורת ותהליכי הזמנה.',
+      'האפליקציה מאפשרת למשתמשים לעצב תכשיטים, לפרסם עיצובים באטליה, לקבל הצעות מחיר מצורפים ולנהל תקשורת ותהליכי הזמנה.',
     termsIntro3:
       'השימוש בשירותים הדיגיטליים כפוף לתנאים אלה. מומלץ לקרוא אותם בעיון לפני יצירת חשבון או ביצוע פעולה באפליקציה.',
     termsPartA: "חלק א': תקנון ותנאי שימוש",
@@ -511,8 +512,8 @@ const strings = {
     termsPrivacy:
       'אנו אוספים ומעבדים מידע הנדרש להפעלת השירות, לרבות פרטי חשבון, עיצובים, הודעות והזמנות. המידע נשמר בהתאם לדין ולמדיניות האבטחה שלנו.',
     faqTitle: 'שאלות נפוצות',
-    faq1Q: 'איך מפרסמים עיצוב במרקטפלייס?',
-    faq1A: 'עברו למסך "העיצובים שלי", בחרו עיצוב מוכן ולחצו על "פרסום במרקטפלייס". לאחר הפרסום צורפים יוכלו לשלוח הצעות מחיר.',
+    faq1Q: 'איך מפרסמים עיצוב באטליה?',
+    faq1A: 'עברו למסך "העיצובים שלי", בחרו עיצוב מוכן ולחצו על "פרסום לאטליה". לאחר הפרסום צורפים יוכלו לשלוח הצעות מחיר.',
     faq2Q: 'איך מבקשים הצעת מחיר מצורף?',
     faq2A: 'במסך האטליה בחרו צורף, היכנסו לפרופיל ולחצו על "בקשת הצעת מחיר". בחרו את הפריט הרלוונטי ושלחו את הבקשה.',
     faq3Q: 'איך מאשרים הצעת מחיר?',
@@ -980,8 +981,8 @@ const strings = {
     specElementsValue: 'אין',
     specExtraStones: 'אבנים נוספות',
     specExtraStonesValue: 'כן - שיבוץ יהלומים קטנים בחישוק',
-    orderJewelers: 'הזמנת צורפים',
-    publishMarketplace: 'פרסום במרקטפלייס',
+    orderJewelers: 'העברה לצורף',
+    publishMarketplace: 'פרסום לאטליה',
     publishSuccessTitle: 'התכשיט שלך פורסם\nבהצלחה',
     publishSuccessMessage:
       'עכשיו רק נותר לחכות להצעות מהצורפים ולהפוך את העיצוב שלך למציאות',
@@ -1005,7 +1006,7 @@ const strings = {
   },
   en: {
     appName: 'Malinvosky',
-    splashTagline: '3D jewelry design marketplace',
+    splashTagline: '3D jewelry design',
     login: 'Log in',
     signup: 'Sign up',
     forgotPassword: 'Forgot password',
@@ -1142,7 +1143,7 @@ const strings = {
     chatQuoteApprovedLink: 'Here is a link to continue direct communication with the jeweler',
     atelierTitle: 'Atelier',
     atelierSubtitle: 'Discover expert jewelers and a personalized atelier for your next masterpiece.',
-    atelierDesignsSubtitle: 'Submit quotes for designs published in the marketplace',
+    atelierDesignsSubtitle: 'Submit quotes for designs published in the atelier',
     atelierTabJewelers: 'Jewelers',
     atelierTabDesigns: 'Designs',
     atelierSearchPlaceholder: 'Search jeweler or style',
@@ -1417,7 +1418,7 @@ const strings = {
     businessProfileReviewsEmpty: 'No reviews to show',
     businessProfileReviewsPickHint: 'Select which reviews you want featured on your profile',
     businessProfilePreviewCta: 'Preview',
-    businessProfilePublishCta: 'Publish my profile to the marketplace',
+    businessProfilePublishCta: 'Publish my profile to the atelier',
     businessProfileBackToEditCta: 'Back to editing',
     businessProfileSaveCta: 'Save changes',
     businessProfileEditLink: 'Edit',
@@ -1465,6 +1466,7 @@ const strings = {
     designTitleRequired: 'Enter a design name',
     designSaveFailed: 'Could not save the design',
     designSaveCta: 'Save changes',
+    designEditNameA11y: 'Edit name and description',
     quoteNeedLabor: 'Enter a labor cost',
     quoteDeclineCta: 'Decline this quote',
     pricingUnavailable: 'Subscription plans are unavailable right now',
@@ -1499,7 +1501,7 @@ const strings = {
     termsIntro1:
       'Welcome to the jewelry design app. Using the app constitutes acceptance of these terms and the privacy policy below.',
     termsIntro2:
-      'The app lets users design jewelry, publish designs to the marketplace, receive quotes from jewelers, and manage communication and orders.',
+      'The app lets users design jewelry, publish designs to the atelier, receive quotes from jewelers, and manage communication and orders.',
     termsIntro3:
       'Use of the digital services is subject to these terms. Please read them carefully before creating an account or taking action in the app.',
     termsPartA: 'Part A: Terms of use',
@@ -1512,8 +1514,8 @@ const strings = {
     termsPrivacy:
       'We collect and process information needed to operate the service, including account details, designs, messages and orders. Information is stored in accordance with applicable law and our security policy.',
     faqTitle: 'FAQ',
-    faq1Q: 'How do I publish a design to the marketplace?',
-    faq1A: 'Go to My Designs, select a ready design, and tap Publish on marketplace. Jewelers can then send quotes.',
+    faq1Q: 'How do I publish a design to the atelier?',
+    faq1A: 'Go to My Designs, select a ready design, and tap Publish to the atelier. Jewelers can then send quotes.',
     faq2Q: 'How do I request a quote from a jeweler?',
     faq2A: 'In Atelier, choose a jeweler, open the profile, and tap Request a quote. Select the relevant item and submit.',
     faq3Q: 'How do I approve a quote?',
@@ -1981,8 +1983,8 @@ const strings = {
     specElementsValue: 'None',
     specExtraStones: 'Additional stones',
     specExtraStonesValue: 'Yes — small diamonds pavé on the band',
-    orderJewelers: 'Order jewelers',
-    publishMarketplace: 'Publish on marketplace',
+    orderJewelers: 'Send to a jeweler',
+    publishMarketplace: 'Publish to the atelier',
     publishSuccessTitle: 'Your jewelry was published\nsuccessfully',
     publishSuccessMessage:
       'Now just wait for quotes from jewelers and turn your design into reality',

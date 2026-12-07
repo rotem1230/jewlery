@@ -20,7 +20,7 @@ import {
   transitionDesign,
   updateDesign,
 } from '@/src/api/designs'
-import { listMetals, listRegions, metalChoices, parseMetalChoice } from '@/src/api/masterData'
+import { listRegions } from '@/src/api/masterData'
 import { parseApiError } from '@/src/lib/api'
 import { designPicture } from '@/src/lib/designPicture'
 import { viewInAtelierTarget } from '@/src/lib/atelierView'
@@ -60,8 +60,6 @@ export function DesignDetailsScreen() {
   const [description, setDescription] = useState('')
   const [titleError, setTitleError] = useState<string>()
   const [viewerUri, setViewerUri] = useState<string | null>(null)
-  const [metalId, setMetalId] = useState('YELLOW_GOLD:14K')
-  const [metalOpen, setMetalOpen] = useState(false)
   const [regionOpen, setRegionOpen] = useState(false)
 
   const load = useCallback(
@@ -89,9 +87,7 @@ export function DesignDetailsScreen() {
       focusedOnce.current = true
     }, [refresh, refreshQuotes]),
   )
-  const metalsQuery = useAsyncData((signal) => listMetals(signal), { deps: [] })
   const regionsQuery = useAsyncData((signal) => listRegions(signal), { deps: [] })
-  const metalOptions = metalChoices(metalsQuery.data ?? [], locale)
   const regions = regionsQuery.data ?? []
 
   const status = design?.status ?? 'DRAFT'
@@ -145,13 +141,6 @@ export function DesignDetailsScreen() {
     setTitle(design.title ?? '')
     setDescription(design.description ?? '')
     setTitleError(undefined)
-    const metal = design.parameters?.metal
-    if (metal && typeof metal === 'object') {
-      const record = metal as Record<string, unknown>
-      const code = typeof record.metalCode === 'string' ? record.metalCode : 'YELLOW_GOLD'
-      const purity = typeof record.purityCode === 'string' ? record.purityCode : '14K'
-      setMetalId(`${code}:${purity}`)
-    }
     setEditing(true)
   }
 
@@ -167,10 +156,6 @@ export function DesignDetailsScreen() {
         version: design.version,
         title: title.trim(),
         description: description.trim() || undefined,
-        parameters: {
-          ...design.parameters,
-          metal: parseMetalChoice(metalId),
-        },
       })
       setEditing(false)
       await refresh()
@@ -253,6 +238,9 @@ export function DesignDetailsScreen() {
                 quote={design.description || ''}
                 specs={specs}
                 onMaximize={picture.uri ? () => setViewerUri(picture.uri ?? null) : undefined}
+                // The name and description (the meeting of 7.12); the metal is changed in the studio.
+                onEditTitle={actions.editDetails && !editing ? startEdit : undefined}
+                editTitleLabel={t('designEditNameA11y')}
               />
 
               {completedBy || expiry || regionLabel ? (
@@ -286,20 +274,6 @@ export function DesignDetailsScreen() {
                       style={styles.bioInput}
                     />
                   </View>
-                  {metalOptions.length > 0 ? (
-                    <View>
-                      <Text style={styles.bioLabel}>{t('designMetalLabel')}</Text>
-                      <BrandButton
-                        label={
-                          metalOptions.find((choice) => choice.id === metalId)?.label ??
-                          t('designMetalLabel')
-                        }
-                        variant="outline"
-                        flex={false}
-                        onPress={() => setMetalOpen(true)}
-                      />
-                    </View>
-                  ) : null}
                   <BrandButton
                     label={t('designSaveCta')}
                     variant="primary"
@@ -317,14 +291,6 @@ export function DesignDetailsScreen() {
                 </View>
               ) : (
                 <View style={styles.actions}>
-                  {actions.editInStudio ? (
-                    <BrandButton
-                      label={t('studioEditInStudio')}
-                      variant="outline"
-                      flex={false}
-                      onPress={openStudio}
-                    />
-                  ) : null}
                   {actions.viewInStudio ? (
                     <BrandButton
                       label={t('dzViewInStudio')}
@@ -342,12 +308,13 @@ export function DesignDetailsScreen() {
                       onPress={() => setRegionOpen(true)}
                     />
                   ) : null}
-                  {actions.editDetails ? (
+                  {/* One "edit the design" button: the studio (the meeting of 7.12). */}
+                  {actions.editInStudio ? (
                     <BrandButton
                       label={t('editDesign')}
                       variant="outline"
                       flex={false}
-                      onPress={startEdit}
+                      onPress={openStudio}
                     />
                   ) : null}
                   {actions.archive || actions.orderJewelers ? (
@@ -485,15 +452,6 @@ export function DesignDetailsScreen() {
         }}
       />
       <ChatImageViewer imageUri={viewerUri} onClose={() => setViewerUri(null)} />
-      <FilterOptionsSheet
-        visible={metalOpen}
-        options={metalOptions.map((choice) => ({ id: choice.id, label: choice.label }))}
-        onSelect={(option) => {
-          setMetalId(option.id)
-          setMetalOpen(false)
-        }}
-        onRequestClose={() => setMetalOpen(false)}
-      />
       <FilterOptionsSheet
         visible={regionOpen}
         options={regionOptions(regions, locale)}

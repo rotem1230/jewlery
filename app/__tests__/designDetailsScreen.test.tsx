@@ -1,7 +1,8 @@
 import { Text } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
-import { getDesign } from '../src/api/designs'
+import { getDesign, updateDesign } from '../src/api/designs'
 import { DesignDetailsScreen } from '../src/screens/designer/DesignDetailsScreen'
+import { t } from '../src/i18n'
 import type { DesignDetail } from '../src/types/api'
 
 // NativeWind's runtime ships untranspiled JSX; plain React renders these screens the same in a test.
@@ -14,9 +15,11 @@ jest.mock('lucide-react-native', () => new Proxy({}, { get: (_target, key) => (k
 
 /** Focus events of the screen: `refocus()` is the user coming back to it from another tab. */
 const mockFocus: { effect: (() => void) | null } = { effect: null }
+/** The tab navigator's navigate (to the studio, which is in the home tab). */
+const mockTabNavigate = jest.fn()
 jest.mock('@react-navigation/native', () => {
   const mockReact = require('react')
-  const navigation = { goBack: jest.fn(), navigate: jest.fn(), replace: jest.fn(), getParent: () => ({ navigate: jest.fn() }) }
+  const navigation = { goBack: jest.fn(), navigate: jest.fn(), replace: jest.fn(), getParent: () => ({ navigate: mockTabNavigate }) }
   return {
     useNavigation: () => navigation,
     useRoute: () => ({ key: 'DesignDetails', name: 'DesignDetails', params: { designId: 'design-1' } }),
@@ -34,7 +37,7 @@ jest.mock('../src/api/designs', () => ({
   listDesignQuotes: jest.fn(async () => []),
   duplicateDesign: jest.fn(),
   transitionDesign: jest.fn(),
-  updateDesign: jest.fn(),
+  updateDesign: jest.fn(async () => ({})),
 }))
 jest.mock('../src/api/masterData', () => ({
   listMetals: jest.fn(async () => []),
@@ -125,5 +128,53 @@ describe('design details after editing in the studio', () => {
     await act(async () => {
       tree.unmount()
     })
+  })
+})
+
+/** The innermost-first press target holding this label (a button). */
+function pressTarget(tree: ReactTestRenderer, label: string) {
+  const found = tree.root.findAll(
+    (node) => typeof node.props.onPress === 'function' && node.findAll((n) => n.props.children === label).length > 0,
+  )
+  if (!found.length) throw new Error(`no button "${label}"`)
+  return found[0]
+}
+
+describe('the buttons of a draft (the meeting of 7.12, notes 10-12)', () => {
+  async function renderDraft(): Promise<ReactTestRenderer> {
+    ;(getDesign as jest.Mock).mockResolvedValue(BEFORE_STUDIO)
+    let tree!: ReactTestRenderer
+    await act(async () => {
+      tree = renderer.create(<DesignDetailsScreen />)
+    })
+    return tree
+  }
+
+  it('one "edit the design" button, which opens the studio; no "edit in studio"; publish to the atelier, send to a jeweler', async () => {
+    mockTabNavigate.mockClear()
+    const tree = await renderDraft()
+    const shown = texts(tree)
+    expect(shown).toContain('עריכת העיצוב')
+    expect(shown).not.toContain('עריכה בסטודיו')
+    expect(shown).toContain('פרסום לאטליה')
+    expect(shown).toContain('העברה לצורף')
+    await act(async () => pressTarget(tree, 'עריכת העיצוב').props.onPress())
+    expect(mockTabNavigate).toHaveBeenCalledWith('Home', { screen: 'DesignStudio', initial: false, params: { designId: 'design-1' } })
+    await act(async () => tree.unmount())
+  })
+
+  it('the pencil beside the name edits the name and description (the metal is changed in the studio)', async () => {
+    const tree = await renderDraft()
+    const pencil = tree.root.findAll((node) => node.props.accessibilityLabel === t('designEditNameA11y') && typeof node.props.onPress === 'function')
+    expect(pencil.length).toBeGreaterThan(0)
+    const metalLabels = () => tree.root.findAll((node) => node.type === Text && node.props.children === t('designMetalLabel')).length
+    const before = metalLabels()
+    await act(async () => pencil[0].props.onPress())
+    expect(texts(tree)).toContain(t('dzDesignNameLabel'))
+    // No metal picker in the form: it adds no "metal" label (the spec card may have its own).
+    expect(metalLabels()).toBe(before)
+    await act(async () => pressTarget(tree, t('designSaveCta')).props.onPress())
+    expect(updateDesign).toHaveBeenCalledWith('design-1', { version: 1, title: 'Evening ring', description: undefined })
+    await act(async () => tree.unmount())
   })
 })

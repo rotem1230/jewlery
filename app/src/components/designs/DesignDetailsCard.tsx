@@ -7,6 +7,7 @@ import {
   Text,
   View,
 } from 'react-native'
+import { Pencil } from 'lucide-react-native'
 import { DiamondIcon, MaximizeIcon } from '@/src/components/icons/DesignIcons'
 import { SpecGrid } from '@/src/components/designs/SpecGrid'
 import { colors, radii } from '@/src/theme/tokens'
@@ -27,6 +28,9 @@ type DesignDetailsCardProps = {
   specs: DesignSpec[]
   /** Opens the picture full screen; without it (no real picture) the button is not shown. */
   onMaximize?: () => void
+  /** A pencil beside the name: edit the name and description (the meeting of 7.12). Absent: none. */
+  onEditTitle?: () => void
+  editTitleLabel?: string
 }
 
 /** Figma design-details white card: header + hero image + copy + spec grid. */
@@ -38,6 +42,8 @@ export function DesignDetailsCard({
   quote,
   specs,
   onMaximize,
+  onEditTitle,
+  editTitleLabel,
 }: DesignDetailsCardProps) {
   return (
     <View style={styles.card}>
@@ -67,7 +73,22 @@ export function DesignDetailsCard({
 
       <View style={styles.body}>
         <View style={styles.copy}>
-          <Text style={styles.title}>{title}</Text>
+          {onEditTitle ? (
+            <View style={styles.titleRow}>
+              <Pressable
+                onPress={onEditTitle}
+                accessibilityRole="button"
+                accessibilityLabel={editTitleLabel}
+                hitSlop={10}
+                style={({ pressed }) => pressed && styles.pressed}
+              >
+                <Pencil color={colors.brand} size={16} strokeWidth={1.75} />
+              </Pressable>
+              <Text style={[styles.title, styles.titleInRow]}>{title}</Text>
+            </View>
+          ) : (
+            <Text style={styles.title}>{title}</Text>
+          )}
           <Text style={styles.quote}>{quote}</Text>
         </View>
         <SpecGrid items={specs} />
@@ -158,6 +179,18 @@ const styles = StyleSheet.create({
     color: '#1E293B',
     textAlign: 'right',
     writingDirection: 'rtl',
+  },
+  // The name with its pencil on the left of it (layout RTL is off: the row is laid out by hand).
+  titleRow: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'flex-end',
+    gap: 8,
+  },
+  titleInRow: {
+    width: 'auto',
+    flexShrink: 1,
   },
   quote: {
     width: '100%',

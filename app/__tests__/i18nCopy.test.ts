@@ -63,3 +63,19 @@ describe('the collection card on the home screen is the atelier (7.12, in the me
     expect(t('helpHomeBody')).not.toContain('updates')
   })
 })
+
+describe('the atelier, not the marketplace (the meeting of 7.12, notes 11-12)', () => {
+  it('the design buttons say "publish to the atelier" and "send to a jeweler"', () => {
+    expect(t('publishMarketplace')).toBe('פרסום לאטליה')
+    expect(t('orderJewelers')).toBe('העברה לצורף')
+    setLocale('en')
+    expect(t('publishMarketplace')).toBe('Publish to the atelier')
+    expect(t('orderJewelers')).toBe('Send to a jeweler')
+  })
+
+  it('no text says marketplace, in Hebrew or in English', () => {
+    const source = readFileSync(join(__dirname, '..', 'src', 'i18n', 'index.ts'), 'utf8')
+    const strings = [...source.matchAll(/^\s+(?:\w+:\s*)?(['"])(.*)\1,?$/gm)].map((match) => match[2])
+    expect(strings.filter((text) => /מרקטפלייס|marketplace/i.test(text))).toEqual([])
+  })
+})
