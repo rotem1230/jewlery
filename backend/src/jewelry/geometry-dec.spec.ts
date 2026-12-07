@@ -272,3 +272,65 @@ describe("the client notes of 7.12: where an earring's stone or element is drawn
     expect(earringItemOffset(threeStones, 'stone', 9)).toBeNull();
   });
 });
+
+describe('elements not placed on a chain hang beside the pendant (notes 2, 9)', () => {
+  const chains = [
+    ['NECKLACE', { necklaceLengthCm: 45 }],
+    ['BRACELET', { wristCircumferenceCm: 16 }],
+  ] as const;
+  const mean = (points: number[][]): Vec3 => [0, 1, 2].map((k) => points.reduce((s, p) => s + p[k], 0) / points.length) as Vec3;
+  const elementCentre = (model: JewelryModel, index: number): Vec3 => {
+    const metal = metalOf(model);
+    const range = metal.elementRanges!.find((r) => r.index === index)!;
+    const { positions, indices } = metal.mesh;
+    const points: number[][] = [];
+    for (let i = range.start * 3; i < (range.start + range.count) * 3; i++) points.push([0, 1, 2].map((k) => positions[indices[i] * 3 + k]));
+    return mean(points);
+  };
+  const stoneCentre = (model: JewelryModel): Vec3 => {
+    const points: number[][] = [];
+    model.parts
+      .filter((p) => p.material === 'stone')
+      .forEach((p) => {
+        for (let i = 0; i < p.mesh.positions.length; i += 3) points.push([p.mesh.positions[i], p.mesh.positions[i + 1], p.mesh.positions[i + 2]]);
+      });
+    return mean(points);
+  };
+  // The direction (degrees) of a point from the chain's centre (the origin).
+  const angleOf = (p: Vec3) => (((Math.atan2(p[1], p[0]) * 180) / Math.PI) % 360 + 360) % 360;
+
+  it('beside a pendant stone: one on each side of it, close by', () => {
+    for (const [type, size] of chains) {
+      const model = build(type, { size, stones: [{ stoneCode: 'RUBY' }], elements: [{ elementCode: 'HEART' }, { elementCode: 'HEART' }] });
+      const pendant = stoneCentre(model);
+      const [a, b] = [elementCentre(model, 0), elementCentre(model, 1)];
+      for (const c of [a, b]) expect([type, Math.hypot(c[0] - pendant[0], c[1] - pendant[1]) < 25]).toEqual([type, true]);
+      expect(Math.sign(a[0] - pendant[0])).toBe(-Math.sign(b[0] - pendant[0]));
+    }
+  });
+
+  it('with no stone the first element is the pendant, and the next ones hang beside it', () => {
+    for (const [type, size] of chains) {
+      const model = build(type, { size, elements: [{ elementCode: 'HEART' }, { elementCode: 'HEART' }, { elementCode: 'HEART' }] });
+      const pendant = elementCentre(model, 0);
+      // At the bottom (within 2°: a vertex average of the charm is not quite on its axis).
+      expect(Math.abs(angleOf(pendant) - 270)).toBeLessThan(2);
+      const [a, b] = [elementCentre(model, 1), elementCentre(model, 2)];
+      for (const c of [a, b]) expect([type, Math.hypot(c[0] - pendant[0], c[1] - pendant[1]) < 25]).toEqual([type, true]);
+      expect(Math.sign(a[0] - pendant[0])).toBe(-Math.sign(b[0] - pendant[0]));
+    }
+  });
+
+  it('an element the user placed, or an older studio placed (x / y), keeps its place', () => {
+    for (const [type, size] of chains) {
+      const model = build(type, {
+        size,
+        stones: [{ stoneCode: 'RUBY' }],
+        elements: [{ elementCode: 'HEART', placement: { angleDeg: 30 } }, { elementCode: 'HEART', placement: { x: 1, y: 0 } }],
+      });
+      expect(Math.abs(angleOf(elementCentre(model, 0)) - 30)).toBeLessThan(2);
+      const older = angleOf(elementCentre(model, 1));
+      expect(Math.min(older, 360 - older)).toBeLessThan(2);
+    }
+  });
+});

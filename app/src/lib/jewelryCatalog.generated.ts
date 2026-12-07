@@ -826,6 +826,20 @@ export const RING_TOP_DEG = 90;
 /** The bottom of a necklace / bracelet, where a pendant hangs unless the user moves it. */
 export const CHAIN_BOTTOM_DEG = 270;
 
+/** How far apart (degrees) a chain's automatic items hang beside the pendant. */
+const CHAIN_AUTO_STEP_DEG = { NECKLACE: 15, BRACELET: 25 } as const;
+
+/**
+ * Where a necklace's / bracelet's `slot`th automatic item hangs (degrees, as placements): slot 0
+ * is the pendant, at the bottom; the next ones hang beside it, one side then the other (the
+ * client's notes of 7.12; they used to go round the chain, 60° apart).
+ */
+export function chainAutoAngleDeg(itemType: 'NECKLACE' | 'BRACELET', slot: number): number {
+  if (slot <= 0) return CHAIN_BOTTOM_DEG;
+  const away = CHAIN_AUTO_STEP_DEG[itemType] * Math.ceil(slot / 2);
+  return slot % 2 === 1 ? CHAIN_BOTTOM_DEG - away : CHAIN_BOTTOM_DEG + away;
+}
+
 /** How far from the centre an earring's further stones and elements can go (mm; 0 = beside it). */
 export const EARRING_ORBIT_MAX_MM = 15;
 

@@ -100,7 +100,10 @@ describe('studio stones (the client catalogue)', () => {
     expect(autoAngleDeg('RING', 'STONE', 0, { stones: 2, centreHead: true })).toBe(90)
     expect(autoAngleDeg('NECKLACE', 'STONE', 0, { stones: 1, centreHead: false })).toBe(270)
     expect(autoAngleDeg('NECKLACE', 'ELEMENT', 0, { stones: 0, centreHead: false })).toBe(270)
-    expect(autoAngleDeg('NECKLACE', 'ELEMENT', 0, { stones: 1, centreHead: false })).toBe(0)
+    // A chain's element not placed: `index` is its slot, beside the pendant, one side then the
+    // other (the client's notes of 7.12).
+    expect(autoAngleDeg('NECKLACE', 'ELEMENT', 1, { stones: 1, centreHead: false })).toBe(255)
+    expect(autoAngleDeg('BRACELET', 'ELEMENT', 2, { stones: 1, centreHead: false })).toBe(295)
   })
 
   it('a drag on the model places the item it was for, and only that one', () => {

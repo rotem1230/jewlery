@@ -1,4 +1,4 @@
-import { CUTS, STONES, STONE_MIN_MM, allowedColors, allowedCuts, caratEstimate, paletteColor, stoneMaxMm } from './catalog';
+import { CHAIN_BOTTOM_DEG, CUTS, STONES, STONE_MIN_MM, allowedColors, allowedCuts, caratEstimate, chainAutoAngleDeg, paletteColor, stoneMaxMm } from './catalog';
 
 /** The client's notes of 23.11.2026 on the stone tab: colours per stone, more shapes. */
 describe('stone colours (each stone in its own market colours)', () => {
@@ -58,5 +58,15 @@ describe('stone shapes (cuts)', () => {
       expect(caratEstimate('DIAMOND', cut as never, max)).toBeLessThanOrEqual(1.5 + 1e-9);
       expect(caratEstimate('DIAMOND', cut as never, max + 0.2)).toBeGreaterThan(1.5);
     }
+  });
+});
+
+/** The client's notes of 7.12.2026 (notes 2, 9): a chain's charms not placed hang by the pendant. */
+describe('where a chain hangs its automatic items', () => {
+  it('the pendant at the bottom; the next ones beside it, one side then the other', () => {
+    expect(chainAutoAngleDeg('NECKLACE', 0)).toBe(CHAIN_BOTTOM_DEG);
+    // 15° apart on a necklace, 25° on a bracelet (a smaller circle).
+    expect([1, 2, 3, 4].map((slot) => chainAutoAngleDeg('NECKLACE', slot))).toEqual([255, 285, 240, 300]);
+    expect([1, 2].map((slot) => chainAutoAngleDeg('BRACELET', slot))).toEqual([245, 295]);
   });
 });

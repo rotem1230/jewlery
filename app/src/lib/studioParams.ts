@@ -3,6 +3,7 @@ import { NECKLACE_STYLES, necklaceStyleForLength } from '@/src/lib/necklaceLengt
 import {
   BAND_STONE_SIZES_MM,
   CHAIN_BOTTOM_DEG,
+  chainAutoAngleDeg,
   EARRING_ORBIT_MAX_MM,
   LEGACY_SETTINGS,
   MAX_ROTATION_DEG,
@@ -706,13 +707,74 @@ export function grabbableElements(
   return out
 }
 
-/** The angle the geometry gives an item the user has not placed. */
+/**
+ * The angle the geometry gives an item the user has not placed. A necklace's / bracelet's element
+ * goes by its slot (`index`): 0 the pendant, at the bottom; the next ones beside it, one side then
+ * the other (the client's notes of 7.12) — `shownAngleDeg` finds an element's slot.
+ */
 export function autoAngleDeg(itemType: StudioItemType, kind: 'STONE' | 'ELEMENT', index: number, piece: Piece): number {
   if (itemType === 'RING' && kind === 'STONE' && index === 0 && piece.centreHead) return RING_TOP_DEG
-  if ((itemType === 'NECKLACE' || itemType === 'BRACELET') && index === 0 && (kind === 'STONE' || piece.stones === 0)) {
-    return CHAIN_BOTTOM_DEG
+  if (itemType === 'NECKLACE' || itemType === 'BRACELET') {
+    if (kind === 'ELEMENT') return chainAutoAngleDeg(itemType, index)
+    if (index === 0) return CHAIN_BOTTOM_DEG
   }
   return (index * 60) % 360
+}
+
+/**
+ * The elements standing on their own, as the geometry reads them: not put on another (on one there
+ * is, not itself, and not on one that is itself put on another).
+ */
+function aloneElements(elements: StudioElement[]): number[] {
+  const hostOf = (i: number) => {
+    const on = elements[i]?.placement.onElement
+    return on != null && on !== i && on < elements.length ? on : null
+  }
+  return elements.map((_, i) => i).filter((i) => {
+    const host = hostOf(i)
+    return host == null || hostOf(host) != null
+  })
+}
+
+/**
+ * The angle an older studio saved as x / y (z) for the `index`th element, as the geometry reads it
+ * (until the studio saves the design again, which drops it), or null.
+ */
+function olderAngleDeg(parameters: Record<string, unknown> | undefined, index: number): number | null {
+  const saved = (Array.isArray(parameters?.elements) ? parameters.elements : []).map(recordOf).filter((record) => {
+    if (!record) return false
+    const code = (value: unknown) => typeof value === 'string' && value !== ''
+    return code(record.elementCode) || code(record.customUploadId)
+  })
+  const p = recordOf(saved[index]?.placement)
+  const x = finiteNumber(p?.x)
+  const y = finiteNumber(p?.y)
+  const z = finiteNumber(p?.z)
+  if (finiteNumber(p?.angleDeg) != null || x == null || y == null) return null
+  // Older placements lay in the XZ plane (a ring lying flat).
+  const radians = z != null && Math.abs(y) < 0.45 && Math.hypot(x, z) > 0.45 ? Math.atan2(z, x) : Math.atan2(y, x)
+  return normalDeg((radians * 180) / Math.PI)
+}
+
+/**
+ * Where a necklace's / bracelet's `index`th element hangs when the user has not placed it: the
+ * pendant (the first standing on its own, when there is no stone or head) at the bottom; the
+ * others not placed beside the pendant, by their order (the geometry's `chainPiece`).
+ */
+function chainElementAngleDeg(
+  itemType: 'NECKLACE' | 'BRACELET',
+  index: number,
+  parameters: Record<string, unknown> | undefined,
+): number {
+  const elements = elementsFromParameters(parameters)
+  const alone = aloneElements(elements)
+  const rest = pieceOf(itemType, parameters).stones > 0 ? alone : alone.slice(1)
+  const at = rest.indexOf(index)
+  if (at < 0) return CHAIN_BOTTOM_DEG
+  const older = olderAngleDeg(parameters, index)
+  if (older != null) return older
+  const automatic = (i: number) => elements[i].placement.angleDeg == null && olderAngleDeg(parameters, i) == null
+  return chainAutoAngleDeg(itemType, rest.slice(0, at + 1).filter(automatic).length)
 }
 
 /** An earring item's place as left / right (x) and up / down (y) from the earring's centre, mm. */
@@ -761,16 +823,8 @@ export function earringDrawnPlace(
     const size = finiteNumber(saved[i]?.sizeMm)
     return size != null && size >= 0.8 && size <= 25 ? size : null
   }
-  // An element put on another: only on one there is, not itself, and not on one put on another.
-  const hostOf = (i: number) => {
-    const on = elements[i]?.placement.onElement
-    return on != null && on !== i && on < elements.length ? on : null
-  }
-  const standsAlone = (i: number) => {
-    const host = hostOf(i)
-    return host == null || hostOf(host) != null
-  }
-  const alone = elements.map((_, i) => i).filter(standsAlone)
+  const alone = aloneElements(elements)
+  const standsAlone = (i: number) => alone.includes(i)
   const elementMm = (element: StudioElement, fallback: number) => {
     const def = element.elementCode && element.elementCode !== 'INITIAL' ? elementDef(element.elementCode) : null
     if (element.sizeMm != null) return def ? element.sizeMm : clampNumber(element.sizeMm, 2, 30)
@@ -813,7 +867,9 @@ export function shownAngleDeg(
   placement: StudioPlacement,
   parameters: Record<string, unknown> | undefined,
 ): number {
-  return placement.angleDeg ?? autoAngleDeg(itemType, kind, index, pieceOf(itemType, parameters))
+  if (placement.angleDeg != null) return placement.angleDeg
+  if (kind === 'ELEMENT' && (itemType === 'NECKLACE' || itemType === 'BRACELET')) return chainElementAngleDeg(itemType, index, parameters)
+  return autoAngleDeg(itemType, kind, index, pieceOf(itemType, parameters))
 }
 
 export type BandWidthConflict = {

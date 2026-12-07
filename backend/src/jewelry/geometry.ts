@@ -23,6 +23,7 @@ import {
   allowedCuts,
   bandMetalThicknessMm,
   bandWallMm,
+  chainAutoAngleDeg,
   cutDef,
   elementDef,
   elementText,
@@ -57,6 +58,8 @@ export interface ItemPlacement {
   rotationDeg: number;
   /** The user placed it (an angle was saved), rather than the old automatic seats. */
   placed: boolean;
+  /** No place saved at all (no angle, no older x / y): the piece chooses where it goes. */
+  automatic: boolean;
   /**
    * A stud earring's element the user put at the centre, behind the stone's head (saved as
    * `behindHead: true`; the client's notes of 24.11). An explicit choice: an angle with distance 0
@@ -273,8 +276,9 @@ function readPlacement(placement: unknown, fallbackIndex: number): ItemPlacement
   const offsetMm = clamp(finite(p?.offsetMm) ?? 0, -50, 50);
   const rotationDeg = clamp(finite(p?.rotationDeg) ?? 0, -MAX_ROTATION_DEG, MAX_ROTATION_DEG);
   const behindHead = p?.behindHead === true;
-  if (deg != null) return { angle: deg * DEG, offsetMm, rotationDeg, placed: true, behindHead };
-  return { angle: placementAngle(placement, fallbackIndex), offsetMm, rotationDeg, placed: false, behindHead };
+  if (deg != null) return { angle: deg * DEG, offsetMm, rotationDeg, placed: true, automatic: false, behindHead };
+  const automatic = finite(p?.x) == null || finite(p?.y) == null;
+  return { angle: placementAngle(placement, fallbackIndex), offsetMm, rotationDeg, placed: false, automatic, behindHead };
 }
 
 function upper(value: unknown): string {
@@ -2488,8 +2492,12 @@ function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3,
     const p = pointAt(stone.angle);
     stoneStation(set, { ...stone }, add(p, [0, 0, 1.2]), stoneSize(stone, 3), 'BEZEL', 4);
   });
+  // The ones not placed hang beside the pendant, one side then the other (the client's notes of
+  // 7.12); placed ones, and those an older studio placed (x / y), keep their place.
+  let slot = 0;
   elements.forEach((element) => {
-    hang(element, pointAt(element.angle), elementSize(element, spec.itemType === 'NECKLACE' ? 8 : 6.5));
+    const angle = element.automatic ? chainAutoAngleDeg(spec.itemType === 'NECKLACE' ? 'NECKLACE' : 'BRACELET', ++slot) * DEG : element.angle;
+    hang(element, pointAt(angle), elementSize(element, spec.itemType === 'NECKLACE' ? 8 : 6.5));
   });
 }
 

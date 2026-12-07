@@ -11,11 +11,16 @@ import {
   itemControls,
   placementFromEarringXY,
   shownAngleDeg,
+  elementsFromParameters,
   stonesFromParameters,
   viewerParameters,
 } from '../src/lib/studioParams'
 
+type Mesh = { positions: ArrayLike<number>; indices: ArrayLike<number> }
 type Geometry = {
+  buildJewelry: (spec: unknown) => {
+    parts: Array<{ material: string; mesh: Mesh; elementRanges?: Array<{ index: number; start: number; count: number }> }>
+  }
   specFromParameters: (type: string, parameters: unknown) => unknown
   earringItemOffset: (spec: unknown, kind: 'stone' | 'element', index: number) => { angleDeg: number; offsetMm: number } | null
 }
@@ -45,11 +50,12 @@ describe('a head chosen before its stone (note 5): elements behave as beside its
     const params = { size: { necklaceLengthCm: 45 }, setting: { headCode: 'BEZEL' }, elements: [{ elementCode: 'HEART' }] }
     const withoutHead = { size: { necklaceLengthCm: 45 }, elements: [{ elementCode: 'HEART' }] }
     // Without a head the first element is the pendant, at the bottom; with an empty head it goes
-    // where it would beside a pendant stone.
+    // where it would beside a pendant stone: beside it (the notes of 7.12, notes 2, 9).
     expect(shownAngleDeg('NECKLACE', 'ELEMENT', 0, AUTO_PLACEMENT, withoutHead)).toBe(270)
     expect(shownAngleDeg('NECKLACE', 'ELEMENT', 0, AUTO_PLACEMENT, params)).toBe(
-      autoAngleDeg('NECKLACE', 'ELEMENT', 0, { stones: 1, centreHead: false }),
+      shownAngleDeg('NECKLACE', 'ELEMENT', 0, AUTO_PLACEMENT, { ...withoutHead, stones: [{ stoneCode: 'RUBY' }] }),
     )
+    expect(shownAngleDeg('NECKLACE', 'ELEMENT', 0, AUTO_PLACEMENT, params)).toBe(autoAngleDeg('NECKLACE', 'ELEMENT', 1, { stones: 1, centreHead: false }))
   })
 
   it('"no head" keeps the element in the empty piece\'s place', () => {
@@ -133,5 +139,46 @@ describe("a stone's colour on a chain, an earring or a bracelet (note 10)", () =
     expect(stones[0].colorCode).toBe('CRYSTAL')
     const spec = geo.specFromParameters('NECKLACE', viewerParameters('NECKLACE', saved, { stones })) as { stones: Array<{ color: string }> }
     expect(spec.stones[0].color).toBe('CRYSTAL')
+  })
+})
+
+describe("a chain's elements not placed hang beside the pendant (notes 2, 9)", () => {
+  it('the angle the sliders start at is where the model hangs the element', () => {
+    const geo = geometry()
+    // The direction (degrees) of an element's middle from the chain's centre (the origin).
+    const drawnDeg = (model: ReturnType<Geometry['buildJewelry']>, index: number) => {
+      const metal = model.parts.find((part) => part.material === 'metal')!
+      const range = metal.elementRanges!.find((r) => r.index === index)!
+      let x = 0
+      let y = 0
+      for (let i = range.start * 3; i < (range.start + range.count) * 3; i++) {
+        x += metal.mesh.positions[metal.mesh.indices[i] * 3]
+        y += metal.mesh.positions[metal.mesh.indices[i] * 3 + 1]
+      }
+      return (((Math.atan2(y, x) * 180) / Math.PI) % 360 + 360) % 360
+    }
+    const heart = { elementCode: 'HEART' }
+    const lists = [
+      [heart, heart, heart],
+      [{ ...heart, placement: { angleDeg: 200 } }, heart, { ...heart, placement: { x: 1, y: 0.2 } }, heart],
+      [heart, { ...heart, placement: { onElement: 0 } }, heart, heart],
+    ]
+    let compared = 0
+    for (const [itemType, size] of [['NECKLACE', { necklaceLengthCm: 45 }], ['BRACELET', { wristCircumferenceCm: 16 }]] as const) {
+      for (const pendant of [{}, { stones: [{ stoneCode: 'RUBY' }] }, { setting: { headCode: 'BEZEL' } }]) {
+        for (const elements of lists) {
+          const parameters = { size, ...pendant, elements }
+          const model = geo.buildJewelry(geo.specFromParameters(itemType, parameters))
+          elementsFromParameters(parameters).forEach((element, index) => {
+            if (element.placement.onElement != null) return
+            const shown = shownAngleDeg(itemType, 'ELEMENT', index, element.placement, parameters)
+            const off = Math.abs(((drawnDeg(model, index) - shown + 540) % 360) - 180)
+            expect([itemType, Object.keys(pendant), index, off < 2]).toEqual([itemType, Object.keys(pendant), index, true])
+            compared++
+          })
+        }
+      }
+    }
+    expect(compared).toBeGreaterThan(40)
   })
 })

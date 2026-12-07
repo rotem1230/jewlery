@@ -350,8 +350,7 @@ function ElementEditor({
         controls={on != null ? { angle: false, across: null, rotation: true } : itemControls(itemType, 'ELEMENT', slot, parameters)}
         centreLabel={on != null && hostName ? t('studioElementOnShort').replace('{{name}}', hostName) : undefined}
         placement={element.placement}
-        // A chain's first element standing on its own hangs at the bottom; the others keep their own.
-        shownAngleDeg={shownAngleDeg(itemType, 'ELEMENT', (itemType === 'NECKLACE' || itemType === 'BRACELET') && slot === 0 ? 0 : index, element.placement, parameters)}
+        shownAngleDeg={shownAngleDeg(itemType, 'ELEMENT', index, element.placement, parameters)}
         drawnPlace={itemType === 'EARRINGS' ? earringDrawnPlace(parameters, 'ELEMENT', index) : null}
         bandWidthMm={bandWidthMm}
         onChange={(placement) => onChange({ ...element, placement })}
