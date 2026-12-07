@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { CHAIN_STYLES, RING_TOP_DEG, SETTINGS } from './catalog';
+import { CHAIN_STYLES, RING_TOP_DEG, SETTINGS, STONES } from './catalog';
 import { buildJewelry, earringItemOffset, modelBounds, outerRadiusAt, ringLayout, specFromParameters, JewelryModel, MeshData, Vec3 } from './geometry';
 
 /** The client's notes of 7.12.2026. */
@@ -932,6 +932,60 @@ describe('every cut has the facets of a real stone (note 16)', () => {
     for (const earringStyleCode of ['stud', 'drop', 'hoop']) {
       const earrings = build('EARRINGS', { size: { earringStyleCode }, setting: { headCode: 'BASKET' }, stones: twelve.map(({ stoneCode, cutCode }) => ({ stoneCode, cutCode })), elements: stars });
       expect({ earringStyleCode, under: total(earrings) < 60_000 }).toEqual({ earringStyleCode, under: true });
+    }
+  });
+});
+
+describe('stones that let light through: each stone part knows its stone (note 16)', () => {
+  const ring = (stones: unknown[], more: Record<string, unknown> = {}) => ({
+    size: { standard: 'IL', sizeCode: '54', bandWidthMm: 3 },
+    setting: { headCode: 'BASKET' },
+    stones,
+    ...more,
+  });
+  const stoneParts = (model: JewelryModel) => model.parts.filter((part) => part.material === 'stone');
+
+  it('a diamond and a white sapphire of one colour are two parts, each with its own stone', () => {
+    const model = build('RING', ring([{ stoneCode: 'DIAMOND', sizeMm: 5 }, { stoneCode: 'SAPPHIRE', colorCode: 'CRYSTAL', sizeMm: 3, placement: { angleDeg: 140 } }]));
+    expect(stoneParts(model).map((part) => [part.stone, part.code])).toEqual([
+      ['DIAMOND', 'CRYSTAL'],
+      ['SAPPHIRE', 'CRYSTAL'],
+    ]);
+  });
+
+  it('two stones of one kind and colour stay one part', () => {
+    const model = build('RING', ring([{ stoneCode: 'DIAMOND', sizeMm: 5 }, { stoneCode: 'DIAMOND', sizeMm: 3, placement: { angleDeg: 140 } }]));
+    expect(stoneParts(model).map((part) => [part.stone, part.code])).toEqual([['DIAMOND', 'CRYSTAL']]);
+  });
+
+  it('band stones carry their stone, and an opaque stone stays opaque', () => {
+    const model = build(
+      'RING',
+      ring([{ stoneCode: 'TURQUOISE', sizeMm: 5 }], { setting: { headCode: 'BASKET', band: { settingCode: 'BAND_SHARED_PRONG', stoneCode: 'SAPPHIRE', stoneSizeMm: 1.5, count: 20 } } }),
+    );
+    const parts = stoneParts(model);
+    expect(parts.find((part) => part.stone === 'TURQUOISE')?.opaque).toBe(true);
+    expect(parts.find((part) => part.stone === 'SAPPHIRE')?.opaque).toBeUndefined();
+  });
+
+  it("the small stone in a bridge-accent head is a diamond, apart from an emerald it holds", () => {
+    const model = build('RING', ring([{ stoneCode: 'EMERALD', shapeCode: 'EMERALD', sizeMm: 6 }], { setting: { headCode: 'BRIDGE_ACCENT' } }));
+    expect(stoneParts(model).map((part) => part.stone).sort()).toEqual(['DIAMOND', 'EMERALD']);
+  });
+
+  it('every stone part of every piece names a stone of the catalogue', () => {
+    const codes = new Set(STONES.map((s) => s.code));
+    const designs: Array<[string, unknown]> = [
+      ['RING', ring([{ stoneCode: 'EMERALD', shapeCode: 'EMERALD', sizeMm: 6 }], { setting: { headCode: 'BRIDGE_ACCENT' } })],
+      ['RING', ring([{ stoneCode: 'RUBY', sizeMm: 4 }], { setting: { headCode: 'BASKET', band: { settingCode: 'BAND_CHANNEL', stoneCode: 'DIAMOND', stoneSizeMm: 1.5, count: 12 } } })],
+      ['NECKLACE', { stones: [{ stoneCode: 'AMETHYST', sizeMm: 6 }, { stoneCode: 'MOISSANITE', sizeMm: 3 }] }],
+      ['BRACELET', { stones: [{ stoneCode: 'GARNET', sizeMm: 4 }] }],
+      ['EARRINGS', { stones: [{ stoneCode: 'OPAL', shapeCode: 'CABOCHON', sizeMm: 5 }] }],
+    ];
+    for (const [itemType, params] of designs) {
+      const parts = stoneParts(build(itemType, params));
+      expect(parts.length).toBeGreaterThan(0);
+      for (const part of parts) expect(codes.has(part.stone ?? '')).toBe(true);
     }
   });
 });

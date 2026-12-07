@@ -154,6 +154,11 @@ export interface JewelryPart {
   code: string;
   /** Stones that let no light through (opal, lapis lazuli…). */
   opaque?: boolean;
+  /**
+   * On a stone part: the stone's catalogue code (DIAMOND, SAPPHIRE…), so it is drawn bending light
+   * as that stone does (note 16). Stones of one colour but of two kinds are two parts.
+   */
+  stone?: string;
   mesh: MeshData;
   /**
    * On the metal part: the triangles each element the user put on the piece was drawn with (an
@@ -1980,7 +1985,7 @@ function setStone(
   onBand?: HeadInput['onBand'],
 ): void {
   const f = turnFrame(frame, stone.rotationDeg);
-  gem(set.stone(stone.color, stone.opaque), f, stone.shape, size);
+  gem(set.stone(stone.color, stone.opaque, stone.code), f, stone.shape, size);
   setHead(set, metal, f, stone.shape, size, code, prongs, baseDepth, baseSpread, onBand);
 }
 
@@ -2006,7 +2011,8 @@ function setHead(
     baseDepth,
     baseSpread,
     prongs,
-    accent: set.stone('CRYSTAL', false),
+    // A head's small accent stone is a diamond.
+    accent: set.stone('CRYSTAL', false, 'DIAMOND'),
     onBand,
   });
 }
@@ -2328,7 +2334,7 @@ function nestOnBand(set: PartSet, spec: JewelrySpec, host: number, hostSize: num
 
 class PartSet {
   metal = new MeshBuilder();
-  private stones = new Map<string, { mesh: MeshBuilder; color: string; opaque: boolean }>();
+  private stones = new Map<string, { mesh: MeshBuilder; color: string; opaque: boolean; kind: string }>();
   private ranges: ElementRange[] = [];
 
   /** Draws the `index`th element (and what is put on it) with `build`, noting its metal triangles. */
@@ -2340,12 +2346,12 @@ class PartSet {
     return out;
   }
 
-  /** The mesh of the stones of one colour (opaque stones apart). */
-  stone(color: string, opaque: boolean): MeshBuilder {
-    const key = `${color}${opaque ? ':opaque' : ''}`;
+  /** The mesh of the stones of one kind (`kind`, the stone's catalogue code) and colour (opaque stones apart). */
+  stone(color: string, opaque: boolean, kind: string): MeshBuilder {
+    const key = `${kind}|${color}${opaque ? ':opaque' : ''}`;
     let entry = this.stones.get(key);
     if (!entry) {
-      entry = { mesh: new MeshBuilder(), color, opaque };
+      entry = { mesh: new MeshBuilder(), color, opaque, kind };
       this.stones.set(key, entry);
     }
     return entry.mesh;
@@ -2356,7 +2362,7 @@ class PartSet {
     if (this.ranges.length) metal.elementRanges = this.ranges.map((r) => ({ ...r }));
     const out: JewelryPart[] = [metal];
     this.stones.forEach((entry) => {
-      if (entry.mesh.indices.length) out.push({ material: 'stone', code: entry.color, ...(entry.opaque ? { opaque: true } : {}), mesh: entry.mesh.data() });
+      if (entry.mesh.indices.length) out.push({ material: 'stone', code: entry.color, ...(entry.opaque ? { opaque: true } : {}), stone: entry.kind, mesh: entry.mesh.data() });
     });
     return out;
   }
@@ -2416,7 +2422,7 @@ function buildBand(spec: JewelrySpec, set: PartSet, band: BandSpec, ro: number, 
   const d = band.stoneMm;
   const wall = bandWallMm(d);
   const metal = set.metal;
-  const mesh = set.stone(band.color, band.opaque);
+  const mesh = set.stone(band.color, band.opaque, band.stoneCode);
   const raised = ['BAND_SURFACE_PRONG', 'BAND_SHARED_PRONG', 'BAND_SCALLOP', 'BAND_FISHTAIL', 'BAND_BEZEL'].includes(band.code);
   const gap = band.code === 'BAND_GYPSY_FLUSH' ? d * 1.2 : band.code === 'BAND_BEZEL' ? wall * 2 + 0.1 : raised ? 0.35 : 0.2;
   const step = (d + gap) / ro;
@@ -2838,7 +2844,7 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
     const top = outerRadiusAt(spec, z, a);
     const origin = add(scale(radial, top - size * 0.1), [0, 0, z]);
     const frame = turnFrame(frameFromUp(origin, radial, [0, 0, 1]), stone.rotationDeg);
-    gem(set.stone(stone.color, stone.opaque), frame, stone.shape, size);
+    gem(set.stone(stone.color, stone.opaque, stone.code), frame, stone.shape, size);
     // A thin bezel rim holds the flush-set stone.
     torus(set.metal, add(scale(radial, top + 0.02), [0, 0, z]), [0, 0, 1], norm(cross(radial, [0, 0, 1])), size / 2 + 0.16, 0.22, 24);
   });
@@ -3272,7 +3278,7 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
         for (let i = 0; i < count; i++) {
           const a = (i / count) * Math.PI * 2;
           const origin = add(base, [Math.cos(a) * reach, Math.sin(a) * reach, 0.6]);
-          gem(set.stone(second.color, second.opaque), frameFromUp(origin, [0, 0, 1], [0, 1, 0]), 'ROUND', melee);
+          gem(set.stone(second.color, second.opaque, second.code), frameFromUp(origin, [0, 0, 1], [0, 1, 0]), 'ROUND', melee);
         }
         torus(set.metal, add(base, [0, 0, 0.3]), [1, 0, 0], [0, 1, 0], reach, melee * 0.5, 48);
         reach += melee / 2;

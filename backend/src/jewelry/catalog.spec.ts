@@ -15,6 +15,7 @@ import {
   paletteColor,
   shankProfileOf,
   stoneMaxMm,
+  stoneOptics,
 } from './catalog';
 
 /** The client's notes of 23.11.2026 on the stone tab: colours per stone, more shapes. */
@@ -147,5 +148,49 @@ describe('chain styles, wire and link width (note 11)', () => {
         expect([style.code, wireMm.default <= w.default / 2]).toEqual([style.code, true]);
       }
     }
+  });
+});
+
+/** The client's notes of 7.12 (note 16): stones that let light through and sparkle as the real ones do. */
+describe('how each stone bends and splits light (note 16)', () => {
+  it('a diamond, moissanite and the coloured stones bend and split light by their own measure', () => {
+    expect(stoneOptics('DIAMOND')).toEqual({ ior: 2.42, dispersion: 0.044 });
+    expect(stoneOptics('MOISSANITE')).toEqual({ ior: 2.65, dispersion: 0.104 });
+    expect(stoneOptics('SAPPHIRE')).toEqual({ ior: 1.77, dispersion: 0.018 });
+    expect(stoneOptics('RUBY')).toEqual({ ior: 1.77, dispersion: 0.018 });
+    expect(stoneOptics('BLUE_TOPAZ')).toEqual({ ior: 1.62, dispersion: 0.014 });
+    expect(stoneOptics('EMERALD')).toEqual({ ior: 1.57, dispersion: 0.014 });
+    expect(stoneOptics('AQUAMARINE')).toEqual({ ior: 1.57, dispersion: 0.014 });
+    expect(stoneOptics('GARNET')).toEqual({ ior: 1.75, dispersion: 0.022 });
+    expect(stoneOptics('TSAVORITE')).toEqual({ ior: 1.74, dispersion: 0.028 });
+    expect(stoneOptics('TOURMALINE')).toEqual({ ior: 1.62, dispersion: 0.017 });
+    expect(stoneOptics('TANZANITE')).toEqual({ ior: 1.69, dispersion: 0.021 });
+    expect(stoneOptics('PERIDOT')).toEqual({ ior: 1.67, dispersion: 0.02 });
+    for (const quartz of ['AMETHYST', 'CITRINE', 'LEMON_QUARTZ', 'ROSE_QUARTZ', 'SMOKY_QUARTZ', 'CLEAR_QUARTZ', 'PRASIOLITE']) {
+      expect(stoneOptics(quartz)).toEqual({ ior: 1.54, dispersion: 0.013 });
+    }
+  });
+
+  it('a stone the catalogue does not know (added by an admin) bends light as glass does', () => {
+    expect(stoneOptics('NEW_STONE')).toEqual({ ior: 1.55, dispersion: 0.012 });
+    expect(stoneOptics(undefined)).toEqual({ ior: 1.55, dispersion: 0.012 });
+    expect(stoneOptics(42)).toEqual({ ior: 1.55, dispersion: 0.012 });
+    expect(stoneOptics('constructor')).toEqual({ ior: 1.55, dispersion: 0.012 });
+  });
+
+  it('every stone of the catalogue: an index of a real stone and fire no stone outdoes moissanite in', () => {
+    for (const s of STONES) {
+      const o = stoneOptics(s.code);
+      expect(o.ior).toBeGreaterThanOrEqual(1.4);
+      expect(o.ior).toBeLessThanOrEqual(2.65);
+      expect(o.dispersion).toBeGreaterThan(0);
+      expect(o.dispersion).toBeLessThanOrEqual(0.104);
+    }
+  });
+
+  it('what a caller does with the answer does not change the next one', () => {
+    const first = stoneOptics('DIAMOND');
+    first.ior = 1;
+    expect(stoneOptics('DIAMOND').ior).toBe(2.42);
   });
 });

@@ -493,6 +493,46 @@ export function stoneDef(code: unknown): StoneDef | null {
 }
 
 /**
+ * How a stone bends light (its refractive index) and splits it into colours (its dispersion, the
+ * B–G spread gem tables give), for drawing it: the client's notes of 7.12 (note 16), stones that
+ * let light through and sparkle as the real ones do.
+ */
+export interface StoneOptics {
+  ior: number;
+  dispersion: number;
+}
+
+const QUARTZ_OPTICS: StoneOptics = { ior: 1.54, dispersion: 0.013 };
+const STONE_OPTICS: Readonly<Record<string, StoneOptics>> = {
+  DIAMOND: { ior: 2.42, dispersion: 0.044 },
+  MOISSANITE: { ior: 2.65, dispersion: 0.104 },
+  SAPPHIRE: { ior: 1.77, dispersion: 0.018 },
+  RUBY: { ior: 1.77, dispersion: 0.018 },
+  BLUE_TOPAZ: { ior: 1.62, dispersion: 0.014 },
+  EMERALD: { ior: 1.57, dispersion: 0.014 },
+  AQUAMARINE: { ior: 1.57, dispersion: 0.014 },
+  GARNET: { ior: 1.75, dispersion: 0.022 },
+  TSAVORITE: { ior: 1.74, dispersion: 0.028 },
+  TOURMALINE: { ior: 1.62, dispersion: 0.017 },
+  TANZANITE: { ior: 1.69, dispersion: 0.021 },
+  PERIDOT: { ior: 1.67, dispersion: 0.02 },
+  AMETHYST: QUARTZ_OPTICS,
+  CITRINE: QUARTZ_OPTICS,
+  LEMON_QUARTZ: QUARTZ_OPTICS,
+  ROSE_QUARTZ: QUARTZ_OPTICS,
+  SMOKY_QUARTZ: QUARTZ_OPTICS,
+  CLEAR_QUARTZ: QUARTZ_OPTICS,
+  PRASIOLITE: QUARTZ_OPTICS,
+};
+/** A stone the catalogue does not know (added by an admin), and the opaque ones: about glass. */
+const GLASS_OPTICS: StoneOptics = { ior: 1.55, dispersion: 0.012 };
+
+export function stoneOptics(code: unknown): StoneOptics {
+  const own = typeof code === 'string' && Object.prototype.hasOwnProperty.call(STONE_OPTICS, code) ? STONE_OPTICS[code] : GLASS_OPTICS;
+  return { ...own };
+}
+
+/**
  * The chart colours each stone comes in: its market colours in "אבנים.xlsx", matched to the colour
  * chart (the client's notes of 23.11.2026: "not every stone comes in every colour; a diamond is
  * white / clear only"). The first is not necessarily the default: `defaultColor` is.

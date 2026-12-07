@@ -6,6 +6,7 @@ import {
   StudioViewer,
   type StudioViewerHandle,
 } from '../src/components/studio/StudioViewer'
+import { stoneOptics } from '../src/lib/jewelryCatalog.generated'
 import { studioViewerHtml } from '../src/lib/studioViewerHtml'
 
 jest.mock('nativewind/jsx-runtime', () => require('react/jsx-runtime'))
@@ -217,5 +218,138 @@ describe('two fingers move the piece; the view stays when the panel opens (the c
   it('the page is loaded afresh (its version moved on)', () => {
     const source = readFileSync(join(__dirname, '..', 'src', 'components', 'studio', 'StudioViewer.tsx'), 'utf8')
     expect(source).toContain('`studio-${itemType}-parametric-v27`')
+  })
+})
+
+describe('stones that let light through and sparkle (the client notes of 7.12, note 16)', () => {
+  type Params = Record<string, unknown>
+  type Made = { params: Params }
+  type StoneMaterial = (code: string, opaque: boolean | undefined, stone: string | undefined) => Made
+  const ROOM = { name: 'the stones room' }
+  // The chart's own clear, a deep blue, a black diamond's grey, an opal.
+  const COLORS: Record<string, string> = { CRYSTAL: '#C2C6C9', SAPPHIRE: '#1F4FB0', BLACK_DIAMOND: '#687A78', WHITE_OPAL: '#F2EEE6' }
+  class Color {
+    constructor(public hex?: unknown) {}
+  }
+  /** The page's own stone material, taken out of the page and run with a stand-in for three.js. */
+  function stoneMaterial(): StoneMaterial {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    const source = html.match(/function stoneMaterial\([\s\S]*?\n\}/)
+    expect(source).not.toBeNull()
+    const THREE = {
+      Color,
+      MeshPhysicalMaterial: class {
+        constructor(public params: Params) {}
+      },
+      DoubleSide: 2,
+    }
+    const GEO = { STONE_COLORS: COLORS, stoneOptics }
+    // Our own page's text (the viewer runs the same).
+    // eslint-disable-next-line no-new-func
+    return new Function('THREE', 'GEO', 'stoneEnvironment', 'clearness', `${source![0]}; return stoneMaterial;`)(THREE, GEO, () => ROOM, pageClearness()) as StoneMaterial
+  }
+  /** The page's own measure of how clear (light and colourless) a chart colour is. */
+  function pageClearness(): (hex: string) => number {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    const source = html.match(/function clearness\([\s\S]*?\n\}/)
+    expect(source).not.toBeNull()
+    // eslint-disable-next-line no-new-func
+    return new Function(`${source![0]}; return clearness;`)() as (hex: string) => number
+  }
+  /** The lightest and darkest of a colour's channels, 0..255. */
+  const channels = (hex: unknown) => [1, 3, 5].map((at) => parseInt(String(hex).slice(at, at + 2), 16))
+  /** The spread three.js gives the material's index for red to blue (its shader: (ior - 1) * 0.025 * dispersion each side). */
+  const spread = (m: Params) => ((m.ior as number) - 1) * 0.025 * (m.dispersion as number) * 2
+
+  it('a diamond lets the light through, bends it as a diamond does and splits it into its colours', () => {
+    const m = stoneMaterial()('CRYSTAL', false, 'DIAMOND').params
+    expect(m.transmission).toBeGreaterThanOrEqual(0.85)
+    expect(m.ior).toBe(2.42)
+    expect(spread(m)).toBeCloseTo(0.044, 9)
+    expect(m.thickness).toBeGreaterThan(0)
+    expect(m.metalness).toBe(0)
+    expect(m.roughness).toBeLessThanOrEqual(0.02)
+    // Each facet flat, as a cut stone's are; the room of bright panels in each.
+    expect(m.flatShading).toBe(true)
+    expect(m.envMap).toBe(ROOM)
+  })
+
+  it('a clear stone is drawn lighter than the grey of its chart swatch; a coloured or dark one keeps its colour', () => {
+    const clearness = pageClearness()
+    expect(clearness('#C2C6C9')).toBeGreaterThan(0.6)
+    expect(clearness('#FFFFFF')).toBe(1)
+    expect(clearness('#1F4FB0')).toBe(0)
+    expect(clearness('#687A78')).toBe(0)
+    expect(clearness('#000000')).toBe(0)
+    const make = stoneMaterial()
+    const diamond = make('CRYSTAL', false, 'DIAMOND').params
+    const swatch = channels(COLORS.CRYSTAL)
+    // At least a fifth of the way from the swatch to white, on every channel.
+    channels((diamond.color as Color).hex).forEach((c, i) => expect(c).toBeGreaterThanOrEqual(swatch[i] + (255 - swatch[i]) / 5))
+    channels((diamond.attenuationColor as Color).hex).forEach((c, i) => expect(c).toBeGreaterThanOrEqual(swatch[i] + (255 - swatch[i]) / 5))
+    expect((make('SAPPHIRE', false, 'SAPPHIRE').params.color as Color).hex).toBe('#1F4FB0')
+    expect((make('BLACK_DIAMOND', false, 'DIAMOND').params.color as Color).hex).toBe('#687A78')
+    // Its facets mirror the bright room more; a coloured stone's colour is not washed out.
+    expect(diamond.envMapIntensity as number).toBeGreaterThan(make('SAPPHIRE', false, 'SAPPHIRE').params.envMapIntensity as number)
+    expect(make('SAPPHIRE', false, 'SAPPHIRE').params.transmission).toBe(1)
+  })
+
+  it('a moissanite has more fire than a diamond, a sapphire less', () => {
+    const make = stoneMaterial()
+    const diamond = spread(make('CRYSTAL', false, 'DIAMOND').params)
+    expect(spread(make('CRYSTAL', false, 'MOISSANITE').params)).toBeGreaterThan(diamond)
+    expect(spread(make('SAPPHIRE', false, 'SAPPHIRE').params)).toBeLessThan(diamond)
+    expect(make('SAPPHIRE', false, 'SAPPHIRE').params.ior).toBe(1.77)
+  })
+
+  it('a coloured stone takes its colour through its depth', () => {
+    const m = stoneMaterial()('SAPPHIRE', false, 'SAPPHIRE').params
+    expect((m.attenuationColor as Color).hex).toBe('#1F4FB0')
+    expect(m.attenuationDistance).toBeGreaterThan(0)
+    expect(Number.isFinite(m.attenuationDistance)).toBe(true)
+  })
+
+  it('a stone the catalogue does not know, or a part with no stone, bends light as glass does', () => {
+    const make = stoneMaterial()
+    expect(make('CRYSTAL', false, 'NEW_STONE').params.ior).toBe(1.55)
+    expect(make('CRYSTAL', false, undefined).params.ior).toBe(1.55)
+    expect(make('CRYSTAL', false, undefined).params.transmission).toBeGreaterThanOrEqual(0.85)
+  })
+
+  it('an opaque stone is drawn as before: no light through it, the room the metal mirrors', () => {
+    const m = stoneMaterial()('WHITE_OPAL', true, 'OPAL').params
+    expect(m).toEqual({
+      color: new Color('#F2EEE6'),
+      metalness: 0,
+      roughness: 0.32,
+      clearcoat: 0.8,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 1.1,
+      side: 2,
+    })
+  })
+
+  it("the stones' room of light is made once, however many stones; the metal keeps the page's own", () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    const source = html.match(/let stoneEnvMap = null;\n(?:\/\*\*[^\n]*\*\/\n)?function stoneEnvironment\(\) \{[\s\S]*?\n\}/)
+    expect(source).not.toBeNull()
+    let made = 0
+    const pmrem = { fromScene: () => ({ texture: { made: ++made } }) }
+    const room = { traverse: () => undefined }
+    // eslint-disable-next-line no-new-func
+    const stoneEnvironment = new Function('pmrem', 'stoneRoom', `${source![0]}; return stoneEnvironment;`)(pmrem, () => room) as () => unknown
+    const first = stoneEnvironment()
+    expect(stoneEnvironment()).toBe(first)
+    expect(stoneEnvironment()).toBe(first)
+    expect(made).toBe(1)
+    const metal = html.match(/function metalMaterial\([\s\S]*?\n\}/)
+    expect(metal).not.toBeNull()
+    expect(metal![0]).toContain('envMapIntensity')
+    expect(metal![0]).not.toContain('envMap:')
+  })
+
+  it('each stone part is drawn as its own stone', () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    expect(html).toContain('stoneMaterial(part.code, part.opaque, part.stone)')
   })
 })

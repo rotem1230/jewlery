@@ -481,12 +481,68 @@ function metalMaterial(code, purity, finish) {
     side: THREE.DoubleSide,
   });
 }
-function stoneMaterial(code, opaque) {
-  const color = new THREE.Color((GEO.STONE_COLORS && GEO.STONE_COLORS[code]) || '#DDE3FF');
+/**
+ * What a cut stone's facets mirror (the client's notes of 7.12, note 16): a dark room with bright
+ * panels, so each facet flashes light or dark as the piece turns, as a real stone's do. The metal
+ * keeps the page's own softer room (scene.environment).
+ */
+function stoneRoom() {
+  const room = new THREE.Scene();
+  room.background = new THREE.Color(0x0b0b10);
+  const box = new THREE.BoxGeometry(1, 1, 1);
+  // [x, y, z, width, height, depth, strength]: a big light above, strips round the sides, two below.
+  [
+    [0, 9, 0, 12, 0.2, 12, 9],
+    [-9, 3, 2, 0.2, 6, 3, 6],
+    [9, 2, -2, 0.2, 5, 2.5, 6],
+    [2, 2, 9, 3, 4, 0.2, 5],
+    [-3, 4, -9, 4, 2, 0.2, 5],
+    [6, -6, 6, 2, 0.2, 2, 3],
+    [-6, -5, -5, 1.5, 0.2, 3, 3],
+  ].forEach(function (l) {
+    const light = new THREE.MeshBasicMaterial();
+    light.color.setScalar(l[6]);
+    const panel = new THREE.Mesh(box, light);
+    panel.position.set(l[0], l[1], l[2]);
+    panel.scale.set(l[3], l[4], l[5]);
+    room.add(panel);
+  });
+  return room;
+}
+let stoneEnvMap = null;
+/** The stones' room as a reflection map: made once, on the first stone drawn, and kept. */
+function stoneEnvironment() {
+  if (!stoneEnvMap) {
+    const room = stoneRoom();
+    stoneEnvMap = pmrem.fromScene(room, 0.02).texture;
+    room.traverse(function (o) {
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) o.material.dispose();
+    });
+  }
+  return stoneEnvMap;
+}
+/**
+ * How clear a chart colour is, 0..1: light and colourless, as the swatch of a diamond or of clear
+ * quartz. Its grey is the swatch photo's; a clear stone is drawn white and bright (note 16).
+ */
+function clearness(hex) {
+  const n = parseInt(String(hex).slice(1), 16);
+  const r = (n >> 16) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  const max = Math.max(r, g, b);
+  if (!(max > 0)) return 0;
+  const light = Math.min(1, Math.max(0, (max - 0.6) / 0.2));
+  const plain = Math.min(1, Math.max(0, 1 - (max - Math.min(r, g, b)) / max / 0.15));
+  return light * plain;
+}
+function stoneMaterial(code, opaque, stone) {
+  const hex = (GEO.STONE_COLORS && GEO.STONE_COLORS[code]) || '#DDE3FF';
   if (opaque) {
     // Opal, lapis, turquoise…: no light through the stone, a polished surface.
     return new THREE.MeshPhysicalMaterial({
-      color: color,
+      color: new THREE.Color(hex),
       metalness: 0,
       roughness: 0.32,
       clearcoat: 0.8,
@@ -495,13 +551,33 @@ function stoneMaterial(code, opaque) {
       side: THREE.DoubleSide,
     });
   }
+  // A cut stone (note 16): light passes through it and bends by the stone's own index; it splits
+  // into its colours as the stone's dispersion says (three.js spreads the index by
+  // (ior - 1) * 0.025 * dispersion each side, so red to blue spans the stone's own spread); each
+  // facet is flat and mirrors the stones' room.
+  const optics = GEO.stoneOptics ? GEO.stoneOptics(stone) : { ior: 1.55, dispersion: 0.012 };
+  // A clear stone is drawn lighter than its swatch, a little less glassy and mirroring the room
+  // more, so its facets flash light and dark rather than showing the gold under it; a coloured or
+  // dark stone keeps its colour.
+  const clear = clearness(hex);
+  const lift = clear * 0.4;
+  const n = parseInt(hex.slice(1), 16);
+  const tint = '#' + [n >> 16, (n >> 8) & 255, n & 255].map(function (c) {
+    return Math.round(c + (255 - c) * lift).toString(16).padStart(2, '0');
+  }).join('').toUpperCase();
   return new THREE.MeshPhysicalMaterial({
-    color: color,
-    metalness: 0.02,
-    roughness: 0.04,
-    ior: 2.4,
+    color: new THREE.Color(tint),
+    metalness: 0,
+    roughness: 0,
+    transmission: 1 - 0.1 * clear,
+    thickness: 5,
+    ior: optics.ior,
+    dispersion: optics.dispersion / (Math.max(optics.ior - 1, 0.01) * 0.05),
+    attenuationColor: new THREE.Color(tint),
+    attenuationDistance: 12,
     specularIntensity: 1,
-    envMapIntensity: 1.9,
+    envMap: stoneEnvironment(),
+    envMapIntensity: 1.6 + 8 * clear,
     flatShading: true,
     side: THREE.DoubleSide,
   });
@@ -569,7 +645,7 @@ function setDesign(msg) {
   metalRanges = null;
   anchors = [];
   model.parts.forEach(function (part) {
-    const material = part.material === 'metal' ? metalMaterial(part.code, spec.purityCode, spec.finishCode) : stoneMaterial(part.code, part.opaque);
+    const material = part.material === 'metal' ? metalMaterial(part.code, spec.purityCode, spec.finishCode) : stoneMaterial(part.code, part.opaque, part.stone);
     const mesh = new THREE.Mesh(geometryOf(part.mesh), material);
     pieceGroup.add(mesh);
     if (part.material === 'metal' && !metalMesh) {
