@@ -13,11 +13,9 @@ import {
 } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import { HomeHeader } from '@/src/components/home/HomeHeader'
 import { DesignListCard, type DesignBadgeTone } from '@/src/components/designs/DesignListCard'
 import { FilterChip } from '@/src/components/designs/FilterChip'
-import { BrandButton } from '@/src/components/ui/BrandButton'
 import { ErrorState } from '@/src/components/ui/ErrorState'
 import { listDesigns } from '@/src/api/designs'
 import { designPicture } from '@/src/lib/designPicture'
@@ -34,12 +32,12 @@ import { useAppSelector } from '@/src/store/hooks'
 import { colors, spacing } from '@/src/theme/tokens'
 import { useTranslation, type TranslationKey } from '@/src/i18n'
 import type { DesignStatus as ApiStatus } from '@/src/types/api'
-import type { DesignerTabParamList, MyDesignsStackParamList } from '@/src/navigation/types'
+import type { MyDesignsStackParamList } from '@/src/navigation/types'
 
 type DesignStatus = 'draft' | 'published' | 'completed' | 'archived'
-type FilterId = 'all' | DesignStatus
+/** The tabs; there is no "all" (the meeting of 7.12): the drafts open first. */
+type FilterId = DesignStatus
 type Nav = NativeStackNavigationProp<MyDesignsStackParamList, 'DesignsList'>
-type TabNav = BottomTabNavigationProp<DesignerTabParamList>
 
 const STATUS_LABEL: Record<DesignStatus, TranslationKey> = {
   draft: 'statusDraft',
@@ -55,7 +53,7 @@ const STATUS_TONE: Record<DesignStatus, DesignBadgeTone> = {
   archived: 'outline',
 }
 
-const FILTER_TO_API: Record<Exclude<FilterId, 'all'>, ApiStatus> = {
+const FILTER_TO_API: Record<FilterId, ApiStatus> = {
   draft: 'DRAFT',
   published: 'PUBLISHED',
   completed: 'COMPLETED',
@@ -75,22 +73,20 @@ function uiStatus(status: string): DesignStatus {
 export function MyDesignsScreen() {
   const { t, locale } = useTranslation()
   const navigation = useNavigation<Nav>()
-  const tabNavigation = navigation.getParent<TabNav>()
   const accessToken = useAppSelector((s) => s.auth.accessToken)
-  const [filter, setFilter] = useState<FilterId>('all')
+  const [filter, setFilter] = useState<FilterId>('draft')
   const [pages, setPages] = useState<DesignPages | null>(null)
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadMoreFailed, setLoadMoreFailed] = useState(false)
   const loadingMoreRef = useRef(false)
 
-  const statusFor = (id: FilterId) => (id === 'all' ? undefined : FILTER_TO_API[id])
+  const statusFor = (id: FilterId) => FILTER_TO_API[id]
 
   // The first page of the tab; each answer carries the tab it belongs to, so a late answer of the
   // previous tab is never shown under the new one.
   const load = useCallback(
     async (signal: AbortSignal) => {
-      const status = filter === 'all' ? undefined : FILTER_TO_API[filter]
-      return { filter, response: await listDesigns({ status, page: 1 }, signal) }
+      return { filter, response: await listDesigns({ status: statusFor(filter), page: 1 }, signal) }
     },
     [filter],
   )
@@ -144,8 +140,8 @@ export function MyDesignsScreen() {
     if (!loadMoreFailed && isNearListEnd(event.nativeEvent)) loadMore()
   }
 
+  // From the right (Hebrew): drafts first (the meeting of 7.12).
   const filters: Array<{ id: FilterId; labelKey: TranslationKey; count?: number }> = [
-    { id: 'all', labelKey: 'filterAll', count: counts.all },
     { id: 'draft', labelKey: 'filterDrafts', count: counts.drafts },
     { id: 'published', labelKey: 'filterPublished', count: counts.published },
     { id: 'completed', labelKey: 'filterCompleted', count: counts.completed },
@@ -233,15 +229,6 @@ export function MyDesignsScreen() {
             )}
           </View>
         </ScrollView>
-
-        <View style={styles.footer}>
-          <BrandButton
-            label={t('startNewDesign')}
-            variant="primary"
-            flex={false}
-            onPress={() => tabNavigation?.navigate('Home', { screen: 'CategorySelect', initial: false })}
-          />
-        </View>
       </View>
     </View>
   )
@@ -336,11 +323,5 @@ const styles = StyleSheet.create({
     color: colors.brand,
     textAlign: 'center',
     textDecorationLine: 'underline',
-  },
-  footer: {
-    width: '100%',
-    paddingHorizontal: spacing.page,
-    paddingBottom: spacing.xxxl,
-    paddingTop: spacing.xs,
   },
 })
