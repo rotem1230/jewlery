@@ -687,7 +687,11 @@ const SQUARE_VIEWS = {
 function setView(name) {
   const view = SQUARE_VIEWS[name];
   if (!view) return;
+  // A zoomed-in piece stays zoomed in (the meeting of 7.12, note 16): the button turns it and
+  // brings it back to the middle, at the distance the designer chose.
+  const keptRadius = framed ? spherical.radius : null;
   frame(true);
+  if (keptRadius != null) spherical.radius = keptRadius;
   spherical.theta = view.theta;
   spherical.phi = view.phi;
   applyCamera();
@@ -712,7 +716,7 @@ window.__studioSet = function (msg) {
     if (msg.type === 'zoom') zoomBy(msg.factor);
     else if (msg.type === 'view') setView(msg.view);
     // The panel opening or closing: the zoom, the turn and the pan stay (the client's notes of
-    // 7.12, note 1); front / side / top frame the piece afresh.
+    // 7.12, note 1); front / side / top put the turn and the pan back, and keep the zoom.
     else if (msg.type === 'resize') resize(msg.width, msg.height);
     else if (msg.type === 'setDesign') setDesign(msg);
     else if (msg.type === 'edit') {

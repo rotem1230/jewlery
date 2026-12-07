@@ -187,7 +187,7 @@ export function StudioViewer({
   )
 
   const html = useMemo(() => studioViewerHtml({ itemType }), [itemType])
-  const htmlRev = `studio-${itemType}-parametric-v27`
+  const htmlRev = `studio-${itemType}-parametric-v28`
   const baseUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '')
   const layout = useRef({ width: 0, height: 0 })
 

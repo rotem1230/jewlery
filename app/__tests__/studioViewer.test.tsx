@@ -206,7 +206,7 @@ describe('two fingers move the piece; the view stays when the panel opens (the c
     expect(html).toMatch(/touches\.length === 2\) \{[^\n]*mid0 = pinchMid\(e\);/)
   })
 
-  it('a resize (the panel opening) keeps the zoom, the turn and the pan; the view buttons put it back', () => {
+  it('a resize (the panel opening) keeps the zoom, the turn and the pan; the view buttons put the turn and the pan back', () => {
     const html = studioViewerHtml({ itemType: 'RING' })
     expect(html).toContain("else if (msg.type === 'resize') resize(msg.width, msg.height);")
     expect(html).not.toMatch(/msg\.type === 'resize'\)[^\n]*frame\(/)
@@ -215,9 +215,39 @@ describe('two fingers move the piece; the view stays when the panel opens (the c
     expect(html).toMatch(/function setView\(name\) \{[\s\S]*?frame\(true\);/)
   })
 
+  it('front / side / top keep the zoom: they turn the piece and bring it to the middle, no further away (the meeting of 7.12, note 16)', () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    const views = html.match(/const SQUARE_VIEWS = \{[\s\S]*?\n\};/)
+    const set = html.match(/function setView\(name\) \{[\s\S]*?\n\}/)
+    expect(views && set).toBeTruthy()
+    type State = { framed: boolean; target: string }
+    type Spherical = { radius: number; theta: number; phi: number }
+    const make = new Function(
+      'spherical',
+      'state',
+      `function frame() { spherical.radius = 40; state.target = 'centre'; state.framed = true; }
+      function applyCamera() {}
+      ${views![0]}
+      ${set![0].replace(/\bframed\b/g, 'state.framed')}
+      return setView;`,
+    ) as (spherical: Spherical, state: State) => (name: string) => void
+
+    // Zoomed in (12, framing would say 40) and panned off the middle.
+    const zoomed = { radius: 12, theta: 1, phi: 1 }
+    const state = { framed: true, target: 'panned' }
+    make(zoomed, state)('side')
+    expect(zoomed).toEqual({ radius: 12, theta: Math.PI / 2, phi: Math.PI / 2 })
+    expect(state.target).toBe('centre')
+
+    // Before the piece was ever framed, a view button frames it.
+    const fresh = { radius: 3, theta: 1, phi: 1 }
+    make(fresh, { framed: false, target: 'none' })('front')
+    expect(fresh.radius).toBe(40)
+  })
+
   it('the page is loaded afresh (its version moved on)', () => {
     const source = readFileSync(join(__dirname, '..', 'src', 'components', 'studio', 'StudioViewer.tsx'), 'utf8')
-    expect(source).toContain('`studio-${itemType}-parametric-v27`')
+    expect(source).toContain('`studio-${itemType}-parametric-v28`')
   })
 })
 
