@@ -19,16 +19,20 @@ import {
   RING_TOP_DEG,
   STONES,
   STONE_PALETTE,
+  ShankProfile,
   ShankStyle,
   allowedCuts,
   bandMetalThicknessMm,
   bandWallMm,
   chainAutoAngleDeg,
+  chainStyleDef,
+  claspsFor,
   cutDef,
   elementDef,
   elementText,
   paletteColor,
   settingDef,
+  shankProfileOf,
   shankStyleOf,
   stoneDef,
 } from './catalog';
@@ -113,8 +117,19 @@ export interface JewelrySpec {
   metalCode: string;
   purityCode: string;
   finishCode: string;
-  /** `shankStyle`: one band, a split shank, or two / three bands side by side (notes of 23.11). */
-  ring: { innerDiameterMm: number; bandWidthMm: number; bandThicknessMm: number; shankStyle: ShankStyle };
+  /**
+   * `shankStyle`: one band, a split shank, or two / three bands side by side (notes of 23.11);
+   * `profile`: the band flat or half round across it (notes of 7.12, note 3).
+   */
+  ring: { innerDiameterMm: number; bandWidthMm: number; bandThicknessMm: number; shankStyle: ShankStyle; profile: ShankProfile };
+  /** The clasp of a chain or the back of a stud, or null: today's (a spring ring on a chain, no back on a stud). */
+  clasp: string | null;
+  /**
+   * A necklace's or a bracelet's chain (notes of 7.12, note 11): its style, wire and link width in
+   * mm, within the style's ranges (a cable chain 0.8 / 3.1 by default, today's). A solid chain's
+   * wire is 0.
+   */
+  chain: { style: string; wireMm: number; linkWidthMm: number };
   necklace: { lengthMm: number };
   bracelet: { innerCircumferenceMm: number };
   earrings: { style: 'stud' | 'drop' };
@@ -452,13 +467,22 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
 
   const style = typeof size.earringStyleCode === 'string' && size.earringStyleCode.toLowerCase() === 'drop' ? 'drop' : 'stud';
   const thickness = Math.max(bandThicknessMm(bandWidth), band ? bandMetalThicknessMm(band.stoneMm) : 0);
+  const claspCode = upper(metal.claspCode);
+  const chainRecord = record(metal.chain);
+  const chainStyle = chainStyleDef(chainRecord?.styleCode) ?? chainStyleDef('CABLE')!;
+  const linkWidthMm = clamp(finite(chainRecord?.linkWidthMm) ?? chainStyle.linkWidthMm.default, chainStyle.linkWidthMm.min, chainStyle.linkWidthMm.max);
+  const wire = chainStyle.wireMm;
+  // A wire no thicker than half the link, or the next link would have no room through it.
+  const wireMm = wire ? Math.min(clamp(finite(chainRecord?.wireMm) ?? wire.default, wire.min, wire.max), linkWidthMm / 2) : 0;
 
   return {
     itemType: kind,
     metalCode: typeof metal.metalCode === 'string' ? metal.metalCode : 'YELLOW_GOLD',
     purityCode: typeof metal.purityCode === 'string' ? metal.purityCode : '14K',
     finishCode: typeof params.finishCode === 'string' ? params.finishCode : 'POLISHED',
-    ring: { innerDiameterMm: ri * 2, bandWidthMm: bandWidth, bandThicknessMm: thickness, shankStyle },
+    ring: { innerDiameterMm: ri * 2, bandWidthMm: bandWidth, bandThicknessMm: thickness, shankStyle, profile: kind === 'RING' ? shankProfileOf(metal.shankProfile) : 'FLAT' },
+    clasp: claspsFor(kind, style).includes(claspCode) ? claspCode : null,
+    chain: { style: chainStyle.code, wireMm, linkWidthMm },
     necklace: { lengthMm: clamp(finite(size.necklaceLengthCm) ?? DEFAULT_NECKLACE_LENGTH_CM, 20, 100) * 10 },
     bracelet: {
       innerCircumferenceMm: clamp(finite(size.wristCircumferenceCm) ?? DEFAULT_WRIST_CM, 10, 30) * 10 + BRACELET_EASE_MM,

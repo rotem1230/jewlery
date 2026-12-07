@@ -334,3 +334,46 @@ describe('elements not placed on a chain hang beside the pendant (notes 2, 9)', 
     }
   });
 });
+
+describe('the spec reads the new choices in "gold" (notes 3, 6, 11)', () => {
+  it("none chosen is today's piece: a flat band, the clasp it has, a cable chain 0.8 / 3.1", () => {
+    for (const itemType of ['RING', 'NECKLACE', 'BRACELET', 'EARRINGS']) {
+      const spec = specFromParameters(itemType, { metal: { metalCode: 'YELLOW_GOLD' } });
+      expect([itemType, spec.ring.profile, spec.clasp, spec.chain]).toEqual([itemType, 'FLAT', null, { style: 'CABLE', wireMm: 0.8, linkWidthMm: 3.1 }]);
+    }
+    expect(specFromParameters('NECKLACE', null).chain).toEqual({ style: 'CABLE', wireMm: 0.8, linkWidthMm: 3.1 });
+  });
+
+  it('reads each choice', () => {
+    expect(specFromParameters('RING', { metal: { shankProfile: 'HALF_ROUND' } }).ring.profile).toBe('HALF_ROUND');
+    expect(specFromParameters('NECKLACE', { metal: { claspCode: 'LOBSTER', chain: { styleCode: 'CURB', wireMm: 1.2, linkWidthMm: 5 } } })).toMatchObject({
+      clasp: 'LOBSTER',
+      chain: { style: 'CURB', wireMm: 1.2, linkWidthMm: 5 },
+    });
+    // A solid chain has no wire.
+    expect(specFromParameters('BRACELET', { metal: { claspCode: 'TOGGLE', chain: { styleCode: 'SNAKE', wireMm: 1, linkWidthMm: 2 } } })).toMatchObject({
+      clasp: 'TOGGLE',
+      chain: { style: 'SNAKE', wireMm: 0, linkWidthMm: 2 },
+    });
+    expect(specFromParameters('EARRINGS', { size: { earringStyleCode: 'stud' }, metal: { claspCode: 'SCREW_BACK' } }).clasp).toBe('SCREW_BACK');
+  });
+
+  it("unknown codes fall back to today's; sizes are kept within the style's ranges, the wire within half the link", () => {
+    expect(specFromParameters('RING', { metal: { shankProfile: 'OVAL' } }).ring.profile).toBe('FLAT');
+    expect(specFromParameters('NECKLACE', { metal: { claspCode: 'MAGNET' } }).clasp).toBeNull();
+    expect(specFromParameters('NECKLACE', { metal: { chain: { styleCode: 'FIGARO', wireMm: 9, linkWidthMm: 0.1 } } }).chain).toEqual({
+      style: 'CABLE',
+      wireMm: 1,
+      linkWidthMm: 2,
+    });
+    expect(specFromParameters('NECKLACE', { metal: { chain: 'CURB' } }).chain).toEqual({ style: 'CABLE', wireMm: 0.8, linkWidthMm: 3.1 });
+    expect(specFromParameters('NECKLACE', { metal: { chain: { styleCode: 'box', wireMm: 'x' } } }).chain).toEqual({ style: 'BOX', wireMm: 0.6, linkWidthMm: 2 });
+  });
+
+  it('a shank profile on rings only; studs take stud backs only, drops and rings none', () => {
+    expect(specFromParameters('NECKLACE', { metal: { shankProfile: 'HALF_ROUND' } }).ring.profile).toBe('FLAT');
+    expect(specFromParameters('EARRINGS', { size: { earringStyleCode: 'drop' }, metal: { claspCode: 'BUTTERFLY' } }).clasp).toBeNull();
+    expect(specFromParameters('EARRINGS', { metal: { claspCode: 'LOBSTER' } }).clasp).toBeNull();
+    expect(specFromParameters('RING', { metal: { claspCode: 'LOBSTER' } }).clasp).toBeNull();
+  });
+});
