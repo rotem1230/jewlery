@@ -119,7 +119,7 @@ export function DesignerHomeScreen() {
           tabNavigation.navigate('Profile', { screen: 'Pricing', initial: false })
         }}
       />
-      <HomeHeader />
+      <HomeHeader help={{ title: t('helpHomeTitle'), body: t('helpHomeBody') }} />
       <ScrollView
         style={styles.flex}
         contentContainerStyle={styles.content}

@@ -35,3 +35,16 @@ describe('copy shown to users', () => {
     expect(developerNotes).toEqual([])
   })
 })
+
+describe('help on the home screen (note 12 of 7.12)', () => {
+  it('says where to start and that the gallery and updates are further down, in Hebrew and English', () => {
+    const key = (name: 'helpHomeTitle' | 'helpHomeBody') => t(name)
+    expect(key('helpHomeTitle')).toBe('מאיפה מתחילים?')
+    expect(key('helpHomeBody')).toContain('התחלת עיצוב חדש')
+    expect(key('helpHomeBody')).toContain('גוללים למטה')
+    setLocale('en')
+    expect(key('helpHomeTitle')).toBe('Where do I start?')
+    expect(key('helpHomeBody')).toContain('Start a new design')
+    expect(key('helpHomeBody')).toContain('Scroll down')
+  })
+})
