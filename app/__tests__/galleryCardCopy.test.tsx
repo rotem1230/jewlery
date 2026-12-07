@@ -28,7 +28,12 @@ it('the card says "discover the community collection" right under its subtitle',
   expect(await cardTexts()).toEqual([t('fullGallery'), t('gallerySubtitle'), t('galleryCommunity'), t('viewCollection')])
 })
 
+it('its button says "view the atelier" (the meeting of 7.12, note 3)', () => {
+  expect(t('viewCollection')).toBe('לצפייה באטליה')
+})
+
 it('in English too', () => {
   setLocale('en')
   expect(t('galleryCommunity')).toBe('Discover our community collection')
+  expect(t('viewCollection')).toBe('View the atelier')
 })

@@ -8,7 +8,6 @@ import { HeroDesignCard } from '@/src/components/home/HeroDesignCard'
 import { HomeHeader } from '@/src/components/home/HomeHeader'
 import { TrialExpiredModal } from '@/src/components/ui/TrialExpiredModal'
 import { getMySubscription } from '@/src/api/subscriptions'
-import { listGallery } from '@/src/api/gallery'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { useAppSelector } from '@/src/store/hooks'
 import { lastTrialReminderAt, rememberTrialReminder, shouldShowTrialEnding } from '@/src/lib/trialReminder'
@@ -34,7 +33,6 @@ export function DesignerHomeScreen() {
   const [trialModalVisible, setTrialModalVisible] = useState(false)
 
   const subQuery = useAsyncData((signal) => getMySubscription(signal), { deps: [accessToken] })
-  const galleryQuery = useAsyncData((signal) => listGallery(signal), { deps: [] })
 
   // "Your trial is ending": a trial that ends within three days, at most once a day.
   const subscription = subQuery.data
@@ -53,8 +51,6 @@ export function DesignerHomeScreen() {
       cancelled = true
     }
   }, [subscription, userId])
-
-  const galleryDesignId = galleryQuery.data?.[0]?.designId ?? galleryQuery.data?.[0]?.design?.id
 
   return (
     <View style={styles.root}>
@@ -77,18 +73,8 @@ export function DesignerHomeScreen() {
       >
         <View style={styles.column}>
           <HeroDesignCard onPress={() => navigation.navigate('CategorySelect')} />
-          <GalleryCard
-            onPress={
-              galleryDesignId
-                ? () =>
-                    tabNavigation.navigate('Atelier', {
-                      screen: 'DesignPreview',
-                      initial: false,
-                      params: { designId: galleryDesignId },
-                    })
-                : undefined
-            }
-          />
+          {/* The atelier is no longer a tab in the bar (the meeting of 7.12): this card opens it. */}
+          <GalleryCard onPress={() => tabNavigation.navigate('Atelier', { screen: 'AtelierList' })} />
         </View>
       </ScrollView>
     </View>
