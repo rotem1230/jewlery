@@ -1,7 +1,7 @@
 import type { DesignDetail } from '@/src/types/api'
 import { colorName, elementName, finishName, metalName, settingName, shankName, shapeName, stoneName, variantName } from '@/src/lib/catalogLabels'
 import { CLASPS, SHANK_PROFILES, caratEstimate, chainStyleDef, settingDef, type CutCode } from '@/src/lib/jewelryCatalog.generated'
-import { hasCentreHead } from '@/src/lib/studioParams'
+import { hasCentreHead, shownHeadCode } from '@/src/lib/studioParams'
 
 export type SpecRow = { label: string; value: string; fullWidth?: boolean }
 
@@ -49,7 +49,12 @@ export function specsFromParameters(
   const setting = asRecord(params.setting)
   // The head (`headCode`, or the older `settingCode`), then the stones set in the band.
   const headCode = setting ? str(setting.headCode) ?? str(setting.settingCode) : str(params.setting)
-  if (headCode) rows.push({ label: 'שיבוץ', value: headCode === 'NONE' ? 'ללא בית לאבן' : settingName(headCode) })
+  // A chain's or an earring's stone always sits in a head: the one the model is drawn with, never
+  // "no head" (the client, 7.12 evening).
+  const chainOrEarring = itemTypeCode === 'NECKLACE' || itemTypeCode === 'BRACELET' || itemTypeCode === 'EARRINGS'
+  const drawn = chainOrEarring ? shownHeadCode(itemTypeCode, params) : ''
+  if (drawn) rows.push({ label: 'שיבוץ', value: settingName(drawn) })
+  else if (headCode) rows.push({ label: 'שיבוץ', value: headCode === 'NONE' ? 'ללא בית לאבן' : settingName(headCode) })
   // No head chosen: a ring's first stone stands in the basket the model shows.
   else if (itemTypeCode === 'RING' && hasCentreHead('RING', params)) rows.push({ label: 'שיבוץ', value: settingName('BASKET') })
   const band = asRecord(setting?.band)

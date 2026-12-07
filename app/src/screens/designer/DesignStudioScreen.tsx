@@ -65,6 +65,7 @@ import {
   grabbableStones,
   hasCentreHead,
   inspirationUploadFromParameters,
+  shownHeadCode,
   isNecklaceLength,
   itemControls,
   metalFromParameters,
@@ -1102,6 +1103,7 @@ export function DesignStudioScreen() {
                   onChange={setSettingDraft}
                   offeredStones={offeredStones}
                   shankStyle={previewSize.shankStyle}
+                  shownHeadCode={shownHeadCode(itemType, previewParameters)}
                 />
               ) : null}
               {tab === 'setting' && settingDraft && headStone ? (

@@ -863,6 +863,22 @@ describe('stones move with their heads, on the model and with sliders (the meeti
     expect(mockViewer.props.grabStones ?? null).toBeNull()
   })
 
+  it('a necklace saved with "ללא": the setting tab marks the closed bezel it is drawn in (the client, 7.12 evening)', async () => {
+    saved = {
+      ...ring(),
+      itemType: { id: 'neck-type', code: 'NECKLACE', labelHe: 'שרשרת', labelEn: 'Necklace' },
+      parameters: {
+        size: { necklaceLengthCm: 45 },
+        metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K' },
+        setting: { headCode: 'NONE' },
+        stones: [{ stoneCode: 'DIAMOND', cutCode: 'ROUND', colorCode: 'CRYSTAL', sizeMm: 6 }],
+      },
+    }
+    const tree = await renderStudio()
+    await openTab(tree, 'setting')
+    expect(tree.root.findByType(StudioSettingPanel).props.shownHeadCode).toBe('BEZEL')
+  })
+
   it('without a centre stone in a head, the setting tab has no stone to move', async () => {
     const tree = await renderStudio()
     await openTab(tree, 'setting')

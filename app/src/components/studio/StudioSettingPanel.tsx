@@ -20,6 +20,8 @@ type StudioSettingPanelProps = {
   offeredStones: string[]
   /** The ring's shank: a split shank carries no band of stones. */
   shankStyle?: string
+  /** The head the model is drawn with (`shownHeadCode`), marked; else the one chosen. */
+  shownHeadCode?: string
 }
 
 /** Whether the server offers a setting for this kind of piece (no links = every piece). */
@@ -39,7 +41,7 @@ export function offeredSettingCodes(settings: SettingItem[], itemTypeCode: strin
  * a ring the style of stones set on the sides of the band, its rows and place. The band's stones
  * themselves are chosen in the stone tab (the client's notes of 23.11).
  */
-export function StudioSettingPanel({ settings, itemTypeCode, value, onChange, shankStyle }: StudioSettingPanelProps) {
+export function StudioSettingPanel({ settings, itemTypeCode, value, onChange, shankStyle, shownHeadCode }: StudioSettingPanelProps) {
   const { t, locale } = useTranslation()
   const en = locale === 'en'
   const offered = offeredSettingCodes(settings, itemTypeCode)
@@ -53,6 +55,7 @@ export function StudioSettingPanel({ settings, itemTypeCode, value, onChange, sh
   const split = ring && shankStyle === 'SPLIT'
   const bands = ring && !split ? SETTINGS.filter((s) => s.kind === 'BAND' && allowed(s.code)) : []
   const band = value.band
+  const marked = shownHeadCode ?? value.headCode
 
   return (
     <View style={styles.root}>
@@ -60,8 +63,9 @@ export function StudioSettingPanel({ settings, itemTypeCode, value, onChange, sh
       <StudioChips
         wrap
         items={[
-          { id: 'NONE', label: t('studioNone'), selected: value.headCode === 'NONE' },
-          ...heads.map((s) => ({ id: s.code, label: label(s.code), selected: s.code === value.headCode })),
+          // A chain's or an earring's stone always sits in a head: no "ללא" there (the client, 7.12 evening).
+          ...(ring ? [{ id: 'NONE', label: t('studioNone'), selected: marked === 'NONE' }] : []),
+          ...heads.map((s) => ({ id: s.code, label: label(s.code), selected: s.code === marked })),
         ]}
         onSelect={(headCode) => onChange({ ...value, headCode })}
       />

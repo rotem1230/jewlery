@@ -330,6 +330,26 @@ describe('the elements tab', () => {
 })
 
 describe('the setting tab', () => {
+  /** The head chips: their ids, and those marked. */
+  const headChips = (tree: ReactTestRenderer) => {
+    const items = tree.root.findAll((node) => Array.isArray(node.props.items) && typeof node.props.onSelect === 'function')[0].props
+      .items as Array<{ id: string; selected?: boolean }>
+    return { ids: items.map((item) => item.id), marked: items.filter((item) => item.selected).map((item) => item.id) }
+  }
+
+  it('a chain or an earring has no "ללא" (its stone always sits in a head), and marks the head drawn (the client, 7.12 evening)', async () => {
+    const props = { settings: [], onChange: jest.fn(), offeredStones: [] }
+    for (const itemTypeCode of ['NECKLACE', 'BRACELET', 'EARRINGS'] as const) {
+      const tree = await render(<StudioSettingPanel {...props} itemTypeCode={itemTypeCode} value={{ headCode: 'NONE', band: null }} shownHeadCode="BEZEL" />)
+      expect(headChips(tree).ids).not.toContain('NONE')
+      expect(headChips(tree).marked).toEqual(['BEZEL'])
+    }
+    // A ring keeps "ללא" (the stone set in the band).
+    const ring = await render(<StudioSettingPanel {...props} itemTypeCode="RING" value={{ headCode: 'NONE', band: null }} shownHeadCode="NONE" />)
+    expect(headChips(ring).ids).toContain('NONE')
+    expect(headChips(ring).marked).toEqual(['NONE'])
+  })
+
   it('heads and band styles only; the band\'s stones are chosen in the stone tab; a note on side stones', async () => {
     const value: StudioSetting = { headCode: 'BASKET', band: newBand('PAVE') }
     const tree = await render(<StudioSettingPanel settings={[]} itemTypeCode="RING" value={value} onChange={jest.fn()} offeredStones={[]} />)

@@ -674,6 +674,21 @@ export function settingFromParameters(itemType: StudioItemType, parameters: Reco
   return { headCode, band }
 }
 
+/**
+ * The head the setting tab marks: the one the model's centre stone is drawn in (the client, 7.12
+ * evening). On a ring, the one chosen ("NONE": the stone set in the band). A chain's or an
+ * earring's stone always sits in a head: the one chosen, else the geometry's own (a closed bezel, a
+ * basket on a stud); '' with no stone and no head chosen, when none is drawn.
+ */
+export function shownHeadCode(itemType: StudioItemType, parameters: Record<string, unknown> | undefined): string {
+  const chosen = settingFromParameters(itemType, parameters).headCode
+  if (itemType === 'RING' || (chosen && chosen !== 'NONE')) return chosen
+  if (stonesFromParameters(parameters).length === 0) return ''
+  const style = recordOf(parameters?.size)?.earringStyleCode
+  const stud = itemType === 'EARRINGS' && !(typeof style === 'string' && style.toLowerCase() === 'drop')
+  return stud ? 'BASKET' : 'BEZEL'
+}
+
 function sameSetting(a: StudioSetting, b: StudioSetting): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
