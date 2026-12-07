@@ -69,6 +69,7 @@ export function GalleryCard({ onPress }: GalleryCardProps) {
             <View style={styles.copy}>
               <Text style={styles.title}>{t('fullGallery')}</Text>
               <Text style={styles.subtitle}>{t('gallerySubtitle')}</Text>
+              <Text style={styles.subtitle}>{t('galleryCommunity')}</Text>
             </View>
 
             {/* Background on View — Pressable bg is stripped by NativeWind preflight */}
@@ -113,9 +114,9 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'center',
     alignItems: 'flex-end',
-    paddingVertical: 32,
+    paddingVertical: 20,
     paddingHorizontal: 16,
-    gap: 24,
+    gap: 20,
   },
   copy: {
     width: '100%',

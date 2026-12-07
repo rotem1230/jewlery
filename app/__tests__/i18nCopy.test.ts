@@ -37,7 +37,7 @@ describe('copy shown to users', () => {
 })
 
 describe('help on the home screen (note 12 of 7.12)', () => {
-  it('says where to start and that the gallery and updates are further down, in Hebrew and English', () => {
+  it('says where to start and that the atelier is further down, in Hebrew and English', () => {
     const key = (name: 'helpHomeTitle' | 'helpHomeBody') => t(name)
     expect(key('helpHomeTitle')).toBe('מאיפה מתחילים?')
     expect(key('helpHomeBody')).toContain('התחלת עיצוב חדש')
@@ -54,9 +54,12 @@ describe('the collection card on the home screen is the atelier (7.12, in the me
     expect(t('fullGallery')).toBe('אטליה תכשיטים מלאה')
     expect(t('helpHomeBody')).toContain('גוללים למטה לאטליה התכשיטים')
     expect(t('helpHomeBody')).not.toContain('גלריית')
+    // The home has no recent updates any more (they are in the chats, with the number on the tab).
+    expect(t('helpHomeBody')).not.toContain('עדכונים')
     setLocale('en')
     expect(t('fullGallery')).toBe('Full jewelry atelier')
     expect(t('helpHomeBody')).toContain('Scroll down for the jewelry atelier')
     expect(t('helpHomeBody')).not.toContain('gallery')
+    expect(t('helpHomeBody')).not.toContain('updates')
   })
 })
