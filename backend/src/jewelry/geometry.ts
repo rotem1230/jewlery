@@ -1309,14 +1309,296 @@ function outlineReach(outline: P2[], angle: number): number {
   return best;
 }
 
+/** A round brilliant's table, of its girdle's width (56 %); a step cut's table too. */
+const TABLE_SPREAD = 0.56;
+/** How far up its crown a brilliant's star points stand (the stars reach 35 % down from the table). */
+const STAR_RISE = 0.65;
+/** How far down its pavilion a brilliant's lower-girdle facets reach. */
+const LOWER_GIRDLE_DEPTH = 0.78;
+/** A step cut's rings in its crown: [of the girdle's size, of the crown's height]; the last is the table. */
+const CROWN_STEPS: ReadonlyArray<readonly [number, number]> = [
+  [0.85, 0.45],
+  [0.7, 0.8],
+  [TABLE_SPREAD, 1],
+];
+/** A step cut's rings in its pavilion: [of the girdle's size, of the pavilion's depth]; then the culet. */
+const PAVILION_STEPS: ReadonlyArray<readonly [number, number]> = [
+  [0.72, 0.35],
+  [0.42, 0.68],
+];
+/** The step cuts: steps in the crown and in the pavilion. Princess and radiant step only their crown. */
+const STEP_CUTS: readonly CutCode[] = ['EMERALD', 'ASSCHER', 'BAGUETTE'];
+
+/** A faceted stone's girdle: its outline, with the points a brilliant's facets meet it at. */
+interface FacetGirdle {
+  points: P2[];
+  /** Where each corner of the outline is in `points`. */
+  corners: number[];
+  /** A brilliant's 16 points on the girdle, in `points`: its 8 mains (even) and the points between (odd). */
+  anchors: number[];
+}
+
 /**
- * A gemstone, table up (+Y in its frame), girdle centred on the frame origin. Faceted cuts follow a
- * round brilliant (table 56 %, crown 16 %, girdle 3 %, pavilion 43 % of the diameter); a rose cut
- * has a flat base and a faceted dome; a cabochon a smooth dome on a flat base.
+ * The girdle a faceted stone is cut round. A round one has 32 sides. A brilliant's mains and the
+ * points between them lie where 16 rays from the middle, spread over the girdle's length and width
+ * as a round brilliant's are over its circle, cross the outline; those points join the outline
+ * (on its sides, so its shape stays as it is).
+ */
+function facetGirdle(shape: CutCode, outline: P2[], brilliant: boolean): FacetGirdle {
+  if (shape === 'ROUND') {
+    const r = Math.max(...outline.map(([x, z]) => Math.hypot(x, z)));
+    const points: P2[] = Array.from({ length: 32 }, (_, i) => [Math.cos((i * Math.PI) / 16) * r, Math.sin((i * Math.PI) / 16) * r]);
+    return { points, corners: [], anchors: Array.from({ length: 16 }, (_, j) => j * 2) };
+  }
+  if (!brilliant) return { points: outline, corners: outline.map((_, i) => i), anchors: [] };
+  const a = Math.max(...outline.map(([x]) => Math.abs(x)));
+  const b = Math.max(...outline.map(([, z]) => Math.abs(z)));
+  const count = outline.length;
+  const EPS = 1e-9;
+  // Where each ray leaves the outline: the side it crosses and how far along that side.
+  const hits = Array.from({ length: 16 }, (_, j) => {
+    const dx = a * Math.cos((j * Math.PI) / 8);
+    const dz = b * Math.sin((j * Math.PI) / 8);
+    let best = { side: 0, along: 0, reach: -Infinity };
+    for (let i = 0; i < count; i++) {
+      const p = outline[i];
+      const q = outline[(i + 1) % count];
+      const ex = q[0] - p[0];
+      const ez = q[1] - p[1];
+      const den = dx * ez - dz * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const reach = (p[0] * ez - p[1] * ex) / den;
+      const along = (p[0] * dz - p[1] * dx) / den;
+      if (reach > 0 && along >= -EPS && along <= 1 + EPS && reach > best.reach) best = { side: i, along, reach };
+    }
+    // A ray through a corner meets the corner, not the end of the side before it.
+    return best.along > 1 - 1e-6 ? { side: (best.side + 1) % count, along: 0 } : { side: best.side, along: Math.max(0, best.along) };
+  });
+  const points: P2[] = [];
+  const corners: number[] = [];
+  const anchors: number[] = new Array(16);
+  for (let i = 0; i < count; i++) {
+    corners.push(points.length);
+    points.push(outline[i]);
+    const p = outline[i];
+    const q = outline[(i + 1) % count];
+    const onSide = hits.map((h, j) => ({ ...h, j })).filter((h) => h.side === i).sort((u, v) => u.along - v.along);
+    for (const h of onSide) {
+      if (h.along < 1e-6) {
+        anchors[h.j] = corners[i];
+        continue;
+      }
+      anchors[h.j] = points.length;
+      points.push([p[0] + (q[0] - p[0]) * h.along, p[1] + (q[1] - p[1]) * h.along]);
+    }
+  }
+  return { points, corners, anchors };
+}
+
+/**
+ * A faceted stone, table up (+Y in its frame), girdle centred on the frame origin. A brilliant has a
+ * table, 8 star, 8 kite (bezel) and 16 upper-girdle facets in its crown, 8 mains and 16 lower-girdle
+ * facets in its pavilion (57); a fancy shape's are fitted to its girdle. A step cut has three steps
+ * in its crown and three in its pavilion; princess and radiant a stepped crown on a brilliant
+ * pavilion. Each facet has one normal, so it catches the light as one face; its corners on the
+ * girdle follow the outline.
+ */
+function facetedGem(mesh: MeshBuilder, frame: Frame, shape: CutCode, outline: P2[], crown: number, girdle: number, pavilion: number): void {
+  const stepped = STEP_CUTS.includes(shape);
+  const steppedCrown = stepped || shape === 'PRINCESS' || shape === 'RADIANT';
+  const ring = facetGirdle(shape, outline, !steppedCrown);
+  const count = ring.points.length;
+  const yUp = girdle / 2;
+  const yLow = -girdle / 2;
+  const at = ([x, z]: P2, y: number) => toWorld(frame, [x, y, z]);
+  const upper = ring.points.map((p) => at(p, yUp));
+  const lower = ring.points.map((p) => at(p, yLow));
+  let area = 0;
+  for (let i = 0; i < count; i++) {
+    const [x1, z1] = ring.points[i];
+    const [x2, z2] = ring.points[(i + 1) % count];
+    area += x1 * z2 - x2 * z1;
+  }
+  for (let i = 0; i < count; i++) {
+    const j = (i + 1) % count;
+    const ex = ring.points[j][0] - ring.points[i][0];
+    const ez = ring.points[j][1] - ring.points[i][1];
+    const out = dirToWorld(frame, area > 0 ? [ez, 0, -ex] : [-ez, 0, ex]);
+    mesh.flatPolygon([upper[i], lower[i], lower[j], upper[j]], out);
+  }
+  // A facet: its corners, one normal (the polygon's, by Newell), facing up (crown) or down (pavilion).
+  const facet = (points: Vec3[], side: 1 | -1) => {
+    let sum: Vec3 = [0, 0, 0];
+    for (let i = 1; i + 1 < points.length; i++) sum = add(sum, cross(sub(points[i], points[0]), sub(points[i + 1], points[0])));
+    let n = norm(sum);
+    if (dot(n, frame.y) * side < 0) n = scale(n, -1);
+    const ids = points.map((p) => mesh.vertex(p, n));
+    for (let i = 1; i < ids.length - 1; i++) mesh.tri(ids[0], ids[i], ids[i + 1]);
+  };
+  /** The girdle's points from `from` to `to`, going round. */
+  const span = (points: Vec3[], from: number, to: number) => {
+    const out = [points[from]];
+    for (let i = from; i !== to; ) {
+      i = (i + 1) % count;
+      out.push(points[i]);
+    }
+    return out;
+  };
+  const culet = at([0, 0], yLow - pavilion);
+  const corners = outline.length;
+  const stepRing = (s: number, y: number) => outline.map(([x, z]) => at([x * s, z * s], y));
+
+  if (steppedCrown) {
+    const rings = CROWN_STEPS.map(([s, f]) => stepRing(s, yUp + f * crown));
+    for (let i = 0; i < corners; i++) {
+      const j = (i + 1) % corners;
+      const [ci, cj] = [ring.corners[i], ring.corners[j]];
+      facet([rings[0][i], ...span(upper, ci, cj), rings[0][j]], 1);
+      for (let s = 0; s + 1 < rings.length; s++) {
+        facet([rings[s][i], rings[s][j], rings[s + 1][j], rings[s + 1][i]], 1);
+      }
+    }
+    mesh.flatPolygon(rings[rings.length - 1], frame.y);
+  }
+  if (stepped) {
+    const rings = PAVILION_STEPS.map(([s, f]) => stepRing(s, yLow - f * pavilion));
+    for (let i = 0; i < corners; i++) {
+      const j = (i + 1) % corners;
+      const [ci, cj] = [ring.corners[i], ring.corners[j]];
+      facet([rings[0][i], ...span(lower, ci, cj), rings[0][j]], -1);
+      facet([rings[0][i], rings[0][j], rings[1][j], rings[1][i]], -1);
+      facet([rings[1][i], rings[1][j], culet], -1);
+    }
+    return;
+  }
+
+  // A brilliant: main k at anchor 2k on the girdle, the points between at 2k + 1. Princess and
+  // radiant have their mains at the outline's corners and one lower-girdle facet under each side
+  // (two facets on one straight side would lie in one plane).
+  const cornered = steppedCrown;
+  const mainCount = cornered ? ring.corners.length : 8;
+  const main = (k: number) => (cornered ? ring.corners[k % mainCount] : ring.anchors[(2 * k) % 16]);
+  const between = (k: number) => ring.anchors[(2 * k + 1) % 16];
+  /**
+   * The direction a main's facet plane falls away in, at the girdle's point `i`: straight out from
+   * the middle on a brilliant (its plane holds the girdle's tangent on a round); square to the
+   * outline, between its two sides', at a princess's or radiant's corner, where two corners close
+   * together would otherwise send their facets' meeting point past one of them.
+   */
+  const outwardAt = (i: number): P2 => {
+    if (!cornered) {
+      const [x, z] = ring.points[i];
+      const l = Math.hypot(x, z);
+      return [x / l, z / l];
+    }
+    const side = (from: P2, to: P2): P2 => {
+      const ex = to[0] - from[0];
+      const ez = to[1] - from[1];
+      const l = Math.hypot(ex, ez) || 1;
+      return area > 0 ? [ez / l, -ex / l] : [-ez / l, ex / l];
+    };
+    const a = side(ring.points[(i + count - 1) % count], ring.points[i]);
+    const b = side(ring.points[i], ring.points[(i + 1) % count]);
+    const l = Math.hypot(a[0] + b[0], a[1] + b[1]) || 1;
+    return [(a[0] + b[0]) / l, (a[1] + b[1]) / l];
+  };
+  /** The point where the facet planes of mains k and k + 1 meet, `keep` of the way out to the girdle. */
+  const meet = (k: number, keep: number): P2 => {
+    const g1 = ring.points[main(k)];
+    const g2 = ring.points[main(k + 1)];
+    const m1 = outwardAt(main(k));
+    const m2 = outwardAt(main(k + 1));
+    const c1 = keep * (g1[0] * m1[0] + g1[1] * m1[1]);
+    const c2 = keep * (g2[0] * m2[0] + g2[1] * m2[1]);
+    const det = m1[0] * m2[1] - m1[1] * m2[0];
+    return [(c1 * m2[1] - c2 * m1[1]) / det, (m1[0] * c2 - m2[0] * c1) / det];
+  };
+  const mains = Array.from({ length: mainCount }, (_, k) => k);
+  const turn = area > 0 ? 1 : -1;
+  /** Which side of the line a → b the point p is on: > 0 inside (to the left going round). */
+  const leftOf = (a: P2, b: P2, p: P2) => turn * ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
+  const origin: P2 = [0, 0];
+  const lerp2 = (a: P2, b: P2, t: number): P2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const halfway = (k: number): P2 => (cornered ? lerp2(ring.points[main(k)], ring.points[main(k + 1)], 0.5) : ring.points[between(k)]);
+  /**
+   * Where the facets of mains k and k + 1 meet (`keep` of the way out), if that point lies between
+   * the two mains, inside the girdle and outside `inner` (the table's edge there); a pointed or
+   * cleft girdle can send it elsewhere, and then the facets meet at `fallback`, a point that does.
+   */
+  const meetOrNear = (k: number, keep: number, inner: [P2, P2] | null, fallback: P2): P2 => {
+    const p = meet(k, keep);
+    const g1 = ring.points[main(k)];
+    const g2 = ring.points[main(k + 1)];
+    const h = halfway(k);
+    const fine =
+      Number.isFinite(p[0]) &&
+      Number.isFinite(p[1]) &&
+      leftOf(origin, g1, p) > 0 &&
+      leftOf(origin, p, g2) > 0 &&
+      leftOf(g1, h, p) > 0 &&
+      leftOf(h, g2, p) > 0 &&
+      (!inner || leftOf(inner[0], inner[1], p) < 0);
+    return fine ? p : fallback;
+  };
+  if (!steppedCrown) {
+    const yTop = yUp + crown;
+    const table2 = mains.map((k): P2 => {
+      const [x, z] = ring.points[main(k)];
+      return [x * TABLE_SPREAD, z * TABLE_SPREAD];
+    });
+    const table = table2.map((p) => at(p, yTop));
+    const stars = mains.map((k) => {
+      const edge: [P2, P2] = [table2[k], table2[(k + 1) % mainCount]];
+      const near = lerp2(lerp2(edge[0], edge[1], 0.5), halfway(k), 0.5);
+      return at(meetOrNear(k, 1 - STAR_RISE * (1 - TABLE_SPREAD), edge, near), yUp + STAR_RISE * crown);
+    });
+    if (shape === 'HEART') {
+      // The heart's table has a cleft: fanned from its middle, not from a corner.
+      const middle = at([0, 0], yTop);
+      for (const k of mains) mesh.flatPolygon([middle, table[k], table[(k + 1) % mainCount]], frame.y);
+    } else {
+      mesh.flatPolygon(table, frame.y);
+    }
+    for (const k of mains) {
+      const next = (k + 1) % mainCount;
+      const prev = (k + mainCount - 1) % mainCount;
+      const g = upper[main(k)];
+      facet([table[k], table[next], stars[k]], 1);
+      facet([table[k], stars[k], g, stars[prev]], 1);
+      facet([stars[k], ...span(upper, main(k), between(k))], 1);
+      facet([stars[k], ...span(upper, between(k), main(next))], 1);
+    }
+  }
+  const halves = mains.map((k) => {
+    const [x, z] = halfway(k);
+    const near: P2 = [x * (1 - LOWER_GIRDLE_DEPTH), z * (1 - LOWER_GIRDLE_DEPTH)];
+    return at(meetOrNear(k, 1 - LOWER_GIRDLE_DEPTH, null, near), yLow - LOWER_GIRDLE_DEPTH * pavilion);
+  });
+  for (const k of mains) {
+    const next = (k + 1) % mainCount;
+    const prev = (k + mainCount - 1) % mainCount;
+    facet([culet, halves[k], lower[main(k)], halves[prev]], -1);
+    if (cornered) {
+      facet([halves[k], ...span(lower, main(k), main(next))], -1);
+      continue;
+    }
+    facet([halves[k], ...span(lower, main(k), between(k))], -1);
+    facet([halves[k], ...span(lower, between(k), main(next))], -1);
+  }
+}
+
+/**
+ * A gemstone, table up (+Y in its frame), girdle centred on the frame origin. The faceted cuts are
+ * drawn by `facetedGem`; a rose cut has a flat base and a faceted dome; a cabochon a smooth dome on
+ * a flat base.
  */
 function gem(mesh: MeshBuilder, frame: Frame, shape: StoneShape, size: number): void {
   const outline = girdleOutline(shape, size);
   const { crown, girdle, pavilion } = cutProfile(shape, size);
+  if (!isCabochon(shape) && shape !== 'ROSE') {
+    facetedGem(mesh, frame, shape, outline, crown, girdle, pavilion);
+    return;
+  }
   const centre = frame.origin;
   const count = outline.length;
   const upper = outline.map(([x, z]) => toWorld(frame, [x, girdle / 2, z]));
@@ -1371,23 +1653,6 @@ function gem(mesh: MeshBuilder, frame: Frame, shape: StoneShape, size: number): 
       mesh.flatPolygon([mid[i], mid[j], apex], sub(m3, centre));
     }
     mesh.flatPolygon(lower, scale(frame.y, -1));
-    return;
-  }
-  const top = outline.map(([x, z]) => toWorld(frame, [x * 0.56, girdle / 2 + crown, z * 0.56]));
-  const culet = toWorld(frame, [0, -girdle / 2 - pavilion, 0]);
-  if (shape === 'HEART') {
-    // The heart's table has a cleft: fanned from its middle, not from a corner.
-    const middle = toWorld(frame, [0, girdle / 2 + crown, 0]);
-    for (let i = 0; i < count; i++) mesh.flatPolygon([middle, top[i], top[(i + 1) % count]], frame.y);
-  } else {
-    mesh.flatPolygon(top, frame.y);
-  }
-  for (let i = 0; i < count; i++) {
-    const j = (i + 1) % count;
-    const crownMid = scale(add(add(top[i], top[j]), add(upper[i], upper[j])), 0.25);
-    mesh.flatPolygon([top[i], upper[i], upper[j], top[j]], sub(crownMid, centre));
-    const pavMid = scale(add(add(lower[i], lower[j]), culet), 1 / 3);
-    mesh.flatPolygon([lower[i], culet, lower[j]], sub(pavMid, centre));
   }
 }
 

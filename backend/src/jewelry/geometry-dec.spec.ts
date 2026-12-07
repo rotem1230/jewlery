@@ -1,6 +1,6 @@
 import { createHash } from 'crypto';
 import { CHAIN_STYLES, RING_TOP_DEG, SETTINGS } from './catalog';
-import { buildJewelry, earringItemOffset, modelBounds, outerRadiusAt, ringLayout, specFromParameters, JewelryModel, Vec3 } from './geometry';
+import { buildJewelry, earringItemOffset, modelBounds, outerRadiusAt, ringLayout, specFromParameters, JewelryModel, MeshData, Vec3 } from './geometry';
 
 /** The client's notes of 7.12.2026. */
 
@@ -558,8 +558,10 @@ describe('chains, clasps and stud backs (notes 6, 11)', () => {
     // Hashes of the pieces as drawn before the notes of 7.12 (580d014).
     expect(meshHash(necklace())).toBe('523c685eec51b51a');
     expect(meshHash(bracelet())).toBe('358f0b14ea0752c3');
-    expect(meshHash(build('EARRINGS', { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('d8650f80e2c2e14e');
-    expect(meshHash(build('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('1cd412f380031775');
+    // The earrings' metal (their stones have facets since note 16).
+    const metalHash = (model: JewelryModel) => meshHash({ ...model, parts: [metalOf(model)] });
+    expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('8371b76dce8de800');
+    expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('01cee8d875b1e8c9');
     // Chosen as they are, the same piece.
     expect(meshHash(necklace({ claspCode: 'SPRING_RING', chain: { styleCode: 'CABLE', wireMm: 0.8, linkWidthMm: 3.1 } }))).toBe('523c685eec51b51a');
   });
@@ -790,6 +792,146 @@ describe('a ring stone duplicated with a head of its own (note 15)', () => {
         const params = ring(all(head), { setting: { headCode: head }, metal: { shankProfile: 'HALF_ROUND' }, elements: Array.from({ length: 6 }, () => ({ elementCode: 'STAR' })) }, { shankStyle });
         expect([head, shankStyle, total(build('RING', params)) < 60_000]).toEqual([head, shankStyle, true]);
       }
+    }
+  });
+});
+
+describe('every cut has the facets of a real stone (note 16)', () => {
+  const FACETED = ['ROUND', 'OVAL', 'PRINCESS', 'CUSHION', 'EMERALD', 'ASSCHER', 'RADIANT', 'PEAR', 'MARQUISE', 'HEART', 'BAGUETTE', 'TRILLION'];
+  /** A lone stone on a ring with no head: the stone part's mesh. */
+  const lone = (cutCode: string, sizeMm = 6): MeshData =>
+    build('RING', { setting: { headCode: 'NONE' }, stones: [{ stoneCode: 'SAPPHIRE', cutCode, sizeMm }] }).parts.find((p) => p.material === 'stone')!.mesh;
+  const key = (v: number[], step = 1e-6) => v.map((x) => Math.round(x / step) * step + 0).join(',');
+  /** The stone's distinct normals, by how they face its table: crown (with the table), pavilion, girdle. */
+  const faces = (mesh: MeshData) => {
+    const { positions: p, normals: n } = mesh;
+    const distinct = new Map<string, Vec3>();
+    for (let i = 0; i < n.length; i += 3) distinct.set(key([n[i], n[i + 1], n[i + 2]]), [n[i], n[i + 1], n[i + 2]]);
+    const mean: Vec3 = [0, 0, 0];
+    for (let i = 0; i < p.length; i++) mean[i % 3] += p[i] / (p.length / 3);
+    const dotOf = (a: Vec3, b: Vec3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const all = [...distinct.values()];
+    // The table faces straight out of the ring, where the stone stands.
+    const up = all.reduce((best, v) => (dotOf(v, mean) > dotOf(best, mean) ? v : best));
+    const crown = all.filter((v) => dotOf(v, up) > 1e-6);
+    const pavilion = all.filter((v) => dotOf(v, up) < -1e-6);
+    const girdle = all.filter((v) => Math.abs(dotOf(v, up)) <= 1e-6);
+    /** Normals grouped by the side they face (their part across the table), each group's size. */
+    const steps = (list: Vec3[]) => {
+      const groups = new Map<string, number>();
+      for (const v of list) {
+        const d = dotOf(v, up);
+        const side = [v[0] - d * up[0], v[1] - d * up[1], v[2] - d * up[2]];
+        const l = Math.hypot(side[0], side[1], side[2]);
+        if (l < 1e-6) continue;
+        const k = key(side.map((x) => x / l), 1e-4);
+        groups.set(k, (groups.get(k) ?? 0) + 1);
+      }
+      return [...groups.values()];
+    };
+    return { crown, pavilion, girdle, steps };
+  };
+
+  it('a round brilliant: table, 8 stars, 8 kites, 16 upper and 16 lower girdle facets, 8 pavilion mains — 57 — round a girdle of 32', () => {
+    const f = faces(lone('ROUND'));
+    expect([f.crown.length, f.pavilion.length, f.girdle.length]).toEqual([33, 24, 32]);
+  });
+
+  it('oval, pear, marquise, heart, cushion and trillion are brilliants fitted to their girdle', () => {
+    for (const cut of ['OVAL', 'PEAR', 'MARQUISE', 'HEART', 'CUSHION', 'TRILLION']) {
+      const f = faces(lone(cut));
+      expect({ cut, crown: f.crown.length, pavilion: f.pavilion.length }).toEqual({ cut, crown: 33, pavilion: 24 });
+    }
+  });
+
+  it('emerald, asscher and baguette are step cuts: three steps in the crown and three in the pavilion on every side', () => {
+    for (const [cut, sides] of [['EMERALD', 8], ['ASSCHER', 8], ['BAGUETTE', 4]] as const) {
+      const f = faces(lone(cut));
+      const crown = f.steps(f.crown);
+      const pavilion = f.steps(f.pavilion);
+      expect({ cut, crown, pavilion }).toEqual({ cut, crown: Array(sides).fill(3), pavilion: Array(sides).fill(3) });
+    }
+  });
+
+  it('princess and radiant: steps in the crown, a brilliant pavilion (a main to each corner, a lower-girdle facet under each side)', () => {
+    for (const cut of ['PRINCESS', 'RADIANT']) {
+      const f = faces(lone(cut));
+      expect({ cut, crown: f.steps(f.crown), pavilion: f.pavilion.length }).toEqual({ cut, crown: Array(8).fill(3), pavilion: 16 });
+    }
+  });
+
+  it("every cut keeps its size and depth; rose and cabochons are drawn as they were", () => {
+    // Today's extents of a 6 mm stone (depth, length, width).
+    const today: Record<string, number[]> = {
+      ROUND: [3.72, 6, 6], OVAL: [3.72, 6, 4.32], PRINCESS: [3.72, 6, 6], CUSHION: [3.543, 6, 5.7], EMERALD: [3.72, 6, 4.32],
+      ASSCHER: [3.72, 6, 6], RADIANT: [3.012, 6, 4.8], PEAR: [2.375, 6, 3.72], MARQUISE: [1.95, 6, 3], HEART: [3.72, 6, 6],
+      BAGUETTE: [1.419, 6, 2.1], TRILLION: [3.26, 6, 5.22], ROSE: [1.98, 6, 6], CABOCHON: [2.7, 6, 6], CABOCHON_OVAL: [2.7, 6, 4.32],
+    };
+    for (const [cut, extent] of Object.entries(today)) {
+      const p = lone(cut).positions;
+      const min = [Infinity, Infinity, Infinity];
+      const max = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < p.length; i++) {
+        min[i % 3] = Math.min(min[i % 3], p[i]);
+        max[i % 3] = Math.max(max[i % 3], p[i]);
+      }
+      max.forEach((v, i) => expect({ cut, axis: i, off: Math.abs(v - min[i] - extent[i]) < 0.01 }).toEqual({ cut, axis: i, off: true }));
+    }
+    const hash = (cut: string) => {
+      const mesh = lone(cut);
+      return createHash('sha256').update(`${mesh.positions.join(',')}|${mesh.indices.join(',')}`).digest('hex').slice(0, 16);
+    };
+    expect(['ROSE', 'CABOCHON', 'CABOCHON_OVAL'].map(hash)).toEqual(['53304ff6ef05b70d', '91a75e00d421b7c2', '6739ccbf305373ec']);
+  });
+
+  it('every cut is a closed solid, its faces wound outward and shaded as they face', () => {
+    for (const cut of [...FACETED, 'ROSE', 'CABOCHON', 'CABOCHON_OVAL']) {
+      for (const sizeMm of [6, 1.2]) {
+        const { positions: p, normals: n, indices } = lone(cut, sizeMm);
+        const at = (i: number) => key([p[i * 3], p[i * 3 + 1], p[i * 3 + 2]], 1e-7);
+        const edges = new Map<string, number>();
+        let volume = 0;
+        let against = 0;
+        for (let t = 0; t < indices.length; t += 3) {
+          const [a, b, c] = [indices[t], indices[t + 1], indices[t + 2]];
+          for (const [u, v] of [[a, b], [b, c], [c, a]]) edges.set(`${at(u)}>${at(v)}`, (edges.get(`${at(u)}>${at(v)}`) ?? 0) + 1);
+          const A = [p[a * 3], p[a * 3 + 1], p[a * 3 + 2]];
+          const B = [p[b * 3], p[b * 3 + 1], p[b * 3 + 2]];
+          const C = [p[c * 3], p[c * 3 + 1], p[c * 3 + 2]];
+          const u = [B[0] - A[0], B[1] - A[1], B[2] - A[2]];
+          const v = [C[0] - A[0], C[1] - A[1], C[2] - A[2]];
+          const face = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+          volume += (A[0] * (B[1] * C[2] - B[2] * C[1]) + A[1] * (B[2] * C[0] - B[0] * C[2]) + A[2] * (B[0] * C[1] - B[1] * C[0])) / 6;
+          if (face[0] * n[a * 3] + face[1] * n[a * 3 + 1] + face[2] * n[a * 3 + 2] <= 0) against++;
+        }
+        // Every edge is walked once each way: no hole, no crack, no face turned in.
+        const open = [...edges.entries()].filter(([e, count]) => count !== 1 || edges.get(e.split('>').reverse().join('>')) !== 1).length;
+        expect({ cut, sizeMm, open, against, outward: volume > 0 }).toEqual({ cut, sizeMm, open: 0, against: 0, outward: true });
+      }
+    }
+  });
+
+  it('no faceted stone is heavier than 400 triangles; the heaviest stones keep a ring and an earring under the cap', () => {
+    const tri = (mesh: MeshData) => mesh.indices.length / 3;
+    const total = (m: JewelryModel) => m.parts.reduce((s, part) => s + part.mesh.indices.length / 3, 0);
+    for (const cut of FACETED) expect({ cut, light: tri(lone(cut)) <= 400 }).toEqual({ cut, light: true });
+    const heaviest = FACETED.reduce((best, cut) => (tri(lone(cut)) > tri(lone(best)) ? cut : best));
+    const twelve = Array.from({ length: 12 }, (_, i) => ({ stoneCode: 'DIAMOND', cutCode: heaviest, headCode: 'BASKET', placement: { angleDeg: i * 30 } }));
+    const stars = Array.from({ length: 6 }, () => ({ elementCode: 'STAR' }));
+    for (const shankStyle of ['SINGLE', 'SPLIT', 'TRIPLE']) {
+      const ring = build('RING', { size: { standard: 'IL', sizeCode: '54', bandWidthMm: 3, shankStyle }, metal: { shankProfile: 'HALF_ROUND' }, setting: { headCode: 'BASKET' }, stones: twelve, elements: stars });
+      expect({ shankStyle, under: total(ring) < 60_000 }).toEqual({ shankStyle, under: true });
+    }
+    const pave = build('RING', {
+      size: { standard: 'IL', sizeCode: '54', bandWidthMm: 3 },
+      setting: { headCode: 'BASKET', band: { settingCode: 'PAVE', stoneCode: 'DIAMOND', stoneSizeMm: 1, rows: 2, count: 60 } },
+      stones: twelve.slice(0, 6),
+      elements: stars,
+    });
+    expect(total(pave)).toBeLessThan(60_000);
+    for (const earringStyleCode of ['stud', 'drop', 'hoop']) {
+      const earrings = build('EARRINGS', { size: { earringStyleCode }, setting: { headCode: 'BASKET' }, stones: twelve.map(({ stoneCode, cutCode }) => ({ stoneCode, cutCode })), elements: stars });
+      expect({ earringStyleCode, under: total(earrings) < 60_000 }).toEqual({ earringStyleCode, under: true });
     }
   });
 });
