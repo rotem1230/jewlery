@@ -19,6 +19,7 @@ import {
   caratLabel,
   itemControls,
   shownAngleDeg,
+  earringDrawnPlace,
   stoneSizeRange,
   withCut,
   withStoneCode,
@@ -263,6 +264,7 @@ function StoneEditor({ stone, index, itemType, catalog, parameters, bandWidthMm,
         controls={itemControls(itemType, 'STONE', index, parameters)}
         placement={stone.placement}
         shownAngleDeg={shownAngleDeg(itemType, 'STONE', index, stone.placement, parameters)}
+        drawnPlace={itemType === 'EARRINGS' ? earringDrawnPlace(parameters, 'STONE', index) : null}
         bandWidthMm={bandWidthMm}
         onChange={(placement: StudioPlacement) => onChange({ ...stone, placement })}
         moving={moving}

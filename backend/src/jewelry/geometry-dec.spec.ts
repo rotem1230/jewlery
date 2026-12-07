@@ -1,5 +1,5 @@
 import { SETTINGS } from './catalog';
-import { buildJewelry, ringLayout, specFromParameters, JewelryModel, Vec3 } from './geometry';
+import { buildJewelry, earringItemOffset, ringLayout, specFromParameters, JewelryModel, Vec3 } from './geometry';
 
 /** The client's notes of 7.12.2026. */
 
@@ -194,5 +194,81 @@ describe('the client notes of 7.12: no plate under the head of a split shank, he
     const c: Vec3 = [0, 0, 0];
     for (let i = 0; i < stone.length; i += 3) for (let k = 0; k < 3; k++) c[k] += stone[i + k] / (stone.length / 3);
     expect(metalHits(model, c, [0, 0, -1], 10)).toBe(0);
+  });
+});
+
+describe("the client notes of 7.12: where an earring's stone or element is drawn, for its sliders (note 8)", () => {
+  const stud = (extra: Record<string, unknown>) => specFromParameters('EARRINGS', { size: { earringStyleCode: 'stud' }, ...extra });
+  const drop = (extra: Record<string, unknown>) => specFromParameters('EARRINGS', { size: { earringStyleCode: 'drop' }, ...extra });
+  const threeStones = stud({
+    stones: [
+      { stoneCode: 'DIAMOND', sizeMm: 5 },
+      { stoneCode: 'RUBY', sizeMm: 2, placement: { angleDeg: 90 } },
+      { stoneCode: 'SAPPHIRE', sizeMm: 2 },
+    ],
+    setting: { headCode: 'BEZEL' },
+  });
+
+  it("a stud's further stone not moved yet is drawn past the centre stone, at its automatic angle", () => {
+    // 2.5 mm (the centre stone's half) + 1 mm (its own half) + 0.6 mm; the third stone at 2 × 60°.
+    expect(earringItemOffset(threeStones, 'stone', 2)).toEqual({ angleDeg: 120, offsetMm: 4.1 });
+    // Put at an angle only: at that angle, the same distance.
+    expect(earringItemOffset(threeStones, 'stone', 1)).toEqual({ angleDeg: 90, offsetMm: 4.1 });
+  });
+
+  it('that is where the model has it', () => {
+    const model = buildJewelry(threeStones);
+    const part = model.parts.find((p) => p.material === 'stone' && p.code === threeStones.stones[2].color)!.mesh.positions;
+    // The right earring's copy (centred at x = 11).
+    let x = 0, y = 0, n = 0;
+    for (let i = 0; i < part.length; i += 3) if (part[i] > 0) { x += part[i]; y += part[i + 1]; n++; }
+    const a = (120 * Math.PI) / 180;
+    expect(x / n - 11).toBeCloseTo(4.1 * Math.cos(a), 1);
+    expect(y / n).toBeCloseTo(4.1 * Math.sin(a), 1);
+  });
+
+  it('a stone moved somewhere keeps its saved place', () => {
+    const spec = stud({ stones: [{ stoneCode: 'DIAMOND', sizeMm: 5 }, { stoneCode: 'RUBY', sizeMm: 2, placement: { angleDeg: 30, offsetMm: 7 } }] });
+    expect(earringItemOffset(spec, 'stone', 1)).toEqual({ angleDeg: 30, offsetMm: 7 });
+  });
+
+  it("past a stud's halo (the second stone not moved)", () => {
+    const spec = stud({
+      stones: [{ stoneCode: 'DIAMOND', sizeMm: 5 }, { stoneCode: 'RUBY', sizeMm: 1.4 }, { stoneCode: 'SAPPHIRE', sizeMm: 2.3 }],
+    });
+    // The halo reaches 2.5 + 1.4 + 0.35; then 1.15 + 0.6.
+    expect(earringItemOffset(spec, 'stone', 2)).toEqual({ angleDeg: 120, offsetMm: 6 });
+  });
+
+  it('elements of a stud: round the head, an element moved keeps its place, one behind the head is at the centre', () => {
+    const spec = stud({
+      stones: [{ stoneCode: 'DIAMOND', sizeMm: 5 }],
+      elements: [
+        { elementCode: 'HEART', sizeMm: 4 },
+        { elementCode: 'HEART', sizeMm: 4, placement: { angleDeg: 200, offsetMm: 7 } },
+        { elementCode: 'HEART', sizeMm: 4, placement: { angleDeg: 10, offsetMm: 0, behindHead: true } },
+      ],
+    });
+    expect(earringItemOffset(spec, 'element', 0)).toEqual({ angleDeg: 0, offsetMm: 5.1 });
+    expect(earringItemOffset(spec, 'element', 1)).toEqual({ angleDeg: 200, offsetMm: 7 });
+    expect(earringItemOffset(spec, 'element', 2)).toEqual({ angleDeg: 10, offsetMm: 0 });
+  });
+
+  it("past a stud's element face; a drop's further stone past its hanging stone", () => {
+    const face = stud({ elements: [{ elementCode: 'HEART', sizeMm: 8 }, { elementCode: 'HEART', sizeMm: 4 }] });
+    expect(earringItemOffset(face, 'element', 1)).toEqual({ angleDeg: 60, offsetMm: 6.6 });
+    const hanging = drop({ stones: [{ stoneCode: 'DIAMOND', sizeMm: 6 }, { stoneCode: 'RUBY', sizeMm: 2 }] });
+    expect(earringItemOffset(hanging, 'stone', 1)).toEqual({ angleDeg: 60, offsetMm: 4.6 });
+  });
+
+  it('no place of its own (null): the centre stone, the halo, a stud face, a drop charm, an element on another, a ring', () => {
+    expect(earringItemOffset(threeStones, 'stone', 0)).toBeNull();
+    expect(earringItemOffset(stud({ stones: [{ stoneCode: 'DIAMOND' }, { stoneCode: 'RUBY' }] }), 'stone', 1)).toBeNull();
+    expect(earringItemOffset(stud({ elements: [{ elementCode: 'HEART' }] }), 'element', 0)).toBeNull();
+    expect(earringItemOffset(drop({ elements: [{ elementCode: 'HEART' }] }), 'element', 0)).toBeNull();
+    const on = stud({ stones: [{ stoneCode: 'DIAMOND' }], elements: [{ elementCode: 'HEART' }, { elementCode: 'STAR', placement: { onElement: 0 } }] });
+    expect(earringItemOffset(on, 'element', 1)).toBeNull();
+    expect(earringItemOffset(specFromParameters('RING', { stones: [{ stoneCode: 'DIAMOND' }] }), 'stone', 0)).toBeNull();
+    expect(earringItemOffset(threeStones, 'stone', 9)).toBeNull();
   });
 });

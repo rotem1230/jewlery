@@ -1,8 +1,8 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { StudioSlider } from '@/src/components/studio/StudioSlider'
 import { EARRING_ORBIT_MAX_MM, MAX_ROTATION_DEG, type PlacementControls } from '@/src/lib/jewelryCatalog.generated'
-import { movedPlacement, type StudioPlacement } from '@/src/lib/studioParams'
-import { useTranslation } from '@/src/i18n'
+import { earringXY, movedPlacement, placementFromEarringXY, type StudioPlacement } from '@/src/lib/studioParams'
+import { useTranslation, type TranslationKey } from '@/src/i18n'
 import { colors } from '@/src/theme/tokens'
 
 type StudioPlacementControlsProps = {
@@ -20,6 +20,8 @@ type StudioPlacementControlsProps = {
   onToggleMove: () => void
   /** What to say where the item cannot be moved along the piece (default: at the earring's centre). */
   centreLabel?: string
+  /** An earring item: where it is drawn now (earringDrawnPlace), so its sliders start there. */
+  drawnPlace?: { angleDeg: number; offsetMm: number } | null
 }
 
 /**
@@ -36,6 +38,7 @@ export function StudioPlacementControls({
   moving,
   onToggleMove,
   centreLabel,
+  drawnPlace,
 }: StudioPlacementControlsProps) {
   const { t } = useTranslation()
   const mm = t('studioMm')
@@ -44,6 +47,19 @@ export function StudioPlacementControls({
   // A stud's element put at the centre, behind the stone's head (the client's notes of 24.11).
   // Moving it around or out (the sliders below) takes it out from behind the head.
   const behindHead = Boolean(controls.behindHead) && placement.behindHead === true
+  // An earring's item moves up / down and left / right of the earring's centre (the client's notes
+  // of 7.12): from where it is now, so moving one slider keeps the other.
+  const earring = controls.across === 'DISTANCE'
+  const xy = behindHead
+    ? { xMm: 0, yMm: 0 }
+    : placement.angleDeg != null && placement.offsetMm > 0
+      ? earringXY({ angleDeg: placement.angleDeg, offsetMm: placement.offsetMm })
+      : drawnPlace
+        ? earringXY(drawnPlace)
+        : { xMm: 0, yMm: 0 }
+  const auto = placement.angleDeg == null && !behindHead ? `${t('studioPositionAuto')} · ` : ''
+  const towards = (value: number, plus: TranslationKey, minus: TranslationKey) =>
+    Math.abs(value) < 0.05 ? `0 ${mm}` : `${Math.abs(value).toFixed(1)} ${mm} ${t(value > 0 ? plus : minus)}`
 
   return (
     <View style={styles.root}>
@@ -63,7 +79,30 @@ export function StudioPlacementControls({
         ) : null}
       </View>
       {moving ? <Text style={styles.hint}>{t('studioMoveOnModelOn')}</Text> : null}
-      {controls.angle ? (
+      {controls.angle && earring ? (
+        <>
+          {behindHead ? <Text style={styles.hint}>{t('studioPositionBehindHead')}</Text> : null}
+          <StudioSlider
+            label={t('studioPositionUpDown')}
+            valueLabel={auto + towards(xy.yMm, 'studioPositionUp', 'studioPositionDown')}
+            value={xy.yMm}
+            min={-EARRING_ORBIT_MAX_MM}
+            max={EARRING_ORBIT_MAX_MM}
+            step={0.5}
+            onChange={(yMm) => onChange(placementFromEarringXY(placement, xy.xMm, yMm))}
+          />
+          <StudioSlider
+            label={t('studioPositionLeftRight')}
+            valueLabel={auto + towards(xy.xMm, 'studioPositionRight', 'studioPositionLeft')}
+            // The slider's low end is on the right: dragging it right moves the item right.
+            value={-xy.xMm}
+            min={-EARRING_ORBIT_MAX_MM}
+            max={EARRING_ORBIT_MAX_MM}
+            step={0.5}
+            onChange={(value) => onChange(placementFromEarringXY(placement, -value, xy.yMm))}
+          />
+        </>
+      ) : controls.angle ? (
         <StudioSlider
           label={t(ring ? 'studioPositionAlongRing' : 'studioPositionAlong')}
           valueLabel={placement.angleDeg == null ? `${t('studioPositionAuto')} · ${Math.round(angle)}°` : `${Math.round(angle)}°`}
@@ -85,23 +124,6 @@ export function StudioPlacementControls({
           max={half}
           step={0.1}
           onChange={(offsetMm) => onChange({ ...placement, offsetMm })}
-        />
-      ) : null}
-      {controls.across === 'DISTANCE' ? (
-        <StudioSlider
-          label={t('studioPositionDistance')}
-          valueLabel={
-            placement.offsetMm > 0
-              ? `${placement.offsetMm.toFixed(1)} ${mm}`
-              : behindHead
-                ? t('studioPositionBehindHead')
-                : t('studioPositionAuto')
-          }
-          value={Math.max(0, placement.offsetMm)}
-          min={0}
-          max={EARRING_ORBIT_MAX_MM}
-          step={0.5}
-          onChange={(offsetMm) => onChange(movedPlacement(placement, { offsetMm }))}
         />
       ) : null}
       {controls.behindHead ? (

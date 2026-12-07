@@ -8,7 +8,19 @@ import { StudioStonePanel } from '../src/components/studio/StudioStonePanel'
 import { placementFromMessage, StudioViewer } from '../src/components/studio/StudioViewer'
 import { StudioSizePanel } from '../src/components/studio/StudioSizePanel'
 import { ELEMENTS, ELEMENT_CATEGORIES } from '../src/lib/jewelryCatalog.generated'
-import { addElement, addStone, newBand, STUDIO_MAX_ELEMENTS, type StudioElement, type StudioSetting, type StudioSize, type StudioStone } from '../src/lib/studioParams'
+import {
+  addElement,
+  addStone,
+  earringXY,
+  newBand,
+  stonesFromParameters,
+  STUDIO_MAX_ELEMENTS,
+  type StudioElement,
+  type StudioSetting,
+  type StudioSize,
+  type StudioStone,
+  viewerParameters,
+} from '../src/lib/studioParams'
 
 jest.mock('nativewind/jsx-runtime', () => require('react/jsx-runtime'))
 jest.mock('react-native-css-interop/jsx-runtime', () => require('react/jsx-runtime'))
@@ -234,29 +246,31 @@ describe('the elements tab', () => {
       onToggleMove: jest.fn(),
     }
     const stud = { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'SAPPHIRE' }] }
+    // What the screen passes: the saved design with the drafts on it.
+    const shown = () => viewerParameters('EARRINGS', stud, { elements })
     const texts = (tree: ReactTestRenderer) => tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join(''))
-    const tree = await render(<StudioElementPanel {...props} parameters={stud} elements={elements} selected={0} />)
-    // Not placed yet: the distance is automatic (beside the stone).
-    expect(texts(tree)).toContain('אוטומטי')
-    // Turning it around the stone first (no distance yet) keeps it beside the stone, not behind it.
+    const tree = await render(<StudioElementPanel {...props} parameters={shown()} elements={elements} selected={0} />)
+    // Not placed yet: in its automatic place (beside the stone).
+    expect(texts(tree).some((line) => line.startsWith('אוטומטי'))).toBe(true)
+    // Moving it a little first keeps it beside the stone, not behind it (from where it is drawn).
     await act(async () => {
-      slider(tree, 'הזזה לאורך התכשיט').props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } })
+      slider(tree, 'ימינה / שמאלה').props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } })
     })
     expect(typeof elements[0].placement.angleDeg).toBe('number')
     expect(elements[0].placement.behindHead).toBeUndefined()
+    expect(elements[0].placement.offsetMm).toBeGreaterThan(3)
     await act(async () => {
-      tree.update(rooted(<StudioElementPanel {...props} parameters={stud} elements={elements} selected={0} />))
+      tree.update(rooted(<StudioElementPanel {...props} parameters={shown()} elements={elements} selected={0} />))
     })
-    expect(texts(tree)).toContain('אוטומטי')
     await press(pressableWithText(tree, 'למרכז, מאחורי האבן'))
     expect(elements[0].placement).toMatchObject({ offsetMm: 0, behindHead: true })
     await act(async () => {
-      tree.update(rooted(<StudioElementPanel {...props} parameters={stud} elements={elements} selected={0} />))
+      tree.update(rooted(<StudioElementPanel {...props} parameters={shown()} elements={elements} selected={0} />))
     })
     expect(texts(tree)).toContain('במרכז, מאחורי האבן')
     // Moving it out again takes it from behind the stone.
     await act(async () => {
-      slider(tree, 'מרחק מהמרכז').props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } })
+      slider(tree, 'למעלה / למטה').props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } })
     })
     expect(elements[0].placement.behindHead).toBeUndefined()
     expect(elements[0].placement.offsetMm).toBeGreaterThan(0)
@@ -565,5 +579,60 @@ describe('drag & drop and duplicate in the elements tab (1.12)', () => {
     expect(props.onDragStart).not.toHaveBeenCalled()
     const chip = tree.root.find((node) => node.props.accessibilityLabel === `+ ${first.labelHe}` && node.props.accessibilityState)
     expect(chip.props.accessibilityState).toEqual({ disabled: true })
+  })
+})
+
+describe("an earring's further stone moves up / down and left / right (the client notes of 7.12, note 8)", () => {
+  // A stud: a 5 mm diamond in a bezel, a ruby put at 90°, a sapphire not moved yet (drawn at 120°, 4.1 mm).
+  const parameters = {
+    size: { earringStyleCode: 'stud' },
+    stones: [
+      { stoneCode: 'DIAMOND', sizeMm: 5 },
+      { stoneCode: 'RUBY', sizeMm: 2, placement: { angleDeg: 90 } },
+      { stoneCode: 'SAPPHIRE', sizeMm: 2 },
+    ],
+    setting: { headCode: 'BEZEL' },
+  }
+  const stones = stonesFromParameters(parameters)
+  const panel = (onChange: (s: StudioStone[]) => void) => (
+    <StudioStonePanel
+      itemType="EARRINGS"
+      stones={stones}
+      onChange={onChange}
+      offered={[]}
+      parameters={parameters}
+      bandWidthMm={3}
+      selected={2}
+      onSelect={() => undefined}
+      moving={false}
+      onToggleMove={() => undefined}
+    />
+  )
+
+  it('up / down and left / right instead of the angle and the distance from the centre', async () => {
+    const tree = await render(panel(jest.fn()))
+    expect(() => slider(tree, 'למעלה / למטה')).not.toThrow()
+    expect(() => slider(tree, 'ימינה / שמאלה')).not.toThrow()
+    expect(() => slider(tree, 'מרחק מהמרכז')).toThrow()
+    expect(() => slider(tree, 'הזזה לאורך התכשיט')).toThrow()
+    // Still turned on its axis and moved on the model.
+    expect(() => slider(tree, 'סיבוב על הציר')).not.toThrow()
+  })
+
+  it('a stone not moved yet starts where it is drawn: moving it up keeps it where it is across', async () => {
+    const onChange = jest.fn()
+    const tree = await render(panel(onChange))
+    const upDown = slider(tree, 'למעלה / למטה')
+    // 4.1 mm at 120°: 3.6 mm up, 2.0 mm to the left (−2.05 rounded).
+    expect(upDown.props.accessibilityValue.text).toContain('3.6')
+    expect(slider(tree, 'ימינה / שמאלה').props.accessibilityValue.text).toContain('2.0')
+    await act(async () => {
+      upDown.props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } })
+    })
+    const moved = (onChange.mock.calls.at(-1)![0] as StudioStone[])[2].placement
+    expect(moved.angleDeg).not.toBeNull()
+    const at = earringXY({ angleDeg: moved.angleDeg!, offsetMm: moved.offsetMm })
+    expect(at.yMm).toBeCloseTo(4, 0)
+    expect(Math.abs(at.xMm + 2.1)).toBeLessThan(0.15)
   })
 })

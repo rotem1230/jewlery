@@ -2539,6 +2539,61 @@ function behindStudHead(element: ElementSpec): boolean {
   return element.behindHead === true;
 }
 
+/**
+ * How far from an earring's centre its further stones and elements go until they are moved (mm,
+ * before their own half and a gap): past the centre stone (and a stud's halo of its second stone),
+ * a stud's element face, or the polished ball / teardrop.
+ */
+function earringReachMm(spec: JewelrySpec): number {
+  const [main, second] = spec.stones;
+  const hanging = !!main || !!spec.setting;
+  if (spec.earrings.style !== 'stud') return hanging ? stoneSize(main, 6) / 2 : 3;
+  if (hanging) {
+    const size = stoneSize(main, 5);
+    if (!second || second.placed) return size / 2;
+    const melee = clamp(second.sizeMm ?? size * 0.22, 0.9, 1.6);
+    return size / 2 + melee / 2 + 0.35 + melee / 2;
+  }
+  const [element] = spec.elements.filter(standsAlone);
+  return element ? elementSize(element, 8) / 2 : 3;
+}
+
+/** How far from an earring's centre a further item `size` across is: where the user put it, else just past `reach`. */
+function earringOrbitMm(offsetMm: number, reach: number, size: number): number {
+  return offsetMm > 0 ? offsetMm : reach + size / 2 + 0.6;
+}
+
+/**
+ * Where an earring's `index`th stone or element is drawn round its centre: its angle (degrees,
+ * 0–360) and distance (mm), its automatic place resolved (the client's notes of 7.12: an earring's
+ * up/down and left/right sliders start there). Null: it has no place of its own (the centre stone,
+ * a stud's halo, a stud's element face, a drop's charm, an element put on another; not earrings).
+ */
+export function earringItemOffset(
+  spec: JewelrySpec,
+  kind: 'stone' | 'element',
+  index: number,
+): { angleDeg: number; offsetMm: number } | null {
+  if (spec.itemType !== 'EARRINGS') return null;
+  const stud = spec.earrings.style === 'stud';
+  const hanging = spec.stones.length > 0 || !!spec.setting;
+  const round = (v: number) => Math.round(v * 10) / 10;
+  const place = (angle: number, r: number) => ({ angleDeg: round((((angle / DEG) % 360) + 360) % 360), offsetMm: round(r) });
+  const reach = earringReachMm(spec);
+  if (kind === 'stone') {
+    const stone = spec.stones[index];
+    if (!stone || index === 0) return null;
+    if (stud && index === 1 && !stone.placed) return null;
+    return place(stone.angle, earringOrbitMm(stone.offsetMm, reach, stoneSize(stone, 2)));
+  }
+  const element = spec.elements[index];
+  if (!element || !standsAlone(element)) return null;
+  // Without a stone a stud's first element is its face and a drop's hangs below: the middle.
+  if (spec.elements.find(standsAlone) === element && !(stud && hanging)) return null;
+  if (stud && hanging && behindStudHead(element)) return place(element.angle, 0);
+  return place(element.angle, earringOrbitMm(element.offsetMm, reach, elementSize(element, 5)));
+}
+
 function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
   const [main, second, ...extraStones] = spec.stones;
   // Elements put on another are drawn on it (`face`), not in a place of their own.
@@ -2553,20 +2608,21 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
       nestOnFlat(set, spec, index, frame, size);
     });
   };
-  // Further stones and elements go around the centre where the user put them.
-  const orbit = (angle: number, offset: number, fallback: number): Vec3 => {
-    const r = offset > 0 ? offset : fallback;
+  // Further stones and elements go around the centre where the user put them (earringItemOffset).
+  const orbit = (angle: number, offset: number, reach: number, size: number): Vec3 => {
+    const r = earringOrbitMm(offset, reach, size);
     return add(base, [Math.cos(angle) * r, Math.sin(angle) * r, 0.4]);
   };
   /** `head`: a stud's stone head stands at the centre; an element put at the centre goes behind it. */
-  const decorate = (reach: number, head = false) => {
+  const decorate = (head = false) => {
+    const reach = earringReachMm(spec);
     extraStones.forEach((stone) => {
       const size = stoneSize(stone, 2);
-      stoneStation(set, stone, orbit(stone.angle, stone.offsetMm, reach + size / 2 + 0.6), size, 'BEZEL', 4);
+      stoneStation(set, stone, orbit(stone.angle, stone.offsetMm, reach, size), size, 'BEZEL', 4);
     });
     extraElements.forEach((el) => {
       const size = elementSize(el, 5);
-      const origin = head && behindStudHead(el) ? add(base, [0, 0, STUD_BEHIND_HEAD_Z]) : orbit(el.angle, el.offsetMm, reach + size / 2 + 0.6);
+      const origin = head && behindStudHead(el) ? add(base, [0, 0, STUD_BEHIND_HEAD_Z]) : orbit(el.angle, el.offsetMm, reach, size);
       face(el, origin, size);
     });
   };
@@ -2599,15 +2655,15 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
         reach += melee / 2;
       }
       if (element) extraElements.unshift(element);
-      decorate(reach, true);
+      decorate(true);
     } else if (element) {
       const size = elementSize(element, 8);
       face(element, add(base, [0, 0, 0.5]), size);
-      decorate(size / 2);
+      decorate();
     } else {
       // A polished metal ball.
       sphere(set.metal, add(base, [0, 0, 0.4]), 3, 24);
-      decorate(3);
+      decorate();
     }
     return;
   }
@@ -2648,7 +2704,7 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
     revolve(set.metal, tear, 32, 'Y', add(base, [0, -7, 0]), false, [0, 0]);
   }
   if (second) extraStones.unshift(second);
-  decorate(hanging ? stoneSize(main, 6) / 2 : 3);
+  decorate();
 }
 
 function buildEarrings(spec: JewelrySpec, set: PartSet): void {

@@ -715,6 +715,96 @@ export function autoAngleDeg(itemType: StudioItemType, kind: 'STONE' | 'ELEMENT'
   return (index * 60) % 360
 }
 
+/** An earring item's place as left / right (x) and up / down (y) from the earring's centre, mm. */
+export function earringXY(place: { angleDeg: number; offsetMm: number }): { xMm: number; yMm: number } {
+  const a = (place.angleDeg * Math.PI) / 180
+  // + 0: no "-0" for an item straight above / beside the centre.
+  return { xMm: round1(Math.cos(a) * place.offsetMm) + 0, yMm: round1(Math.sin(a) * place.offsetMm) + 0 }
+}
+
+/**
+ * The placement an earring's up / down and left / right sliders give (the client's notes of 7.12):
+ * still the angle and distance the server keeps, no farther than it accepts; out from behind the
+ * head; its turn kept. At the very middle 0.1 mm out (a saved 0 means its automatic place).
+ */
+export function placementFromEarringXY(placement: StudioPlacement, xMm: number, yMm: number): StudioPlacement {
+  const r = Math.min(EARRING_ORBIT_MAX_MM, Math.hypot(xMm, yMm))
+  return {
+    angleDeg: round1(normalDeg((Math.atan2(yMm, xMm) * 180) / Math.PI)),
+    offsetMm: Math.max(0.1, round1(r)),
+    rotationDeg: placement.rotationDeg,
+  }
+}
+
+/**
+ * Where the earring's `index`th stone / element is drawn round its centre (degrees, mm), its
+ * automatic place resolved, or null: no place of its own (the centre stone, a stud's halo, a stud's
+ * element face, a drop's charm, an element put on another). The shared geometry's
+ * `earringItemOffset`, which draws it, for the screens (they do not run the geometry); a test
+ * holds the two together.
+ */
+export function earringDrawnPlace(
+  parameters: Record<string, unknown> | undefined,
+  kind: 'STONE' | 'ELEMENT',
+  index: number,
+): { angleDeg: number; offsetMm: number } | null {
+  const stones = stonesFromParameters(parameters)
+  const elements = elementsFromParameters(parameters)
+  const style = recordOf(parameters?.size)?.earringStyleCode
+  const stud = !(typeof style === 'string' && style.toLowerCase() === 'drop')
+  const hanging = stones.length > 0 || emptyHeadChosen('EARRINGS', parameters)
+  // A stone's size as the geometry reads it (one the studio would bring into its range is drawn as saved).
+  const saved = (Array.isArray(parameters?.stones) ? parameters.stones : [])
+    .map(recordOf)
+    .filter((record) => typeof record?.stoneCode === 'string' && record.stoneCode !== '')
+  const stoneMm = (i: number) => {
+    const size = finiteNumber(saved[i]?.sizeMm)
+    return size != null && size >= 0.8 && size <= 25 ? size : null
+  }
+  // An element put on another: only on one there is, not itself, and not on one put on another.
+  const hostOf = (i: number) => {
+    const on = elements[i]?.placement.onElement
+    return on != null && on !== i && on < elements.length ? on : null
+  }
+  const standsAlone = (i: number) => {
+    const host = hostOf(i)
+    return host == null || hostOf(host) != null
+  }
+  const alone = elements.map((_, i) => i).filter(standsAlone)
+  const elementMm = (element: StudioElement, fallback: number) => {
+    const def = element.elementCode && element.elementCode !== 'INITIAL' ? elementDef(element.elementCode) : null
+    if (element.sizeMm != null) return def ? element.sizeMm : clampNumber(element.sizeMm, 2, 30)
+    return def ? clampNumber(fallback, def.minMm, def.maxMm) : fallback
+  }
+  // How far out the further items go until moved: past the centre stone (a stud's halo), face or ball.
+  let reach = 3
+  if (!stud) reach = hanging ? (stoneMm(0) ?? 6) / 2 : 3
+  else if (hanging) {
+    const size = stoneMm(0) ?? 5
+    const second = stones[1]
+    if (!second || second.placement.angleDeg != null) reach = size / 2
+    else {
+      const melee = clampNumber(stoneMm(1) ?? size * 0.22, 0.9, 1.6)
+      reach = size / 2 + melee / 2 + 0.35 + melee / 2
+    }
+  } else if (alone.length) reach = elementMm(elements[alone[0]], 8) / 2
+  const place = (placement: StudioPlacement, size: number, r?: number) => ({
+    angleDeg: round1(normalDeg(placement.angleDeg ?? index * 60)),
+    offsetMm: round1(r ?? (placement.offsetMm > 0 ? placement.offsetMm : reach + size / 2 + 0.6)),
+  })
+  if (kind === 'STONE') {
+    const stone = stones[index]
+    if (!stone || index === 0) return null
+    if (stud && index === 1 && stone.placement.angleDeg == null) return null
+    return place(stone.placement, stoneMm(index) ?? 2)
+  }
+  const element = elements[index]
+  if (!element || !standsAlone(index)) return null
+  if (alone[0] === index && !(stud && hanging)) return null
+  if (stud && hanging && element.placement.behindHead) return place(element.placement, 0, 0)
+  return place(element.placement, elementMm(element, 5))
+}
+
 /** The angle the item is at now: where the user put it, else its automatic place. */
 export function shownAngleDeg(
   itemType: StudioItemType,

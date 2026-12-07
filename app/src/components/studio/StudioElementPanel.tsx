@@ -18,6 +18,7 @@ import {
   itemControls,
   placedOnElement,
   shownAngleDeg,
+  earringDrawnPlace,
   withoutElement,
   type StudioElement,
   type StudioItemType,
@@ -348,6 +349,7 @@ function ElementEditor({
         placement={element.placement}
         // A chain's first element standing on its own hangs at the bottom; the others keep their own.
         shownAngleDeg={shownAngleDeg(itemType, 'ELEMENT', (itemType === 'NECKLACE' || itemType === 'BRACELET') && slot === 0 ? 0 : index, element.placement, parameters)}
+        drawnPlace={itemType === 'EARRINGS' ? earringDrawnPlace(parameters, 'ELEMENT', index) : null}
         bandWidthMm={bandWidthMm}
         onChange={(placement) => onChange({ ...element, placement })}
         moving={moving}
