@@ -1,4 +1,17 @@
-import { changedDrafts, chainForStyle, metalFromParameters, metalPayload, ringChartDiameterMm, viewerParameters } from '../src/lib/studioParams'
+import {
+  centreHeadCode,
+  changedDrafts,
+  chainForStyle,
+  duplicateStone,
+  metalFromParameters,
+  metalPayload,
+  ringChartDiameterMm,
+  stonePayload,
+  stonesFromParameters,
+  STUDIO_MAX_STONES,
+  viewerParameters,
+  type StudioStone,
+} from '../src/lib/studioParams'
 import { clampPlacement, placementInPhoto } from '../src/lib/tryOnPlacement'
 
 describe('studio preview parameters', () => {
@@ -105,5 +118,59 @@ describe("the gold tab's options of the client notes of 7.12 (notes 3, 6, 11)", 
     // New sizes are kept to the style's ranges, the wire to half the link.
     expect(chainForStyle('CURB', { wireMm: 1.8, linkWidthMm: 2.5 })).toEqual({ styleCode: 'CURB', wireMm: 1.25, linkWidthMm: 2.5 })
     expect(chainForStyle('CABLE', { wireMm: 0.1, linkWidthMm: 99 })).toEqual({ styleCode: 'CABLE', wireMm: 0.5, linkWidthMm: 6 })
+  })
+})
+
+describe('a stone duplicated with its head (notes of 7.12, note 15)', () => {
+  const diamond: StudioStone = { stoneCode: 'DIAMOND', cutCode: 'ROUND', colorCode: 'CRYSTAL', sizeMm: 5, placement: { angleDeg: null, offsetMm: 0, rotationDeg: 10 } }
+
+  it('the centre stone: the same stone, cut, colour and size, in the centre head, a step past where it is shown', () => {
+    const list = [diamond]
+    const next = duplicateStone(list, 0, 35, 'BEZEL', 90)
+    expect(next).toHaveLength(2)
+    expect(next[0]).toBe(diamond)
+    expect(next[1]).toEqual({ ...diamond, headCode: 'BEZEL', placement: { angleDeg: 125, offsetMm: 0, rotationDeg: 10 } })
+    // A stone drawn at its automatic size stays so: the copy is drawn as big.
+    expect(duplicateStone([{ ...diamond, sizeMm: null }], 0, 35, 'BEZEL', 90)[1].sizeMm).toBeNull()
+  })
+
+  it('a stone in a head of its own keeps it; one with none has none; past 360° the angle goes round', () => {
+    const own: StudioStone = { ...diamond, headCode: 'BASKET', placement: { angleDeg: 350, offsetMm: 0.5, rotationDeg: 0 } }
+    expect(duplicateStone([diamond, own], 1, 20, 'BEZEL', 350)[2]).toEqual({ ...own, placement: { angleDeg: 10, offsetMm: 0.5, rotationDeg: 0 } })
+    const flush: StudioStone = { ...diamond, sizeMm: 2, placement: { angleDeg: 200, offsetMm: 1, rotationDeg: 0 } }
+    expect(duplicateStone([diamond, flush], 1, 20, 'BEZEL', 200)[2]).toEqual({ ...flush, placement: { angleDeg: 220, offsetMm: 1, rotationDeg: 0 } })
+  })
+
+  it('no head when the ring has no centre head; nothing at the most stones or for a stone not there', () => {
+    expect(duplicateStone([diamond], 0, 20, null, 90)[1]).not.toHaveProperty('headCode')
+    const full = Array.from({ length: STUDIO_MAX_STONES }, () => diamond)
+    expect(duplicateStone(full, 0, 20, 'BEZEL', 90)).toBe(full)
+    const one = [diamond]
+    expect(duplicateStone(one, 3, 20, 'BEZEL', 90)).toBe(one)
+  })
+
+  it('a head of the catalogue is read and saved; any other is not', () => {
+    const read = stonesFromParameters({
+      stones: [
+        { stoneCode: 'DIAMOND', headCode: 'BEZEL' },
+        { stoneCode: 'DIAMOND', headCode: 'FOO' },
+        { stoneCode: 'DIAMOND', headCode: 'BAND_BAR' },
+        { stoneCode: 'DIAMOND' },
+      ],
+    })
+    expect(read.map((stone) => stone.headCode)).toEqual(['BEZEL', undefined, undefined, undefined])
+    expect(read[1]).not.toHaveProperty('headCode')
+    expect(stonePayload({ ...diamond, headCode: 'BEZEL' }).headCode).toBe('BEZEL')
+    expect(stonePayload(diamond)).not.toHaveProperty('headCode')
+  })
+
+  it("the ring's centre head as the model draws it: the chosen one, else a basket; none for other pieces", () => {
+    const stones = [{ stoneCode: 'DIAMOND' }]
+    expect(centreHeadCode('RING', { stones, setting: { headCode: 'BEZEL' } })).toBe('BEZEL')
+    expect(centreHeadCode('RING', { stones })).toBe('BASKET')
+    expect(centreHeadCode('RING', { stones, setting: { settingCode: '6_PRONG' } })).toBe('BASKET')
+    expect(centreHeadCode('RING', { stones, setting: { headCode: 'NONE' } })).toBeNull()
+    expect(centreHeadCode('RING', { stones: [] })).toBeNull()
+    expect(centreHeadCode('NECKLACE', { stones, setting: { headCode: 'BEZEL' } })).toBeNull()
   })
 })

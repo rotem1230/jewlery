@@ -122,7 +122,10 @@ export function describeChoices(parameters: unknown, catalog: ChoiceCatalog): De
       const color = paletteColor(code(stone?.colorCode)?.toUpperCase());
       const ownColor = stoneDef(stoneCode)?.defaultColor;
       const colorWords = color && color.code !== ownColor ? ` in ${color.name.toLowerCase()} colour` : '';
-      const words = `${cut ? `${cut} ` : ''}${name(catalog.stones, stoneCode, stoneDef(stoneCode)?.nameEn)}${colorWords}`;
+      // A ring stone duplicated with its head (the client's notes of 7.12, note 15).
+      const head = code(stone?.headCode);
+      const ownHead = head && settingDef(head)?.kind === 'HEAD' ? ` in its own ${settingName(catalog.settings, head)} setting` : '';
+      const words = `${cut ? `${cut} ` : ''}${name(catalog.stones, stoneCode, stoneDef(stoneCode)?.nameEn)}${colorWords}${ownHead}`;
       if (!choices.stones.includes(words)) choices.stones.push(words);
     }
   }

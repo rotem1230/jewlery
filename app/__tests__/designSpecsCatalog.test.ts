@@ -17,6 +17,19 @@ describe('design specification with the client catalogue', () => {
     expect(value).toContain('אופל קבושון עגול White Opal 3 מ״מ')
   })
 
+  it('a stone in a head of its own: the head is named for the jeweler (notes of 7.12, note 15)', () => {
+    const value = rows({
+      setting: { headCode: 'BASKET' },
+      stones: [
+        { stoneCode: 'DIAMOND', cutCode: 'ROUND', sizeMm: 5 },
+        { stoneCode: 'DIAMOND', cutCode: 'ROUND', sizeMm: 5, headCode: 'BEZEL', placement: { angleDeg: 140 } },
+        { stoneCode: 'DIAMOND', cutCode: 'ROUND', sizeMm: 2, headCode: 'NOT_A_HEAD' },
+      ],
+    })['אבנים']
+    expect(value).toContain('קראט, בבית משלה: משבצת סגורה (Bezel), מיקום 140°')
+    expect(value.match(/בבית משלה/g)).toHaveLength(1)
+  })
+
   it('the shank and a fancy-cut stone reach the jeweler (notes of 23.11)', () => {
     const value = rows({
       size: { standard: 'IL', sizeCode: '53.5', bandWidthMm: 3, shankStyle: 'SPLIT' },

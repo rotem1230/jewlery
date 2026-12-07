@@ -241,6 +241,11 @@ export type StudioStone = {
   /** Girdle diameter (the longest side of an oval / emerald cut); null = the size for its place. */
   sizeMm: number | null
   placement: StudioPlacement
+  /**
+   * A ring stone's own head (the client's notes of 7.12, note 15: a stone duplicated with its
+   * head), a head of the catalogue; none = flush in the band (or the ring's head, for its centre).
+   */
+  headCode?: string
 }
 
 export type StudioElement = {
@@ -386,6 +391,7 @@ export function stonesFromParameters(parameters: Record<string, unknown> | undef
     const cutCode = stoneCut(stoneCode, record.cutCode ?? record.shape)
     const size = finiteNumber(record.sizeMm)
     const { min, max } = stoneSizeRange(stoneCode, cutCode)
+    const head = typeof record.headCode === 'string' ? settingDef(record.headCode.trim().toUpperCase()) : null
     return [
       {
         stoneCode,
@@ -393,9 +399,43 @@ export function stonesFromParameters(parameters: Record<string, unknown> | undef
         colorCode: stoneColorCode(stoneCode, record.colorCode),
         sizeMm: size != null ? clampNumber(size, min, max) : null,
         placement: readStudioPlacement(record.placement),
+        ...(head?.kind === 'HEAD' ? { headCode: head.code } : {}),
       },
     ]
   })
+}
+
+/** The stone in a head of its own (`headCode`), or with none (null). */
+export function withHead(stone: StudioStone, headCode: string | null): StudioStone {
+  const next: StudioStone = { ...stone }
+  if (headCode) next.headCode = headCode
+  else delete next.headCode
+  return next
+}
+
+/**
+ * The list with a copy of the `index`th stone at its end (the client's notes of 7.12, note 15):
+ * the same stone, cut, colour and size, in a head of its own on a ring: the source's own, or for
+ * the stone the ring's head holds that head (`centreHead`; null: no centre head, no head).
+ * `stepDeg` along the piece past where the source is shown (`shownDeg`), its offset and turn kept.
+ * Nothing at the most stones.
+ */
+export function duplicateStone(
+  list: StudioStone[],
+  index: number,
+  stepDeg: number,
+  centreHead: string | null,
+  shownDeg: number,
+): StudioStone[] {
+  const source = list[index]
+  if (!source || list.length >= STUDIO_MAX_STONES) return list
+  const head = source.headCode ?? (index === 0 ? centreHead : null)
+  const placement: StudioPlacement = {
+    angleDeg: normalDeg(shownDeg + stepDeg),
+    offsetMm: source.placement.offsetMm,
+    rotationDeg: source.placement.rotationDeg,
+  }
+  return [...list, withHead({ ...source, placement }, head)]
 }
 
 /** The list with a new stone of `stoneCode`, in its own colour and first cut. */
@@ -437,6 +477,7 @@ export function stonePayload(stone: StudioStone): Record<string, unknown> {
   const payload: Record<string, unknown> = { stoneCode: stone.stoneCode, cutCode: stone.cutCode, colorCode: stone.colorCode }
   if (stone.sizeMm != null) payload.sizeMm = round1(stone.sizeMm)
   payload.placement = placementPayload(stone.placement)
+  if (stone.headCode) payload.headCode = stone.headCode
   return payload
 }
 
@@ -707,6 +748,19 @@ export function hasCentreHead(itemType: StudioItemType, parameters: Record<strin
   return !olderPave
 }
 
+/**
+ * The head the ring's centre stone stands in, as the geometry draws it: the chosen one (an older 4-
+ * or 6-prong head is a basket), else a basket; null with no centre head, and off a ring (a copy of
+ * a stone has a head of its own on rings only).
+ */
+export function centreHeadCode(itemType: StudioItemType, parameters: Record<string, unknown> | undefined): string | null {
+  if (itemType !== 'RING' || !hasCentreHead(itemType, parameters)) return null
+  const setting = recordOf(parameters?.setting)
+  const code = (value: unknown) => (typeof value === 'string' ? value.trim().toUpperCase() : '')
+  const def = settingDef(code(setting?.headCode) || code(setting?.settingCode))
+  return def?.kind === 'HEAD' ? def.code : 'BASKET'
+}
+
 type Piece = { stones: number; centreHead: boolean; earringStyle?: string }
 
 /**
@@ -951,21 +1005,26 @@ export function bandWidthConflict(
   setting: StudioSetting | null | undefined,
   settings: SettingItem[],
   locale = 'he',
+  stones: StudioStone[] = [],
 ): BandWidthConflict | null {
   if (itemType !== 'RING' || !setting) return null
-  const head = setting.headCode && setting.headCode !== 'NONE' ? setting.headCode : null
-  if (head) {
+  const headConflict = (head: string): BandWidthConflict | null => {
     const row = settings.find((item) => item.code === head)
     const def = settingDef(head)
     const min = finiteNumber(row?.minBandWidthMm) ?? def?.minBandWidthMm ?? null
-    if (min != null && bandWidthMm < min) {
-      const label = (locale === 'en' ? row?.labelEn || def?.labelEn : row?.labelHe || def?.labelHe) || head
-      const message =
-        locale === 'en'
-          ? `The band (${formatMm(bandWidthMm)} mm) is narrower than the ${label} setting needs (${formatMm(min)} mm). Widen the band or pick another setting.`
-          : `רוחב הטבעת (${formatMm(bandWidthMm)} מ״מ) צר מהמינימום לשיבוץ ${label} (${formatMm(min)} מ״מ). הרחיבו את הטבעת או בחרו שיבוץ אחר.`
-      return { settingCode: head, settingLabel: label, minBandWidthMm: min, message }
-    }
+    if (min == null || bandWidthMm >= min) return null
+    const label = (locale === 'en' ? row?.labelEn || def?.labelEn : row?.labelHe || def?.labelHe) || head
+    const message =
+      locale === 'en'
+        ? `The band (${formatMm(bandWidthMm)} mm) is narrower than the ${label} setting needs (${formatMm(min)} mm). Widen the band or pick another setting.`
+        : `רוחב הטבעת (${formatMm(bandWidthMm)} מ״מ) צר מהמינימום לשיבוץ ${label} (${formatMm(min)} מ״מ). הרחיבו את הטבעת או בחרו שיבוץ אחר.`
+    return { settingCode: head, settingLabel: label, minBandWidthMm: min, message }
+  }
+  // The centre stone's head, then each stone's own (the client's notes of 7.12, note 15).
+  const heads = [setting.headCode && setting.headCode !== 'NONE' ? setting.headCode : null, ...stones.map((stone) => stone.headCode ?? null)]
+  for (const head of heads) {
+    const conflict = head ? headConflict(head) : null
+    if (conflict) return conflict
   }
   const band = setting.band
   if (band) {

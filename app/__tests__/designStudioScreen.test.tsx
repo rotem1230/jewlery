@@ -17,6 +17,7 @@ import {
   elementPayload,
   newBand,
   pieceRadiusMm,
+  shownAngleDeg,
   STUDIO_MAX_ELEMENTS,
   type StudioSetting,
 } from '../src/lib/studioParams'
@@ -695,5 +696,46 @@ describe('drag & drop and duplicate in the elements tab (1.12)', () => {
     expect(elements[2].placement.rotationDeg).toBe(15)
     expect(panel(tree).props.selected).toBe(2)
     expect(panel(tree).props.moving).toBe(false)
+  })
+})
+
+describe('a ring stone duplicated with its head (notes of 7.12, note 15)', () => {
+  const withCentre = (size: Record<string, unknown>, setting: Record<string, unknown>) => {
+    saved = {
+      ...ring(),
+      parameters: { ...ring().parameters, size: { ...ring().parameters.size as object, ...size }, setting, stones: [{ stoneCode: 'DIAMOND', cutCode: 'ROUND', colorCode: 'CRYSTAL', sizeMm: 5 }] },
+    }
+  }
+  const panel = (tree: ReactTestRenderer) => tree.root.findByType(StudioStonePanel)
+
+  it('the copy stands in the centre head, a step along the band past it, is chosen, and is saved with its head', async () => {
+    withCentre({}, { headCode: 'BEZEL', settingCode: 'BEZEL' })
+    const tree = await renderStudio()
+    await openTab(tree, 'stone')
+    const source = panel(tree).props.stones[0]
+    const shown = shownAngleDeg('RING', 'STONE', 0, source.placement, panel(tree).props.parameters)
+    await act(async () => panel(tree).props.onDuplicate())
+    const stones = panel(tree).props.stones
+    expect(stones).toHaveLength(2)
+    expect(stones[1]).toEqual(expect.objectContaining({ stoneCode: 'DIAMOND', cutCode: 'ROUND', sizeMm: 5, headCode: 'BEZEL' }))
+    // A stone in a head takes a little more room than its girdle (its prongs).
+    const step = copyStepDeg(5 + 1, pieceRadiusMm('RING', { bandWidthMm: 6 }, null, source.placement))
+    expect(stones[1].placement.angleDeg).toBeCloseTo(shown + step, 5)
+    expect(panel(tree).props.selected).toBe(1)
+    await press(tree, 'סיימתי')
+    expect((savedParameters().stones as Array<Record<string, unknown>>)[1]).toEqual(expect.objectContaining({ stoneCode: 'DIAMOND', headCode: 'BEZEL' }))
+  })
+
+  it("a band too narrow for a stone's own head is not saved: it says so, as for the centre head", async () => {
+    withCentre({ bandWidthMm: 2 }, { headCode: 'BASKET', settingCode: 'BASKET' })
+    const tree = await renderStudio()
+    await openTab(tree, 'stone')
+    await act(async () => panel(tree).props.onDuplicate())
+    const stones = panel(tree).props.stones
+    await act(async () => panel(tree).props.onChange([stones[0], { ...stones[1], headCode: 'BRIGHT_CUT' }]))
+    expect(texts(tree)).toContain('צר מהמינימום לשיבוץ ברייט-קאט')
+    await press(tree, 'סיימתי')
+    expect(updateDesign).not.toHaveBeenCalled()
+    expect(alert).toHaveBeenCalledWith(t('authErrorTitle'), expect.stringContaining('ברייט-קאט'))
   })
 })

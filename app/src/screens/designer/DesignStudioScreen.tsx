@@ -16,7 +16,7 @@ import {
 import { StudioTabBar, type StudioTabId } from '@/src/components/studio/StudioTabBar'
 import { StudioSizePanel } from '@/src/components/studio/StudioSizePanel'
 import { StudioMetalPanel } from '@/src/components/studio/StudioMetalPanel'
-import { StudioSettingPanel } from '@/src/components/studio/StudioSettingPanel'
+import { StudioSettingPanel, offeredSettingCodes } from '@/src/components/studio/StudioSettingPanel'
 import { StudioStonePanel } from '@/src/components/studio/StudioStonePanel'
 import { StudioElementPanel } from '@/src/components/studio/StudioElementPanel'
 import { StudioInspirationPanel } from '@/src/components/studio/StudioInspirationPanel'
@@ -53,9 +53,11 @@ import {
   WRIST_MIN_CM,
   addElement,
   bandWidthConflict,
+  centreHeadCode,
   changedDrafts,
   copyStepDeg,
   duplicateElement,
+  duplicateStone,
   elementPayload,
   elementsFromParameters,
   grabbableElements,
@@ -70,6 +72,7 @@ import {
   settingFromParameters,
   settingSetsBand,
   settingPayload,
+  shownAngleDeg,
   sizeFromParameters,
   sizePayload,
   stonePayload,
@@ -211,14 +214,20 @@ export function DesignStudioScreen() {
   const inspirationUri = mediaUrl(linkForUpload(previewInspiration, design?.inspirationUrl, inspirationLink))
   // Live check of the server rules: a ring band no narrower than the chosen setting's minimum, and
   // no side stones on a split shank.
+  const previewStones = stonesDraft ?? stonesFromParameters(parameters)
   const bandConflict =
-    bandWidthConflict(itemType, previewSize.bandWidthMm, previewSetting, settingsQuery.data ?? [], locale === 'en' ? 'en' : 'he') ??
+    bandWidthConflict(itemType, previewSize.bandWidthMm, previewSetting, settingsQuery.data ?? [], locale === 'en' ? 'en' : 'he', previewStones) ??
     (itemType === 'RING' && previewSize.shankStyle === 'SPLIT' && settingSetsBand(previewSetting, parameters, itemType)
       ? { message: t('studioSplitShankNoBand') }
       : null)
   // A size typed in that is not one: the size panel says so under the field itself.
   const sizeTypedConflict = tab === 'size' && customSizeInvalid ? { message: t('sizeCustomInvalid') } : null
-  const panelConflict = sizeTypedConflict ?? (tab === 'size' || tab === 'setting' ? bandConflict : null)
+  // In the stone tab, a stone's own head the band is too narrow for (the client's notes of 7.12, note 15).
+  const stoneHeadConflict =
+    tab === 'stone'
+      ? bandWidthConflict(itemType, previewSize.bandWidthMm, { headCode: 'NONE', band: null }, settingsQuery.data ?? [], locale === 'en' ? 'en' : 'he', previewStones)
+      : null
+  const panelConflict = sizeTypedConflict ?? (tab === 'size' || tab === 'setting' ? bandConflict : stoneHeadConflict)
   // What the 3D viewer builds: the saved design with the open tab's choices applied.
   const previewParameters = useMemo(
     () =>
@@ -365,6 +374,27 @@ export function DesignStudioScreen() {
     setMoving(false)
   }
 
+  /**
+   * A copy of the chosen stone a step along the piece past where it is shown, chosen; on a ring in a
+   * head of its own (the client's notes of 7.12, note 15), a little further for the head's prongs.
+   */
+  const onDuplicateStone = () => {
+    setStonesDraft((current) => {
+      const source = current?.[stoneIndex]
+      if (!current || !source) return current
+      const list = current
+      const centreHead = centreHeadCode(itemType, previewParameters)
+      const headed = itemType === 'RING' && Boolean(source.headCode ?? (stoneIndex === 0 ? centreHead : null))
+      const size = (source.sizeMm ?? (headed || stoneIndex === 0 ? 5 : 2.5)) + (headed ? 1 : 0)
+      const step = copyStepDeg(size, pieceRadiusMm(itemType, previewSize, chartDiameter, source.placement))
+      const shown = shownAngleDeg(itemType, 'STONE', stoneIndex, source.placement, previewParameters)
+      const next = duplicateStone(list, stoneIndex, step, centreHead, shown)
+      if (next !== list) setStoneIndex(next.length - 1)
+      return next
+    })
+    setMoving(false)
+  }
+
   const editTarget =
     moving && tab === 'stone' && stonesDraft?.[stoneIndex]
       ? { kind: 'stone' as const, index: stoneIndex }
@@ -455,7 +485,7 @@ export function DesignStudioScreen() {
   const saveDrafts = async (): Promise<DesignDetail | 'unchanged' | null> => {
     if (!design) return null
     if (readOnly) return 'unchanged'
-    if (bandConflict && (changes.size || changes.setting)) {
+    if (bandConflict && (changes.size || changes.setting || changes.stones)) {
       Alert.alert(t('authErrorTitle'), bandConflict.message)
       return null
     }
@@ -1044,6 +1074,8 @@ export function DesignStudioScreen() {
                   band={itemType === 'RING' ? previewSetting.band : null}
                   bandName={bandName}
                   onBandChange={onBandChange}
+                  onDuplicate={onDuplicateStone}
+                  offeredHeads={offeredSettingCodes(settingsQuery.data ?? [], itemType)}
                 />
               ) : null}
               {tab === 'elements' && elementsDraft ? (

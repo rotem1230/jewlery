@@ -29,6 +29,11 @@ function offeredFor(setting: SettingItem, itemTypeCode: string): boolean {
   return types.some((row) => row.itemType?.code === itemTypeCode || row.itemTypeId === itemTypeCode)
 }
 
+/** The settings the server offers for this kind of piece (codes; empty = every one of the catalogue). */
+export function offeredSettingCodes(settings: SettingItem[], itemTypeCode: string): string[] {
+  return settings.filter((setting) => offeredFor(setting, itemTypeCode)).map((setting) => setting.code)
+}
+
 /**
  * The setting tab: the centre stone's head (the head pictures, shown on the model at once), and on
  * a ring the style of stones set on the sides of the band, its rows and place. The band's stones
@@ -37,7 +42,7 @@ function offeredFor(setting: SettingItem, itemTypeCode: string): boolean {
 export function StudioSettingPanel({ settings, itemTypeCode, value, onChange, shankStyle }: StudioSettingPanelProps) {
   const { t, locale } = useTranslation()
   const en = locale === 'en'
-  const offered = settings.filter((setting) => offeredFor(setting, itemTypeCode)).map((setting) => setting.code)
+  const offered = offeredSettingCodes(settings, itemTypeCode)
   const allowed = (code: string) => offered.length === 0 || offered.includes(code)
   const label = (code: string) => {
     const def = settingDef(code)

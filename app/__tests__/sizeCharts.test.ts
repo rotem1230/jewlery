@@ -150,6 +150,17 @@ describe('band width vs setting (server refuses a band narrower than the setting
     })
   })
 
+  it("a ring stone's own head needs its band width too, said as the centre head's (notes of 7.12, note 15)", () => {
+    const stone = { stoneCode: 'DIAMOND', cutCode: 'ROUND' as const, colorCode: 'CRYSTAL', sizeMm: 5, placement: { angleDeg: 140, offsetMm: 0, rotationDeg: 0 } }
+    const stones = [stone, { ...stone, headCode: 'BEZEL' }]
+    expect(bandWidthConflict('RING', 1.5, { headCode: 'BASKET', band: null }, settings, 'he', stones)).toEqual(
+      bandWidthConflict('RING', 1.5, { headCode: 'BEZEL', band: null }, settings),
+    )
+    expect(bandWidthConflict('RING', 2, { headCode: 'BASKET', band: null }, settings, 'he', stones)).toBeNull()
+    expect(bandWidthConflict('RING', 1.5, { headCode: 'BASKET', band: null }, settings, 'he', [stone])).toBeNull()
+    expect(bandWidthConflict('NECKLACE', 0.5, { headCode: 'NONE', band: null }, settings, 'he', stones)).toBeNull()
+  })
+
   it('accepts the minimum itself, no head, no setting, an unknown head, and non-rings', () => {
     expect(bandWidthConflict('RING', 2, { headCode: 'BEZEL', band: null }, settings)).toBeNull()
     expect(bandWidthConflict('RING', 0.5, { headCode: 'NONE', band: null }, settings)).toBeNull()

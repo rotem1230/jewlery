@@ -160,8 +160,10 @@ function stoneText(stone: Record<string, unknown>): string {
   ]
     .filter(Boolean)
     .join(' ')
-  const place = placementText(stone.placement)
-  return place ? `${text}, ${place}` : text
+  // A ring stone duplicated with its head (the client's notes of 7.12, note 15).
+  const head = str(stone.headCode)
+  const own = head && settingDef(head)?.kind === 'HEAD' ? `בבית משלה: ${settingName(head)}` : null
+  return [text, own, placementText(stone.placement)].filter(Boolean).join(', ')
 }
 
 /** "פאווה – 2 שורות ומעלה (Pavé) · יהלום Crystal 1.5 מ״מ · 2 שורות · 9 אבנים בשורה · מיקום 270°". */

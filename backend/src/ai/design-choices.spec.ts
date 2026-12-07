@@ -27,6 +27,14 @@ describe('describeChoices', () => {
     });
   });
 
+  it('a stone in a head of its own is said so (notes of 7.12, note 15)', () => {
+    const parameters = {
+      setting: { headCode: 'BEZEL' },
+      stones: [{ stoneCode: 'DIAMOND' }, { stoneCode: 'DIAMOND', headCode: 'BEZEL' }, { stoneCode: 'DIAMOND', headCode: 'FOO' }],
+    };
+    expect(describeChoices(parameters, catalog).stones).toEqual(['diamond', 'diamond in its own bezel setting']);
+  });
+
   it('names a shape other than round, and a stone chosen twice once', () => {
     const parameters = { stones: [{ stoneCode: 'SAPPHIRE', shape: 'OVAL' }, { stoneCode: 'SAPPHIRE', shape: 'oval' }, { stoneCode: 'DIAMOND', shape: 'ROUND' }] };
     expect(describeChoices(parameters, catalog).stones).toEqual(['oval sapphire', 'diamond']);

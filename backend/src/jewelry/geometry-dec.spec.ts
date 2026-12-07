@@ -641,3 +641,155 @@ describe('chains, clasps and stud backs (notes 6, 11)', () => {
     }
   });
 });
+
+describe('a ring stone duplicated with a head of its own (note 15)', () => {
+  const DEG = Math.PI / 180;
+  const COPY_DEG = 140;
+  const centre = { stoneCode: 'DIAMOND', sizeMm: 5 };
+  const copy = (headCode?: string, angleDeg = COPY_DEG) => ({ ...centre, placement: { angleDeg }, ...(headCode ? { headCode } : {}) });
+  const ring = (stones: unknown[], more: Record<string, unknown> = {}, size: Record<string, unknown> = {}) => ({
+    size: { standard: 'IL', sizeCode: '54', bandWidthMm: 3, ...size },
+    setting: { headCode: 'BASKET' },
+    stones,
+    ...more,
+  });
+  const stoneTriangles = (model: JewelryModel) =>
+    model.parts.filter((part) => part.material === 'stone').reduce((n, part) => n + part.mesh.indices.length / 3, 0);
+  /** The middle of the stone vertices within 25° of `deg` round the finger. */
+  const stoneNear = (model: JewelryModel, deg: number): Vec3 => {
+    const points: Vec3[] = [];
+    model.parts
+      .filter((part) => part.material === 'stone')
+      .forEach((part) => {
+        const p = part.mesh.positions;
+        for (let i = 0; i < p.length; i += 3) {
+          const d = Math.atan2(Math.sin(Math.atan2(p[i + 1], p[i]) - deg * DEG), Math.cos(Math.atan2(p[i + 1], p[i]) - deg * DEG));
+          if (Math.abs(d) < 25 * DEG) points.push([p[i], p[i + 1], p[i + 2]]);
+        }
+      });
+    return [0, 1, 2].map((k) => points.reduce((s, q) => s + q[k], 0) / points.length) as Vec3;
+  };
+
+  it('the spec reads a head of the catalogue on a ring stone past the centre, or any stone of a ring with no centre head', () => {
+    const spec = (itemType: string, params: Record<string, unknown>) => specFromParameters(itemType, params).stones.map((s) => s.headCode);
+    expect(spec('RING', ring([centre, copy('BEZEL')]))).toEqual([undefined, 'BEZEL']);
+    expect(spec('RING', ring([centre, copy('bezel')]))).toEqual([undefined, 'BEZEL']);
+    // Not a head of the catalogue, a band style, "no head": none. An older code is the head it is now.
+    expect(spec('RING', ring([centre, copy('FOO'), copy('BAND_BAR'), copy('NONE'), copy('4_PRONG')]))).toEqual([undefined, undefined, undefined, undefined, 'BASKET']);
+    // The centre stone stands in the ring's head: a head of its own is not read.
+    expect(spec('RING', ring([{ ...centre, headCode: 'BEZEL' }, copy()]))).toEqual([undefined, undefined]);
+    // A ring with no centre head ("no head"): every stone may have its own.
+    expect(spec('RING', ring([{ ...centre, headCode: 'BEZEL' }], { setting: { headCode: 'NONE' } }))).toEqual(['BEZEL']);
+    // Rings only.
+    expect(spec('NECKLACE', { stones: [centre, copy('BEZEL')] })).toEqual([undefined, undefined]);
+    expect(spec('EARRINGS', { stones: [centre, copy('BEZEL')] })).toEqual([undefined, undefined]);
+  });
+
+  it('one more stone and the head\'s metal: the copy stands in its head, not flush in a rim', () => {
+    const base = build('RING', ring([centre]));
+    const headed = build('RING', ring([centre, copy('BASKET')]));
+    // The head alone, as a ring draws it before its stone is chosen.
+    const head = triangles(build('RING', ring([]))) - triangles(build('RING', ring([], { setting: { headCode: 'NONE' } })));
+    expect(head).toBeGreaterThan(0);
+    expect(stoneTriangles(headed)).toBe(2 * stoneTriangles(base));
+    expect(triangles(headed) - triangles(base)).toBe(head);
+  });
+
+  it('the copy stands where it was put, as high on the band as the centre stone', () => {
+    const model = build('RING', ring([centre, copy('BASKET')]));
+    const main = stoneNear(model, RING_TOP_DEG);
+    const other = stoneNear(model, COPY_DEG);
+    expect(Math.atan2(other[1], other[0]) / DEG).toBeCloseTo(COPY_DEG, 0);
+    expect(Math.hypot(other[0], other[1])).toBeCloseTo(Math.hypot(main[0], main[1]), 2);
+    // A copy with no head lies flush on the band, lower.
+    const flush = stoneNear(build('RING', ring([centre, copy()])), COPY_DEG);
+    expect(Math.hypot(flush[0], flush[1])).toBeLessThan(Math.hypot(other[0], other[1]) - 0.5);
+  });
+
+  it('kept off the centre head: a copy put on it moves beside it', () => {
+    const spec = specFromParameters('RING', ring([centre, copy('BASKET', RING_TOP_DEG + 3)]));
+    const layout = ringLayout(spec);
+    const off = Math.abs(layout.accents[0].angle - layout.headAngle!) * layout.outerRadiusMm;
+    expect(off).toBeGreaterThanOrEqual(layout.headHalfMm * 2);
+  });
+
+  it('a split shank has no plate under the copy, a double one a bridge', () => {
+    // Rays from the finger out under the copy, in the ring's middle (z; the arms' opening narrows
+    // away from the top, to about 0.3 mm each side 2 mm past the copy), through the band's lower half.
+    const under = (shankStyle: string, headCode: string) => {
+      const spec = specFromParameters('RING', ring([centre, copy(headCode, RING_TOP_DEG + 25)], {}, { shankStyle }));
+      const model = buildJewelry(spec);
+      const ri = spec.ring.innerDiameterMm / 2;
+      const ro = ri + spec.ring.bandThicknessMm;
+      const a0 = ringLayout(spec).accents[0].angle;
+      let hits = 0;
+      for (let k = -3; k <= 3; k++) {
+        const a = a0 + (k * 0.6) / ro;
+        const dir: Vec3 = [Math.cos(a), Math.sin(a), 0];
+        for (const z of [-0.25, 0, 0.25]) hits += metalHits(model, [dir[0] * (ri + 0.01), dir[1] * (ri + 0.01), z], dir, spec.ring.bandThicknessMm * 0.5);
+      }
+      return hits;
+    };
+    expect(under('SPLIT', 'BEZEL')).toBe(0);
+    expect(under('SPLIT', 'BASKET')).toBe(0);
+    expect(under('DOUBLE', 'BASKET')).toBeGreaterThan(0);
+  });
+
+  it("a half-round band rises to a flat seat under the copy's head too", () => {
+    const params = (headCode?: string) => ({ ...ring([centre, copy(headCode)]), metal: { shankProfile: 'HALF_ROUND' } });
+    const headed = specFromParameters('RING', params('BASKET'));
+    const flush = specFromParameters('RING', params());
+    const top = headed.ring.innerDiameterMm / 2 + headed.ring.bandThicknessMm;
+    expect(outerRadiusAt(headed, 1.2, COPY_DEG * DEG)).toBeCloseTo(top, 6);
+    expect(outerRadiusAt(flush, 1.2, COPY_DEG * DEG)).toBeLessThan(top - 0.05);
+  });
+
+  it("band stones and elements keep clear of the copy's head", () => {
+    const params = ring([centre, copy('BASKET')], {
+      setting: { headCode: 'BASKET', band: { settingCode: 'BAND_SHARED_PRONG', stoneCode: 'SAPPHIRE', stoneSizeMm: 1.5, count: 30 } },
+      elements: [{ elementCode: 'STAR', placement: { angleDeg: COPY_DEG } }],
+    });
+    const spec = specFromParameters('RING', params);
+    const layout = ringLayout(spec);
+    const copyAngle = layout.accents[0].angle;
+    const ro = layout.outerRadiusMm;
+    // The element moves beside the copy's head.
+    const element = layout.elements[0];
+    expect(Math.abs(element.angle - copyAngle) * ro).toBeGreaterThanOrEqual(layout.headHalfMm + element.halfMm - 1e-6);
+    // No blue band stone over the copy.
+    const model = buildJewelry(spec);
+    const diamond = build('RING', ring([centre])).parts.find((part) => part.material === 'stone')!.code;
+    const blue = model.parts.filter((part) => part.material === 'stone' && part.code !== diamond);
+    expect(blue.length).toBeGreaterThan(0);
+    blue.forEach((part) => {
+      const p = part.mesh.positions;
+      for (let i = 0; i < p.length; i += 3) {
+        const d = Math.atan2(Math.sin(Math.atan2(p[i + 1], p[i]) - copyAngle), Math.cos(Math.atan2(p[i + 1], p[i]) - copyAngle));
+        expect(Math.abs(d) * ro).toBeGreaterThan(2.5);
+      }
+    });
+  });
+
+  it('with no head of its own the copy is drawn as today, to the vertex', () => {
+    const today = build('RING', ring([centre, { ...centre, placement: { angleDeg: COPY_DEG } }]));
+    expect(meshHash(build('RING', ring([centre, copy()])))).toBe(meshHash(today));
+    expect(meshHash(build('RING', ring([centre, copy('NOT_A_HEAD')])))).toBe(meshHash(today));
+  });
+
+  it('six stones at most stand in heads of their own (past the centre); the rest lie flush', () => {
+    const all = Array.from({ length: 12 }, (_, i) => ({ stoneCode: 'DIAMOND', headCode: 'BEZEL', placement: { angleDeg: i * 30 } }));
+    expect(specFromParameters('RING', ring(all)).stones.map((s) => s.headCode ?? null)).toEqual([null, ...Array(6).fill('BEZEL'), ...Array(5).fill(null)]);
+    expect(specFromParameters('RING', ring(all, { setting: { headCode: 'NONE' } })).stones.filter((s) => s.headCode)).toHaveLength(6);
+  });
+
+  it('as many stones in heads as a ring takes stay under the cap', () => {
+    const all = (headCode: string) => Array.from({ length: 12 }, (_, i) => ({ stoneCode: 'DIAMOND', headCode, placement: { angleDeg: i * 30 } }));
+    const total = (m: JewelryModel) => m.parts.reduce((n, part) => n + part.mesh.indices.length / 3, 0);
+    for (const head of HEADS) {
+      for (const shankStyle of ['SINGLE', 'SPLIT', 'TRIPLE']) {
+        const params = ring(all(head), { setting: { headCode: head }, metal: { shankProfile: 'HALF_ROUND' }, elements: Array.from({ length: 6 }, () => ({ elementCode: 'STAR' })) }, { shankStyle });
+        expect([head, shankStyle, total(build('RING', params)) < 60_000]).toEqual([head, shankStyle, true]);
+      }
+    }
+  });
+});

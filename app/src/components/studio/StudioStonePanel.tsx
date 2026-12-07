@@ -7,6 +7,7 @@ import { StudioSlider } from '@/src/components/studio/StudioSlider'
 import {
   BAND_STONE_SIZES_MM,
   CUTS,
+  SETTINGS,
   STONES,
   allowedColors,
   allowedCuts,
@@ -17,11 +18,13 @@ import {
   STUDIO_MAX_STONES,
   addStone,
   caratLabel,
+  hasCentreHead,
   itemControls,
   shownAngleDeg,
   earringDrawnPlace,
   stoneSizeRange,
   withCut,
+  withHead,
   withStoneCode,
   type StudioBand,
   type StudioItemType,
@@ -52,6 +55,13 @@ type StudioStonePanelProps = {
   band?: StudioBand | null
   bandName?: string | null
   onBandChange?: (band: StudioBand) => void
+  /**
+   * A copy of the chosen stone (the client's notes of 7.12, note 15): the screen puts it a step
+   * along the piece, in a head of its own on a ring.
+   */
+  onDuplicate?: () => void
+  /** The heads the server offers (codes); empty = every head of the catalogue. */
+  offeredHeads?: string[]
 }
 
 /**
@@ -72,6 +82,8 @@ export function StudioStonePanel({
   band,
   bandName,
   onBandChange,
+  onDuplicate,
+  offeredHeads = [],
 }: StudioStonePanelProps) {
   const { t, locale } = useTranslation()
   const [adding, setAdding] = useState(stones.length === 0)
@@ -101,6 +113,11 @@ export function StudioStonePanel({
     onSelect(Math.max(0, selected - 1))
     if (stones.length <= 1) setAdding(true)
   }
+  // A ring stone has a head of its own to choose, but the one the ring's head holds.
+  const heads =
+    itemType === 'RING' && !(selected === 0 && hasCentreHead(itemType, parameters))
+      ? SETTINGS.filter((s) => s.kind === 'HEAD' && (offeredHeads.length === 0 || offeredHeads.includes(s.code)))
+      : null
 
   return (
     <View style={styles.root}>
@@ -143,6 +160,9 @@ export function StudioStonePanel({
           onToggleMove={onToggleMove}
           onChange={update}
           onRemove={remove}
+          heads={heads}
+          canDuplicate={stones.length < STUDIO_MAX_STONES}
+          onDuplicate={() => onDuplicate?.()}
         />
       ) : null}
 
@@ -198,9 +218,27 @@ type StoneEditorProps = {
   onToggleMove: () => void
   onChange: (stone: StudioStone) => void
   onRemove: () => void
+  /** The heads it may stand in (a ring stone's own), or null: none to choose. */
+  heads: ReadonlyArray<{ code: string; labelHe: string; labelEn: string }> | null
+  canDuplicate: boolean
+  onDuplicate: () => void
 }
 
-function StoneEditor({ stone, index, itemType, catalog, parameters, bandWidthMm, moving, onToggleMove, onChange, onRemove }: StoneEditorProps) {
+function StoneEditor({
+  stone,
+  index,
+  itemType,
+  catalog,
+  parameters,
+  bandWidthMm,
+  moving,
+  onToggleMove,
+  onChange,
+  onRemove,
+  heads,
+  canDuplicate,
+  onDuplicate,
+}: StoneEditorProps) {
   const { t, locale } = useTranslation()
   const en = locale === 'en'
   const def = stoneDef(stone.stoneCode)
@@ -221,9 +259,19 @@ function StoneEditor({ stone, index, itemType, catalog, parameters, bandWidthMm,
   return (
     <View style={styles.editor}>
       <View style={styles.row}>
-        <Pressable onPress={onRemove} accessibilityRole="button">
-          <Text style={styles.remove}>{t('studioRemove')}</Text>
-        </Pressable>
+        <View style={styles.actions}>
+          <Pressable onPress={onRemove} accessibilityRole="button">
+            <Text style={styles.remove}>{t('studioRemove')}</Text>
+          </Pressable>
+          <Pressable
+            onPress={onDuplicate}
+            disabled={!canDuplicate}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canDuplicate }}
+          >
+            <Text style={[styles.remove, !canDuplicate && styles.off]}>{t('studioDuplicate')}</Text>
+          </Pressable>
+        </View>
         <Text style={styles.section}>{t('studioStoneKind')}</Text>
       </View>
       <StudioChips
@@ -248,6 +296,20 @@ function StoneEditor({ stone, index, itemType, catalog, parameters, bandWidthMm,
         colors={allowedColors(stone.stoneCode)}
         onChange={(colorCode) => onChange({ ...stone, colorCode })}
       />
+
+      {heads ? (
+        <>
+          <Text style={styles.section}>{t('studioStoneHead')}</Text>
+          <StudioChips
+            wrap
+            items={[
+              { id: 'NONE', label: t('studioStoneNoHead'), selected: !stone.headCode },
+              ...heads.map((head) => ({ id: head.code, label: en ? head.labelEn : head.labelHe, selected: head.code === stone.headCode })),
+            ]}
+            onSelect={(code) => onChange(withHead(stone, code === 'NONE' ? null : code))}
+          />
+        </>
+      ) : null}
 
       <StudioSlider
         label={t('studioStoneSize')}
@@ -298,6 +360,8 @@ const styles = StyleSheet.create({
     writingDirection: 'rtl',
   },
   remove: { fontFamily: 'Heebo', fontSize: 13, color: colors.brand },
+  actions: { flexDirection: 'row', gap: 16 },
+  off: { opacity: 0.4 },
   info: {
     fontFamily: 'Heebo',
     fontSize: 12,

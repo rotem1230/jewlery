@@ -112,28 +112,55 @@ export class WizardEngineService {
   }
 
   /**
-   * Concrete, DB-driven compatibility check: the centre stone head's `minBandWidthMm`
-   * (if configured) must not exceed the design's chosen band width. The head is `headCode`
-   * ("NONE": no head), or `settingCode` in older designs.
+   * Concrete, DB-driven compatibility check: the `minBandWidthMm` (if configured) of the centre
+   * stone's head, and on a ring of each stone's own head (the client's notes of 7.12, note 15), must
+   * not exceed the design's chosen band width; each head is checked once. The centre's head is
+   * `headCode` ("NONE": no head), or `settingCode` in older designs. A stone's head saved on the same
+   * band width passes as it was saved (`previous`).
    */
-  private async checkBandWidthVsSetting(parameters: Record<string, unknown>): Promise<string[]> {
+  private async checkBandWidthVsSetting(itemTypeCode: string, parameters: Record<string, unknown>, previous: unknown): Promise<string[]> {
     const headCode = this.getByPath(parameters, 'setting.headCode');
     const settingCode = headCode ?? this.getByPath(parameters, 'setting.settingCode');
     const bandWidthMm = this.getByPath(parameters, 'size.bandWidthMm');
-    if (typeof settingCode !== 'string' || settingCode === 'NONE' || typeof bandWidthMm !== 'number') {
+    if (typeof bandWidthMm !== 'number') {
       return [];
     }
-    const setting = await this.prisma.setting.findUnique({ where: { code: settingCode } });
-    if (!setting || setting.minBandWidthMm === null || setting.minBandWidthMm === undefined) {
-      return [];
+    const codes: string[] = [];
+    if (typeof settingCode === 'string' && settingCode !== 'NONE') {
+      codes.push(settingCode);
     }
-    const minBandWidthMm = Number(setting.minBandWidthMm);
-    if (bandWidthMm < minBandWidthMm) {
-      return [
-        `Band width ${bandWidthMm}mm is below the minimum ${minBandWidthMm}mm required by setting "${settingCode}"`,
-      ];
+    if (itemTypeCode === 'RING' && Array.isArray(parameters.stones)) {
+      const saved = new Map<string, number>();
+      const savedStones = this.getByPath(previous, 'stones');
+      if (this.getByPath(previous, 'size.bandWidthMm') === bandWidthMm && Array.isArray(savedStones)) {
+        for (const stone of savedStones) {
+          const code = this.getByPath(stone, 'headCode');
+          if (typeof code === 'string') saved.set(code, (saved.get(code) ?? 0) + 1);
+        }
+      }
+      for (const stone of parameters.stones) {
+        const code = this.getByPath(stone, 'headCode');
+        if (typeof code !== 'string' || code === 'NONE') continue;
+        const left = saved.get(code) ?? 0;
+        if (left > 0) {
+          saved.set(code, left - 1);
+          continue;
+        }
+        if (!codes.includes(code)) codes.push(code);
+      }
     }
-    return [];
+    const errors: string[] = [];
+    for (const code of codes) {
+      const setting = await this.prisma.setting.findUnique({ where: { code } });
+      if (!setting || setting.minBandWidthMm === null || setting.minBandWidthMm === undefined) {
+        continue;
+      }
+      const minBandWidthMm = Number(setting.minBandWidthMm);
+      if (bandWidthMm < minBandWidthMm) {
+        errors.push(`Band width ${bandWidthMm}mm is below the minimum ${minBandWidthMm}mm required by setting "${code}"`);
+      }
+    }
+    return errors;
   }
 
   /**
@@ -200,7 +227,7 @@ export class WizardEngineService {
 
     const params = (parameters ?? {}) as Record<string, unknown>;
     errors.push(...this.runCompatibilityRules(params, itemType.config.compatibilityRules));
-    errors.push(...(await this.checkBandWidthVsSetting(params)));
+    errors.push(...(await this.checkBandWidthVsSetting(itemType.code, params, previous)));
 
     return { valid: errors.length === 0, errors };
   }

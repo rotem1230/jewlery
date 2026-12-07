@@ -80,6 +80,12 @@ export interface StoneSpec extends ItemPlacement {
   opaque: boolean;
   /** Girdle diameter (longest side for oval / emerald cuts); null = the default for its role. */
   sizeMm: number | null;
+  /**
+   * A ring stone's own head (the client's notes of 7.12, note 15: a stone duplicated with its
+   * head): it stands in it on the band as the centre stone does, instead of flush in a rim. Only on
+   * a ring, and never on the stone the ring's own head holds.
+   */
+  headCode?: string;
 }
 
 export interface ElementSpec extends ItemPlacement {
@@ -217,6 +223,8 @@ export const DEFAULT_WRIST_CM = 16.5;
  * the mesh, so a crafted design cannot exhaust memory).
  */
 export const MAX_STONES = 12;
+/** Stones of a ring in heads of their own, besides the centre's (the studio's six stones; the weight cap). */
+export const MAX_OWN_HEADS = 6;
 export const MAX_ELEMENTS = 6;
 /** Most stones in one row of a band setting. */
 export const MAX_BAND_STONES = 60;
@@ -313,6 +321,7 @@ function readStone(s: Record<string, unknown>, index: number): StoneSpec | null 
   const asked = upper(s.cutCode) || upper(s.shape);
   const shape = (cuts as string[]).includes(asked) ? (asked as CutCode) : cuts[0];
   const sizeMm = finite(s.sizeMm);
+  const head = settingDef(upper(s.headCode));
   return {
     code,
     shape,
@@ -320,6 +329,7 @@ function readStone(s: Record<string, unknown>, index: number): StoneSpec | null 
     opaque: stoneDef(code)?.opaque ?? false,
     sizeMm: sizeMm != null && sizeMm >= 0.8 && sizeMm <= 25 ? sizeMm : null,
     ...readPlacement(s.placement, index),
+    ...(head?.kind === 'HEAD' ? { headCode: head.code } : {}),
   };
 }
 
@@ -464,6 +474,12 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
   // setting holds its own small stones, so it does not take the head away; only an older pavé
   // design (the setting itself was the band, made of its first stone) keeps its stones flush.
   else if (kind === 'RING' && !head && !(bandDef && !bandRecord) && stones.length) head = 'BASKET';
+  // A stone's own head: on a ring, on a stone the ring's head does not hold; the first six.
+  let ownHeads = 0;
+  stones.forEach((stone, i) => {
+    if (kind !== 'RING' || (head && i === 0) || (stone.headCode && ownHeads >= MAX_OWN_HEADS)) delete stone.headCode;
+    if (stone.headCode) ownHeads += 1;
+  });
 
   const style = typeof size.earringStyleCode === 'string' && size.earringStyleCode.toLowerCase() === 'drop' ? 'drop' : 'stud';
   const thickness = Math.max(bandThicknessMm(bandWidth), band ? bandMetalThicknessMm(band.stoneMm) : 0);
@@ -668,20 +684,26 @@ function domeRadius(ri: number, t: number, dz: number, half: number, flat: numbe
 /**
  * The bands of a half-round shank at each angle (one, two / three side by side, a split shank's two
  * arms). The top is flat under a band setting's stones (the whole width under a scalloped edge), and
- * rises to a flat seat under the head, so the head stands as on a flat band. A split shank's arms,
- * while they overlap, are one band under one curve; as they part each takes its own.
+ * rises to a flat seat under each head (the centre's, a stone's own), so the head stands as on a
+ * flat band. A split shank's arms, while they overlap, are one band under one curve; as they part
+ * each takes its own.
  */
 function bandCurve(spec: JewelrySpec): (angle: number) => BandStrip[] {
   const w = spec.ring.bandWidthMm;
   const ro = spec.ring.innerDiameterMm / 2 + spec.ring.bandThicknessMm;
-  const layout = spec.setting ? ringLayout(spec) : null;
-  const head = layout ? layout.headAngle : null;
-  const full = layout ? (layout.headHalfMm + 0.8) / ro : 0;
+  const layout = ringLayout(spec);
+  const heads = [
+    ...(layout.headAngle != null ? [{ angle: layout.headAngle, full: (layout.headHalfMm + 0.8) / ro }] : []),
+    ...layout.accents.filter((seat) => seat.head).map((seat) => ({ angle: seat.angle, full: (seat.halfMm + 0.8) / ro })),
+  ];
   const seat = (angle: number) => {
-    if (head == null) return 0;
-    const d = Math.abs(Math.atan2(Math.sin(angle - head), Math.cos(angle - head)));
-    const x = clamp(1 - (d - full) / SEAT_BLEND_RAD, 0, 1);
-    return x * x * (3 - 2 * x);
+    let most = 0;
+    for (const head of heads) {
+      const d = Math.abs(Math.atan2(Math.sin(angle - head.angle), Math.cos(angle - head.angle)));
+      const x = clamp(1 - (d - head.full) / SEAT_BLEND_RAD, 0, 1);
+      most = Math.max(most, x * x * (3 - 2 * x));
+    }
+    return most;
   };
   let underStones = 0;
   const band = spec.band;
@@ -2283,14 +2305,26 @@ export interface RingLayout {
   headAngle: number | null;
   /** Half the head's length along the band (its girdle), mm. */
   headHalfMm: number;
-  accents: Array<{ stone: StoneSpec; size: number; angle: number }>;
+  /**
+   * The stones on the band: flush in a rim, or standing in a head of their own (`head`, the
+   * client's notes of 7.12, note 15), `halfMm` half its girdle's length along the band.
+   */
+  accents: Array<{ stone: StoneSpec; size: number; angle: number; head: string | null; halfMm: number }>;
   elements: Array<{ element: ElementSpec; size: number; halfMm: number; angle: number }>;
+}
+
+/** Half a girdle's length along the band (mm): the longer of its two ends, turned by its rotation (a pear's point and its round end differ). */
+function girdleHalfAlong(shape: CutCode, size: number, rotationDeg: number): number {
+  const outline = girdleOutline(shape, size);
+  const turn = -rotationDeg * DEG;
+  return Math.max(outlineReach(outline, turn), outlineReach(outline, turn + Math.PI));
 }
 
 /**
  * The ring's layout. A stone on the band keeps 1 mm off the head; an element lies right against
  * the head's girdle, on the side it was put (the client's notes of 23.11: an element moved to the
- * head jumped to its other side).
+ * head jumped to its other side). A stone in a head of its own keeps 1 mm off the centre head;
+ * stones flush on the band and elements keep off it as off the centre head, each head in turn.
  */
 export function ringLayout(spec: JewelrySpec): RingLayout {
   const ri = spec.ring.innerDiameterMm / 2;
@@ -2305,24 +2339,36 @@ export function ringLayout(spec: JewelrySpec): RingLayout {
   const headAngle = head ? headAngleOf(spec) : null;
   const centreSize = stoneSize(centre ?? undefined, CENTER_STONE_MM);
   const shape: CutCode = centre?.shape ?? 'ROUND';
-  // Along the band is the stone's own x turned by its rotation; the longer of its two ends (a pear's
-  // point and its round end differ).
-  const outline = girdleOutline(shape, centreSize);
-  const turn = -(centre?.rotationDeg ?? 0) * DEG;
-  const headHalfMm = headAngle == null ? 0 : Math.max(outlineReach(outline, turn), outlineReach(outline, turn + Math.PI));
+  // Along the band is the stone's own x turned by its rotation.
+  const headHalfMm = headAngle == null ? 0 : girdleHalfAlong(shape, centreSize, centre?.rotationDeg ?? 0);
   const stoneClearance = headAngle == null ? 0 : (centreSize / 2 + 1) / ro;
+  // Stones in heads of their own first (a stone in a head is as big as a centre stone by default).
+  const seats = accents.map((stone) => {
+    if (!stone.headCode) return null;
+    const size = stoneSize(stone, CENTER_STONE_MM);
+    const halfMm = girdleHalfAlong(stone.shape, size, stone.rotationDeg);
+    const angle = awayFromHead(stone.angle, headAngle, headAngle == null ? 0 : (headHalfMm + 1 + halfMm) / ro);
+    return { stone, size, angle, head: stone.headCode, halfMm };
+  });
+  const heads = seats.filter((seat) => seat != null);
+  const offHeads = (angle: number, clearance: (halfMm: number) => number) =>
+    heads.reduce((a, head) => awayFromHead(a, head.angle, clearance(head.halfMm) / ro), angle);
   return {
     outerRadiusMm: ro,
     headAngle,
     headHalfMm,
-    accents: accents.map((stone) => {
+    accents: accents.map((stone, i) => {
+      const seat = seats[i];
+      if (seat) return seat;
       const size = stoneSize(stone, clamp(Math.min(w * 0.7, t * 1.3), 1.0, 2.6));
-      return { stone, size, angle: awayFromHead(stone.angle, headAngle, stoneClearance + size / 2 / ro) };
+      const angle = offHeads(awayFromHead(stone.angle, headAngle, stoneClearance + size / 2 / ro), (half) => half + 1 + size / 2);
+      return { stone, size, angle, head: null, halfMm: size / 2 };
     }),
     elements: spec.elements.map((element) => {
       const size = elementSize(element, clamp(w * 1.4, 3.5, 8));
       const halfMm = elementHalfAlongBand(element, size);
-      return { element, size, halfMm, angle: awayFromHead(element.angle, headAngle, (headHalfMm + halfMm) / ro) };
+      const angle = offHeads(awayFromHead(element.angle, headAngle, (headHalfMm + halfMm) / ro), (half) => half + halfMm);
+      return { element, size, halfMm, angle };
     }),
   };
 }
@@ -2438,6 +2484,45 @@ function buildShankBridge(spec: JewelrySpec, set: PartSet, ri: number, ro: numbe
   revolve(set.metal, roundedRect(ri + t * 0.15, ro, -half, half, Math.min(t, w) * 0.3, 3), 24, 'Z', [0, 0, 0], true, undefined, angle - along, angle + along);
 }
 
+/**
+ * Where a split shank's arms are at `angle`: how far across the ring they reach, and half the
+ * opening between them (0 while they overlap into one band); the ring's widest elsewhere.
+ */
+function shankAt(spec: JewelrySpec, angle: number): { halfWidth: number; gapHalf: number } {
+  if (spec.ring.shankStyle !== 'SPLIT') return { halfWidth: ringHalfWidthMm(spec), gapHalf: 0 };
+  const s = splitShank(spec);
+  const c = s.base + s.spread * splitAmount(angle, headAngleOf(spec), s.spanRad);
+  return { halfWidth: c + s.armWidth / 2, gapHalf: Math.max(0, c - s.armWidth / 2) };
+}
+
+/**
+ * A head standing on the ring band at `angle` (the client's notes of 23.11: "at height 0, the
+ * prongs straight out of the ring"): the pavilion in a seat in the band, never through to the
+ * finger; with its stone, or alone where the stone will sit.
+ */
+function headOnBand(
+  spec: JewelrySpec,
+  set: PartSet,
+  angle: number,
+  stone: StoneSpec | null,
+  shape: CutCode,
+  size: number,
+  code: string,
+  prongs: number,
+  onBand: NonNullable<HeadInput['onBand']>,
+): void {
+  const ri = spec.ring.innerDiameterMm / 2;
+  const ro = ri + spec.ring.bandThicknessMm;
+  const { girdle, pavilion } = cutProfile(shape, size);
+  const seat = pavilion > 0 ? Math.max(pavilion * 0.45, ri + 0.3 + pavilion + girdle / 2 - ro) : girdle / 2 + 0.05;
+  const radial: Vec3 = [Math.cos(angle), Math.sin(angle), 0];
+  const frame = frameFromUp(scale(radial, ro + seat), radial, [0, 0, 1]);
+  const baseDepth = seat + 0.25;
+  const baseSpread = Math.min(spec.ring.bandWidthMm * 0.38, size * 0.3);
+  if (stone) setStone(set, set.metal, frame, stone, size, code, prongs, baseDepth, baseSpread, onBand);
+  else setHead(set, set.metal, frame, shape, size, code, prongs, baseDepth, baseSpread, onBand);
+}
+
 function buildRing(spec: JewelrySpec, set: PartSet): void {
   const ri = spec.ring.innerDiameterMm / 2;
   const w = spec.ring.bandWidthMm;
@@ -2451,8 +2536,11 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
   const layout = ringLayout(spec);
   const { headAngle, headHalfMm } = layout;
   const centreSize = stoneSize(centre ?? undefined, CENTER_STONE_MM);
+  const ownHeads = layout.accents.filter((seat) => seat.head);
   if (shank === 'DOUBLE' || shank === 'TRIPLE') {
     buildShankBridge(spec, set, ri, ro, headAngle ?? RING_TOP_DEG * DEG, headAngle != null ? headHalfMm : 0);
+    // A stone in a head of its own stands on a bridge too.
+    ownHeads.forEach((seat) => buildShankBridge(spec, set, ri, ro, seat.angle, seat.halfMm));
   }
 
   // A band setting's stones keep clear of the head and of what the user put on the band; on a
@@ -2460,7 +2548,7 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
   if (spec.band) {
     const taken: BandArc[] = [
       ...(headAngle != null ? [{ angle: headAngle, half: (centreSize / 2 + 0.6) / ro }] : []),
-      ...layout.accents.map((seat) => ({ angle: seat.angle, half: (seat.size / 2 + 0.4) / ro })),
+      ...layout.accents.map((seat) => ({ angle: seat.angle, half: (seat.head ? seat.halfMm + 0.6 : seat.size / 2 + 0.4) / ro })),
       // An element put on another has no place of its own on the band.
       ...layout.elements.filter((seat) => standsAlone(seat.element)).map((seat) => ({ angle: seat.angle, half: (seat.halfMm + 0.3) / ro })),
     ];
@@ -2468,23 +2556,17 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
   }
 
   if (head && headAngle != null) {
-    // The head sits on the band (the client's notes of 23.11: "at height 0, the prongs straight out
-    // of the ring"): the pavilion in a seat in the band, never through to the finger.
-    const shape: CutCode = centre?.shape ?? 'ROUND';
-    const size = centreSize;
-    const { girdle, pavilion } = cutProfile(shape, size);
-    const seat = pavilion > 0 ? Math.max(pavilion * 0.45, ri + 0.3 + pavilion + girdle / 2 - ro) : girdle / 2 + 0.05;
-    const radial: Vec3 = [Math.cos(headAngle), Math.sin(headAngle), 0];
-    const frame = frameFromUp(scale(radial, ro + seat), radial, [0, 0, 1]);
-    const onBand = { halfWidth: ringHalfWidthMm(spec), gapHalf: splitGapHalfMm(spec), radiusMm: ro };
-    const baseDepth = seat + 0.25;
-    const baseSpread = Math.min(w * 0.38, size * 0.3);
-    if (centre) setStone(set, set.metal, frame, centre, size, head, spec.prongs, baseDepth, baseSpread, onBand);
     // Chosen before its stone: the head alone, shown where the stone will sit.
-    else setHead(set, set.metal, frame, shape, size, head, spec.prongs, baseDepth, baseSpread, onBand);
+    const onBand = { halfWidth: ringHalfWidthMm(spec), gapHalf: splitGapHalfMm(spec), radiusMm: ro };
+    headOnBand(spec, set, headAngle, centre, centre?.shape ?? 'ROUND', centreSize, head, spec.prongs, onBand);
   }
 
-  layout.accents.forEach(({ stone, size, angle: a }) => {
+  layout.accents.forEach(({ stone, size, angle: a, head: own }) => {
+    if (own) {
+      // A head of its own (four prongs: an older six-prong head was the centre's only).
+      headOnBand(spec, set, a, stone, stone.shape, size, own, 4, { ...shankAt(spec, a), radiusMm: ro });
+      return;
+    }
     const radial: Vec3 = [Math.cos(a), Math.sin(a), 0];
     const z = shank === 'SINGLE' ? clamp(stone.offsetMm, -Math.max(0, w / 2 - size / 2 - 0.2), Math.max(0, w / 2 - size / 2 - 0.2)) : onShank(spec, a, stone.offsetMm, size / 2 + 0.2);
     // On the band's top where it is (a half-round band's curves down toward its edges).

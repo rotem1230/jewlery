@@ -236,3 +236,39 @@ describe('catalogErrors: the new choices in "gold"', () => {
     expect(check('NECKLACE', { claspCode: 'OTHER' }, {}, { metal: saved })).toEqual(['/metal/claspCode is not a clasp for this piece']);
   });
 });
+
+describe('catalogErrors: a stone duplicated with a head of its own (note 15)', () => {
+  const centre = { stoneCode: 'DIAMOND', sizeMm: 5 };
+  const own = (headCode: unknown) => ({ ...centre, headCode, placement: { angleDeg: 140 } });
+  const stones = (...list: unknown[]) => ({ size: { standard: 'IL', sizeCode: '54', bandWidthMm: 3 }, setting: { headCode: 'BASKET' }, stones: list });
+
+  it('a head of the catalogue on a ring stone passes; none, or "no head", too', () => {
+    expect(catalogErrors('RING', stones(centre, own('BEZEL')))).toEqual([]);
+    expect(catalogErrors('RING', stones(centre, own(undefined), own(null), own('NONE')))).toEqual([]);
+  });
+
+  it('refuses a head on a piece that is not a ring, and a code that is not a head', () => {
+    expect(catalogErrors('NECKLACE', { stones: [centre, own('BEZEL')] })).toEqual(['/stones/1/headCode is for rings only']);
+    expect(catalogErrors('EARRINGS', { stones: [own('BASKET')] })).toEqual(['/stones/0/headCode is for rings only']);
+    expect(catalogErrors('RING', stones(centre, own('FOO'), own('BAND_BAR'), own(7)))).toEqual([
+      '/stones/1/headCode is not a head of the catalogue',
+      '/stones/2/headCode is not a head of the catalogue',
+      '/stones/3/headCode is not a head of the catalogue',
+    ]);
+  });
+
+  it('six stones at most have a head of their own', () => {
+    const many = Array.from({ length: 7 }, () => own('BEZEL'));
+    expect(catalogErrors('RING', stones(centre, ...many))).toEqual(['/stones/7/headCode: at most 6 stones may have a head of their own']);
+    expect(catalogErrors('RING', stones(centre, ...many.slice(1)))).toEqual([]);
+  });
+
+  it('a head saved before passes as it was saved', () => {
+    const previous = stones(centre, own('NOT_ANY_MORE'));
+    expect(catalogErrors('RING', previous, previous)).toEqual([]);
+    // Saved once: a second stone with it is a new choice.
+    expect(catalogErrors('RING', stones(centre, own('NOT_ANY_MORE'), own('NOT_ANY_MORE')), previous)).toEqual([
+      '/stones/2/headCode is not a head of the catalogue',
+    ]);
+  });
+});

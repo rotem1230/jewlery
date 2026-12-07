@@ -22,7 +22,7 @@ import {
   stoneMaxMm,
   type CutCode,
 } from './catalog';
-import { MAX_BAND_STONES } from './geometry';
+import { MAX_BAND_STONES, MAX_OWN_HEADS } from './geometry';
 
 /**
  * The client catalogue's rules for design parameters: cuts each stone comes in, the colours each
@@ -48,7 +48,21 @@ export function catalogErrors(itemType: string, parameters: unknown, previous?: 
       if (key) saved.set(key, (saved.get(key) ?? 0) + 1);
     }
   }
-  if (Array.isArray(params.stones)) params.stones.forEach((s, i) => stoneErrors(record(s), `/stones/${i}`, errors, saved));
+  // Each saved stone head excuses one stone's head of the new parameters, as colours do.
+  const savedHeads = new Map<string, number>();
+  if (Array.isArray(before?.stones)) {
+    for (const s of before.stones) {
+      const head = record(s)?.headCode;
+      if (head !== undefined && head !== null) savedHeads.set(JSON.stringify(head), (savedHeads.get(JSON.stringify(head)) ?? 0) + 1);
+    }
+  }
+  if (Array.isArray(params.stones)) {
+    let heads = 0;
+    params.stones.forEach((s, i) => {
+      stoneErrors(record(s), `/stones/${i}`, errors, saved);
+      stoneHeadErrors(itemType, record(s), `/stones/${i}`, errors, savedHeads, () => ++heads);
+    });
+  }
   if (Array.isArray(params.elements)) params.elements.forEach((e, i) => elementErrors(record(e), `/elements/${i}`, errors));
   const size = record(params.size);
   if (size) sizeErrors(itemType, size, record(before?.size), errors);
@@ -204,6 +218,35 @@ function stoneErrors(stone: Record<string, unknown> | null, path: string, errors
   if (!def) return;
   const max = stoneMaxMm(def.code, cut ?? allowedCuts(def.code)[0]);
   numberErrors(stone.sizeMm, `${path}/sizeMm`, STONE_MIN_MM, max, `${mm(STONE_MIN_MM)}–${mm(max)} mm (2 mm to 1.5 ct)`, errors);
+}
+
+/**
+ * A stone's own head (the client's notes of 7.12, note 15: a stone duplicated with its head): on a
+ * ring, a head of the catalogue ("NONE": no head), on six stones at most. A head saved before
+ * passes as it was saved. `counted` counts this stone among those with a head and says how many.
+ */
+function stoneHeadErrors(
+  itemType: string,
+  stone: Record<string, unknown> | null,
+  path: string,
+  errors: string[],
+  saved: Map<string, number>,
+  counted: () => number,
+): void {
+  const head = stone?.headCode;
+  if (head === undefined || head === null || head === 'NONE') return;
+  if (counted() > MAX_OWN_HEADS) {
+    errors.push(`${path}/headCode: at most ${MAX_OWN_HEADS} stones may have a head of their own`);
+    return;
+  }
+  const key = JSON.stringify(head);
+  const left = saved.get(key) ?? 0;
+  if (left > 0) {
+    saved.set(key, left - 1);
+    return;
+  }
+  if (itemType !== 'RING') errors.push(`${path}/headCode is for rings only`);
+  else if (settingDef(head)?.kind !== 'HEAD') errors.push(`${path}/headCode is not a head of the catalogue`);
 }
 
 function elementErrors(element: Record<string, unknown> | null, path: string, errors: string[]): void {

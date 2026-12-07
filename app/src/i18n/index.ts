@@ -737,7 +737,7 @@ const strings = {
       'בוחרים את הבית שמחזיק את האבן המרכזית, או "ללא". הבית מופיע מיד על הדגם, גם לפני שבוחרים אבן. בהמשך הלשונית אפשר להוסיף שיבוץ אבנים בצדי הטבעת ולבחור את סגנונו, מספר השורות והמיקום. הצעד הבא: "אבן" – בוחרים את האבן המרכזית ואת אבני השיבוץ.',
     studioHelpStoneTitle: 'אבן – מה עושים כאן?',
     studioHelpStoneBody:
-      'בוחרים את האבן המרכזית: סוג, צורה, צבע וגודל. לכל אבן מוצגים רק הצבעים שבהם היא קיימת. "הוספת אבן נוספת לתכשיט" מוסיפה אבן קטנה במקום אחר בתכשיט. אם בחרתם שיבוץ בצדי הטבעת, בוחרים כאן גם את אבני השיבוץ. כדי להזיז אבן לוחצים "גרירה על הדגם" וגוררים באצבע. הצעד הבא: "אלמנטים".',
+      'בוחרים את האבן המרכזית: סוג, צורה, צבע וגודל. לכל אבן מוצגים רק הצבעים שבהם היא קיימת. "הוספת אבן נוספת לתכשיט" מוסיפה אבן קטנה במקום אחר בתכשיט. "שכפול" מוסיף עוד אבן כמו הנבחרת, ובטבעת – עם בית משלה; את הבית של כל אבן בוחרים ב"בית לאבן". אם בחרתם שיבוץ בצדי הטבעת, בוחרים כאן גם את אבני השיבוץ. כדי להזיז אבן לוחצים "גרירה על הדגם" וגוררים באצבע. הצעד הבא: "אלמנטים".',
     studioHelpElementsTitle: 'אלמנטים – מה עושים כאן?',
     studioHelpElementsBody:
       'מוסיפים קישוטים: בוחרים קטגוריה ואז לוחצים על אלמנט. כל אלמנט שנוסף מופיע ברשימה "האלמנטים בתכשיט"; מזיזים אותו ב"גרירה על הדגם" או בסליידרים (הזזה סביב הטבעת, הזזה לרוחב הטבעת, סיבוב על הציר), ומוחקים בכפתור ✕ שליד שמו. הצעד הבא: "השראה".',
@@ -784,6 +784,8 @@ const strings = {
     studioStoneCentre: 'אבן מרכזית',
     studioStoneN: 'אבן {{n}}',
     studioStoneKind: 'סוג האבן',
+    studioStoneHead: 'בית לאבן',
+    studioStoneNoHead: 'בלי בית',
     studioStoneCut: 'חיתוך',
     studioStoneColor: 'צבע',
     studioStoneColorNotOffered: 'הצבע הזה לא קיים לאבן — בחרו צבע',
@@ -1727,7 +1729,7 @@ const strings = {
       'Choose the head that holds the centre stone, or "None". It shows on the model at once, even before a stone is chosen. Further down you can add stones set on the sides of the band and choose their style, rows and place. Next: "Stone" – the centre stone and the side stones.',
     studioHelpStoneTitle: 'Stone – what do I do here?',
     studioHelpStoneBody:
-      'Choose the centre stone: kind, shape, colour and size. Each stone shows only the colours it comes in. "Add another stone to the piece" adds a small stone elsewhere on the piece. If you chose side stones, pick them here too. To move a stone tap "Drag on the model" and drag it with your finger. Next: "Elements".',
+      'Choose the centre stone: kind, shape, colour and size. Each stone shows only the colours it comes in. "Add another stone to the piece" adds a small stone elsewhere on the piece. "Duplicate" adds one more stone like the chosen one, on a ring in a setting of its own; each stone\'s setting is chosen under "Its own setting". If you chose side stones, pick them here too. To move a stone tap "Drag on the model" and drag it with your finger. Next: "Elements".',
     studioHelpElementsTitle: 'Elements – what do I do here?',
     studioHelpElementsBody:
       'Add decorations: choose a category, then tap an element. Each element added is listed under "Elements on the piece"; move it with "Drag on the model" or the sliders (around the ring, across the band, turn), and delete it with the ✕ next to its name. Next: "Inspiration".',
@@ -1774,6 +1776,8 @@ const strings = {
     studioStoneCentre: 'Centre stone',
     studioStoneN: 'Stone {{n}}',
     studioStoneKind: 'Stone',
+    studioStoneHead: 'Its own setting',
+    studioStoneNoHead: 'No setting',
     studioStoneCut: 'Cut',
     studioStoneColor: 'Colour',
     studioStoneColorNotOffered: "This stone doesn't come in this colour — pick a colour",

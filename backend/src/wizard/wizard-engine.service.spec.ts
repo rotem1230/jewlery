@@ -93,6 +93,28 @@ describe('WizardEngineService.validateParameters', () => {
     expect((await wizard.validateParameters('item-1', { size: { bandWidthMm: 1 }, setting: { headCode: 'NONE', settingCode: 'BRIGHT_CUT' } })).valid).toBe(true);
   });
 
+  it("a stone's own head needs its minimum band width, with the centre head's message (note 15)", async () => {
+    const wizard = new WizardEngineService(prismaReturning(() => new Date('2026-01-01T00:00:00Z')));
+    const ring = (bandWidthMm: number, headCode = 'BRIGHT_CUT', setting: Record<string, unknown> = {}) => ({
+      size: { bandWidthMm },
+      setting,
+      stones: [{ stoneCode: 'DIAMOND' }, { stoneCode: 'DIAMOND', headCode, placement: { angleDeg: 140 } }],
+    });
+    const message = 'Band width 2mm is below the minimum 2.5mm required by setting "BRIGHT_CUT"';
+    expect((await wizard.validateParameters('item-1', ring(2))).errors).toEqual([message]);
+    expect((await wizard.validateParameters('item-1', ring(2.5))).valid).toBe(true);
+    // The centre's and a stone's head the same: said once.
+    expect((await wizard.validateParameters('item-1', ring(2, 'BRIGHT_CUT', { headCode: 'BRIGHT_CUT' }))).errors).toEqual([message]);
+    // A head with no minimum: nothing to hold.
+    expect((await wizard.validateParameters('item-1', ring(1, 'BASKET'))).valid).toBe(true);
+    // Saved so (the minimum raised since): the same head on the same band passes; a new one, or a
+    // narrower band, is checked.
+    expect((await wizard.validateParameters('item-1', ring(2), ring(2))).valid).toBe(true);
+    expect((await wizard.validateParameters('item-1', ring(1.8), ring(2))).errors).toEqual([message.replace('2mm', '1.8mm')]);
+    const twice = { ...ring(2), stones: [...ring(2).stones, { stoneCode: 'DIAMOND', headCode: 'BRIGHT_CUT' }] };
+    expect((await wizard.validateParameters('item-1', twice, ring(2))).errors).toEqual([message]);
+  });
+
   it('a metal or purity chosen now must be one on offer; a design saved in it before keeps it', async () => {
     const wizard = new WizardEngineService(prismaReturning(() => new Date('2026-01-01T00:00:00Z')));
     const check = (metal: Record<string, string>, previous?: unknown) =>

@@ -824,3 +824,56 @@ describe('the gold tab (notes of 7.12: 3, 6, 11)', () => {
     expect(onChange).toHaveBeenLastCalledWith({ ...value, metalCode: 'SILVER', purityCode: '925' })
   })
 })
+
+describe('a stone duplicated with its head (notes of 7.12, note 15)', () => {
+  const centre: StudioStone = { stoneCode: 'DIAMOND', cutCode: 'ROUND', colorCode: 'CRYSTAL', sizeMm: 5, placement: { angleDeg: null, offsetMm: 0, rotationDeg: 0 } }
+  const copy: StudioStone = { ...centre, headCode: 'BEZEL', placement: { angleDeg: 130, offsetMm: 0, rotationDeg: 0 } }
+  const panel = (props: { itemType?: 'RING' | 'NECKLACE'; stones?: StudioStone[]; selected?: number; setting?: Record<string, unknown>; onChange?: jest.Mock; onDuplicate?: jest.Mock }) => {
+    const stones = props.stones ?? [centre, copy]
+    return (
+      <StudioStonePanel
+        itemType={props.itemType ?? 'RING'}
+        stones={stones}
+        onChange={props.onChange ?? jest.fn()}
+        offered={[]}
+        parameters={{ stones: stones.map((stone) => ({ ...stone })), setting: props.setting ?? { headCode: 'BASKET' } }}
+        bandWidthMm={3}
+        selected={props.selected ?? 1}
+        onSelect={() => undefined}
+        moving={false}
+        onToggleMove={() => undefined}
+        onDuplicate={props.onDuplicate ?? jest.fn()}
+      />
+    )
+  }
+
+  it('a ring stone past the centre chooses a head of its own, or none', async () => {
+    const onChange = jest.fn()
+    const tree = await render(panel({ onChange }))
+    await press(pressableWithText(tree, 'סל (Basket)'))
+    expect(onChange).toHaveBeenLastCalledWith([centre, { ...copy, headCode: 'BASKET' }])
+    await press(pressableWithText(tree, 'בלי בית'))
+    const [, none] = onChange.mock.calls[onChange.mock.calls.length - 1][0]
+    expect(none).not.toHaveProperty('headCode')
+    expect(none).toEqual({ ...centre, placement: copy.placement })
+  })
+
+  it("no head chips for the stone the ring's head holds, nor off a ring; a ring with no head: every stone", async () => {
+    const held = await render(panel({ selected: 0 }))
+    expect(() => pressableWithText(held, 'בלי בית')).toThrow()
+    const necklace = await render(panel({ itemType: 'NECKLACE' }))
+    expect(() => pressableWithText(necklace, 'בלי בית')).toThrow()
+    const noHead = await render(panel({ selected: 0, setting: { headCode: 'NONE' } }))
+    expect(() => pressableWithText(noHead, 'בלי בית')).not.toThrow()
+  })
+
+  it('the chosen stone has a duplicate button beside remove, off at the most stones', async () => {
+    const onDuplicate = jest.fn()
+    const tree = await render(panel({ onDuplicate, selected: 0 }))
+    await press(pressableWithText(tree, 'שכפול'))
+    expect(onDuplicate).toHaveBeenCalledTimes(1)
+    const full = Array.from({ length: 6 }, () => centre)
+    const atMost = await render(panel({ onDuplicate, stones: full, selected: 0 }))
+    expect(pressableWithText(atMost, 'שכפול').props.disabled).toBe(true)
+  })
+})
