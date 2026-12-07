@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsNumber, IsOptional, IsUUID, Max, Min, ValidateNested } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsUUID, Max, Min, ValidateNested } from 'class-validator';
+import { TRY_ON_VIEWS, TryOnView } from '../../jewelry/try-on-pose';
 
 /** Where the designer put the piece on the photo (see jewelry/compose.ts Placement). */
 export class TryOnPlacementDto {
@@ -27,6 +28,15 @@ export class TryOnPlacementDto {
   @Min(-360)
   @Max(360)
   rotation!: number;
+
+  @ApiPropertyOptional({
+    enum: TRY_ON_VIEWS,
+    default: 'DEFAULT',
+    description: "The angle the piece is shown from, as worn: DEFAULT (today's picture), FRONT, SIDE or TOP",
+  })
+  @IsOptional()
+  @IsIn(TRY_ON_VIEWS)
+  view?: TryOnView;
 }
 
 export class CreateVisualizationJobDto {

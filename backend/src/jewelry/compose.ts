@@ -208,11 +208,70 @@ export function fitWithin(image: RgbaImage, maxSide: number): RgbaImage {
   return { width, height, data };
 }
 
+/** sRGB 0–255 to linear light, by table. */
+const LINEAR = Array.from({ length: 256 }, (_, v) => {
+  const c = v / 255;
+  return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+});
+
+function toSrgb255(linear: number): number {
+  const v = linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055;
+  return Math.max(0, Math.min(255, Math.round(v * 255)));
+}
+
+/** The photo brightness (linear luminance) at which the piece is left as it was: a mid grey. */
+const MATCH_LIGHT_REFERENCE = LINEAR[128];
+/** How far the piece leans toward the photo's colour (0: not at all, 1: fully). */
+const MATCH_LIGHT_TINT = 0.25;
+
 /**
- * Lays `overlay` (a transparent picture of the piece) over `photo` at `placement`, with a soft
- * contact shadow, and returns a new opaque image.
+ * The piece takes the light of the photo it is laid on (the client's notes of 7.12, note 13): its
+ * exposure follows the brightness of the photo around the placement (the square the piece takes;
+ * a mid-grey photo leaves it as it is, between 0.4× and 1.2× in light), and its colour leans a
+ * little toward the photo's there. Returns a copy; alpha, and the transparent pixels, are kept.
  */
-export function composite(photo: RgbaImage, overlay: RgbaImage, placement: Placement): RgbaImage {
+export function matchLight(photo: RgbaImage, placement: Placement, overlay: RgbaImage): RgbaImage {
+  const half = Math.max(1, (placement.scale * photo.width) / 2);
+  const cx = placement.x * photo.width;
+  const cy = placement.y * photo.height;
+  const x0 = Math.max(0, Math.floor(cx - half));
+  const x1 = Math.min(photo.width - 1, Math.ceil(cx + half));
+  const y0 = Math.max(0, Math.floor(cy - half));
+  const y1 = Math.min(photo.height - 1, Math.ceil(cy + half));
+  // At most about 64 × 64 samples, whatever the photo's size.
+  const step = Math.max(1, Math.floor(Math.max(x1 - x0, y1 - y0) / 64));
+  const mean = [0, 0, 0];
+  let n = 0;
+  for (let y = y0; y <= y1; y += step) {
+    for (let x = x0; x <= x1; x += step) {
+      const o = (y * photo.width + x) * 4;
+      for (let c = 0; c < 3; c++) mean[c] += LINEAR[photo.data[o + c]];
+      n++;
+    }
+  }
+  const out: RgbaImage = { width: overlay.width, height: overlay.height, data: new Uint8Array(overlay.data) };
+  if (n === 0) return out;
+  for (let c = 0; c < 3; c++) mean[c] /= n;
+  const luminance = 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2];
+  const exposure = Math.min(1.2, Math.max(0.4, Math.sqrt(luminance / MATCH_LIGHT_REFERENCE)));
+  const gain = mean.map((m) => {
+    const tint = luminance > 0 ? 1 + MATCH_LIGHT_TINT * (m / luminance - 1) : 1;
+    return exposure * Math.min(1.4, Math.max(0.6, tint));
+  });
+  for (let i = 0; i < out.data.length; i += 4) {
+    if (out.data[i + 3] === 0) continue;
+    for (let c = 0; c < 3; c++) out.data[i + c] = toSrgb255(LINEAR[out.data[i + c]] * gain[c]);
+  }
+  return out;
+}
+
+/**
+ * Lays `overlay` (a transparent picture of the piece) over `photo` at `placement` and returns a new
+ * opaque image: with a contact shadow of its own (the overlay moved down and right, darkening the
+ * photo), unless `shadow` is false (an overlay that carries its own soft shadow).
+ */
+export function composite(photo: RgbaImage, overlay: RgbaImage, placement: Placement, options: { shadow?: boolean } = {}): RgbaImage {
+  const withShadow = options.shadow !== false;
   const out: RgbaImage = { width: photo.width, height: photo.height, data: new Uint8Array(photo.data) };
   for (let i = 3; i < out.data.length; i += 4) out.data[i] = 255;
   const targetW = Math.max(1, placement.scale * photo.width);
@@ -240,8 +299,10 @@ export function composite(photo: RgbaImage, overlay: RgbaImage, placement: Place
     for (let x = minX; x <= maxX; x++) {
       const [ox, oy] = toOverlay(x + 0.5, y + 0.5);
       sample(overlay, ox, oy, px);
-      const [sx, sy] = toOverlay(x + 0.5 - shadowDx, y + 0.5 - shadowDy);
-      sample(overlay, sx, sy, sh);
+      if (withShadow) {
+        const [sx, sy] = toOverlay(x + 0.5 - shadowDx, y + 0.5 - shadowDy);
+        sample(overlay, sx, sy, sh);
+      } else sh[3] = 0;
       if (px[3] <= 0 && sh[3] <= 0) continue;
       const d = (y * photo.width + x) * 4;
       // Shadow first (darkens the photo where the piece would block light), then the piece.

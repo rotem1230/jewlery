@@ -102,6 +102,43 @@ describe('Try-on composes the design onto the photo', () => {
     expect(res.body.code).toBe('PAYWALL');
   });
 
+  it('serves the overlay from the angle asked for, the default one as before, and refuses an unknown angle', async () => {
+    const { user, design } = await proDesigner();
+    const overlay = `${API}/visualization/designs/${design.id}/overlay`;
+    const plain = await binary(t, user, overlay);
+    expect((await binary(t, user, `${overlay}?view=DEFAULT`)).equals(plain)).toBe(true);
+    const front = decodePng(await binary(t, user, `${overlay}?view=FRONT`));
+    expect(front.width).toBe(768);
+    expect(Buffer.from(front.data).equals(Buffer.from(decodePng(plain).data))).toBe(false);
+    await t.http.get(`${overlay}?view=SIDEWAYS`).set(user.auth).expect(400);
+
+    // Another designer's design stays hidden whatever the angle (Review Focus 5).
+    const { user: stranger } = await proDesigner();
+    await binary(t, stranger, `${overlay}?view=FRONT`, 404);
+  });
+
+  it('composes the try-on from the angle the designer chose', async () => {
+    const { user, design } = await proDesigner();
+    const selfie = await uploadFile(t, user, photo(200, 160), 'image/png', 'hand.png').expect(201);
+    const placement = { x: 0.5, y: 0.5, scale: 0.5, rotation: 0 };
+    const outputs: Buffer[] = [];
+    for (const angle of [{}, { view: 'TOP' }]) {
+      const job = await t.http
+        .post(`${API}/visualization/jobs`)
+        .set(user.auth)
+        .send({ designId: design.id, inputUploadId: selfie.body.data.id, placement: { ...placement, ...angle } })
+        .expect(201);
+      expect(job.body.data.status).toBe('SUCCEEDED');
+      outputs.push(await binary(t, user, `${API}/uploads/${job.body.data.outputUploadId}/content`));
+    }
+    expect(outputs[1].equals(outputs[0])).toBe(false);
+    await t.http
+      .post(`${API}/visualization/jobs`)
+      .set(user.auth)
+      .send({ designId: design.id, inputUploadId: selfie.body.data.id, placement: { ...placement, view: 'BACK' } })
+      .expect(400);
+  });
+
   it('refuses a placement outside the photo or of absurd size', async () => {
     const { user, design } = await proDesigner();
     const selfie = await uploadFile(t, user, photo(64, 64), 'image/png', 'p.png').expect(201);

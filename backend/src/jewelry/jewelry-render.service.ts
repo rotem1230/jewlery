@@ -8,6 +8,7 @@ import { modelToObj } from './obj';
 import { RgbaImage, decodePng, encodePngAsync } from './png';
 import { RenderOptions, renderModelAsync } from './renderer';
 import { modelToStl } from './stl';
+import { TryOnView, tryOnPose } from './try-on-pose';
 
 /** What a design is built from. */
 export type DesignShape = { id: string; itemTypeId: string; parameters: Prisma.JsonValue; version?: number };
@@ -98,10 +99,25 @@ export class JewelryRenderService {
     );
   }
 
-  /** Transparent picture of the design (for placing over a photo), in the shared render lane. */
-  async cutout(design: DesignShape, size: number): Promise<RgbaImage> {
+  /**
+   * Transparent picture of the design (for placing over a photo), in the shared render lane: from
+   * today's angle, or as worn from the front, the side or above (try-on-pose.ts), the body in front
+   * hiding what is behind it and with a soft shadow of its own.
+   */
+  async cutout(design: DesignShape, size: number, view: TryOnView = 'DEFAULT'): Promise<RgbaImage> {
     const model = await this.model(design);
-    return this.exclusive(() => renderModelAsync(model, { size, supersample: 2, background: 'transparent' }));
+    const options: RenderOptions = { size, supersample: 2, background: 'transparent' };
+    if (view === 'DEFAULT') return this.exclusive(() => renderModelAsync(model, options));
+    const pose = tryOnPose(model.spec, view);
+    return this.exclusive(() =>
+      renderModelAsync(pose.model(model), {
+        ...options,
+        view: pose.renderView,
+        occluder: pose.occluder,
+        contactShadow: pose.contactShadow,
+        framing: pose.framing,
+      }),
+    );
   }
 
   /** The brand mark stamped on free-plan pictures (seed-assets/brand, shipped in the image). */

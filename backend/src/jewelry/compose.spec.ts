@@ -1,6 +1,6 @@
 import * as jpeg from 'jpeg-js';
 import { MAX_STONES, buildJewelry, specFromParameters } from './geometry';
-import { MAX_DECODE_SIDE, applyOrientation, decodePhoto, jpegOrientation, jpegSize } from './compose';
+import { MAX_DECODE_SIDE, applyOrientation, composite, decodePhoto, jpegOrientation, jpegSize, matchLight } from './compose';
 import { decodePng, encodePng, RgbaImage } from './png';
 
 function image(width: number, height: number): RgbaImage {
@@ -93,5 +93,83 @@ describe('geometry bounds', () => {
     expect(spec.elements.length).toBeLessThanOrEqual(6);
     const triangles = buildJewelry(spec).parts.reduce((s, p) => s + p.mesh.indices.length / 3, 0);
     expect(triangles).toBeLessThan(60_000);
+  });
+});
+
+describe('the piece takes the light of the photo (the client notes of 7.12, note 13)', () => {
+  /** A photo of one colour, or left / right halves of two. */
+  const photo = (left: number[], right = left, width = 100, height = 80): RgbaImage => {
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const c = x < width / 2 ? left : right;
+        data.set([c[0], c[1], c[2], 255], (y * width + x) * 4);
+      }
+    }
+    return { width, height, data };
+  };
+  /** A mid-grey piece with a transparent border. */
+  const piece = (): RgbaImage => {
+    const data = new Uint8Array(10 * 10 * 4);
+    for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) if (x > 1 && x < 8 && y > 1 && y < 8) data.set([128, 128, 128, 255], (y * 10 + x) * 4);
+    return { width: 10, height: 10, data };
+  };
+  const meanRgb = (img: RgbaImage) => {
+    const sum = [0, 0, 0];
+    let n = 0;
+    for (let i = 0; i < img.data.length; i += 4) {
+      if (img.data[i + 3] !== 255) continue;
+      for (let c = 0; c < 3; c++) sum[c] += img.data[i + c];
+      n++;
+    }
+    return sum.map((v) => v / n);
+  };
+  const at = { x: 0.5, y: 0.5, scale: 0.3, rotation: 0 };
+
+  it('darkens the piece on a dark photo and leaves it on a mid-grey one', () => {
+    expect(meanRgb(matchLight(photo([25, 25, 25]), at, piece()))[0]).toBeLessThan(128 * 0.8);
+    const grey = meanRgb(matchLight(photo([128, 128, 128]), at, piece()));
+    expect(Math.abs(grey[0] - 128)).toBeLessThanOrEqual(4);
+  });
+
+  it("tints the piece a little toward the photo's colour", () => {
+    const [r, , b] = meanRgb(matchLight(photo([200, 140, 100]), at, piece()));
+    expect(r - b).toBeGreaterThan(8);
+    expect(r - b).toBeLessThan(60);
+  });
+
+  it('looks only at the photo around the piece', () => {
+    const lit = meanRgb(matchLight(photo([0, 0, 0], [128, 128, 128]), { ...at, x: 0.8, scale: 0.2 }, piece()));
+    expect(Math.abs(lit[0] - 128)).toBeLessThanOrEqual(4);
+  });
+
+  it('keeps the alpha and the transparent pixels, and a copy: the overlay passed in is not changed', () => {
+    const overlay = piece();
+    const before = Buffer.from(overlay.data);
+    const out = matchLight(photo([25, 25, 25]), at, overlay);
+    expect(Buffer.from(overlay.data).equals(before)).toBe(true);
+    for (let i = 0; i < out.data.length; i += 4) {
+      expect(out.data[i + 3]).toBe(overlay.data[i + 3]);
+      if (overlay.data[i + 3] === 0) expect([...out.data.subarray(i, i + 3)]).toEqual([0, 0, 0]);
+    }
+  });
+
+  it('a piece that carries its own soft shadow is laid without the old offset shadow', () => {
+    const base = photo([200, 200, 200]);
+    const out = composite(base, piece(), at, { shadow: false });
+    const withShadow = composite(base, piece(), at);
+    let shadowed = 0;
+    for (let y = 0; y < base.height; y++) {
+      for (let x = 0; x < base.width; x++) {
+        const i = (y * base.width + x) * 4;
+        // The old shadow only ever darkens the photo.
+        expect(withShadow.data[i]).toBeLessThanOrEqual(out.data[i]);
+        if (withShadow.data[i] < out.data[i]) shadowed++;
+        // The grey core is 18 px wide at the centre (50, 40): nothing beyond its soft edge changes.
+        const outside = x < 39 || x > 61 || y < 29 || y > 51;
+        if (outside) expect([x, y, out.data[i]]).toEqual([x, y, 200]);
+      }
+    }
+    expect(shadowed).toBeGreaterThan(0);
   });
 });

@@ -17,9 +17,10 @@ import { PrismaService } from '../database/prisma.service';
 import { lockUser } from '../database/row-locks';
 import { EntitlementsService } from '../entitlements/entitlements.service';
 import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
-import { DEFAULT_PLACEMENT, MAX_PHOTO_SIDE, Placement, composite, decodePhoto, encodeJpeg, fitWithin } from '../jewelry/compose';
+import { DEFAULT_PLACEMENT, MAX_PHOTO_SIDE, Placement, composite, decodePhoto, encodeJpeg, fitWithin, matchLight } from '../jewelry/compose';
 import { JewelryRenderService } from '../jewelry/jewelry-render.service';
 import { encodePngAsync } from '../jewelry/png';
+import { TryOnView } from '../jewelry/try-on-pose';
 import { UploadAccessService } from '../uploads/upload-access.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { CreateVisualizationJobDto, QueryVisualizationJobsDto } from './dto/visualization.dto';
@@ -41,7 +42,7 @@ const OVERLAY_CACHE = 16;
 @Injectable()
 export class VisualizationService {
   private readonly logger = new Logger(VisualizationService.name);
-  /** Recent overlay pictures by design id + version (rendering one takes a moment). */
+  /** Recent overlay pictures by design id + version + angle (rendering one takes a moment). */
   private readonly overlays = new Map<string, Promise<Buffer>>();
 
   constructor(
@@ -133,25 +134,27 @@ export class VisualizationService {
       after: toJsonValue(job),
     });
 
-    return this.view(await this.process(job, design, upload.mimeType, user.id, dto.placement ?? DEFAULT_PLACEMENT));
+    const angle = dto.placement?.view ?? 'DEFAULT';
+    return this.view(await this.process(job, design, upload.mimeType, user.id, dto.placement ?? DEFAULT_PLACEMENT, angle));
   }
 
   /**
    * The transparent picture of the design the app shows over the photo while the designer places
-   * it (the owner's own design only). The composed try-on uses this same picture.
+   * it (the owner's own design only), from the angle chosen. The composed try-on uses this same
+   * picture.
    */
-  async overlay(designId: string, user: User): Promise<Buffer> {
+  async overlay(designId: string, user: User, view: TryOnView = 'DEFAULT'): Promise<Buffer> {
     // The same gates as a try-on: the overlay exists only to place one.
     await this.assertTryOnAllowed(user);
     const design = await this.prisma.design.findFirst({ where: { id: designId, deletedAt: null } });
     if (!design || (design.ownerUserId !== user.id && !user.roles.includes(UserRole.ADMIN))) {
       throw new NotFoundException({ success: false, message: 'Design not found' });
     }
-    const key = `${design.id}:${design.version}`;
+    const key = `${design.id}:${design.version}:${view}`;
     let png = this.overlays.get(key);
     if (!png) {
       // One render per key, shared by simultaneous requests; a failure is not remembered.
-      png = this.jewelry.cutout(design, OVERLAY_SIZE).then((image) => encodePngAsync(image));
+      png = this.jewelry.cutout(design, OVERLAY_SIZE, view).then((image) => encodePngAsync(image));
       png.catch(() => this.overlays.delete(key));
       this.overlays.set(key, png);
       if (this.overlays.size > OVERLAY_CACHE) this.overlays.delete(this.overlays.keys().next().value as string);
@@ -173,6 +176,7 @@ export class VisualizationService {
     mimeType: string,
     ownerUserId: string,
     placement: Placement,
+    angle: TryOnView,
   ): Promise<VisualizationJob> {
     let outputId: string;
     try {
@@ -180,8 +184,14 @@ export class VisualizationService {
       if (!bytes) throw new Error('The photo is no longer available');
       const photo = fitWithin(decodePhoto(bytes, mimeType), MAX_PHOTO_SIDE);
       const size = Math.round(Math.min(1600, Math.max(64, placement.scale * photo.width)));
-      const piece = await this.jewelry.cutout(design, size);
-      const output = await this.uploads.createGeneratedLocal(ownerUserId, encodeJpeg(composite(photo, piece, placement)), 'image/jpeg');
+      const piece = await this.jewelry.cutout(design, size, angle);
+      // A piece shown as worn carries its own soft shadow and takes the photo's light (the client's
+      // notes of 7.12, notes 4 and 13); today's angle is composed as before.
+      const picture =
+        angle === 'DEFAULT'
+          ? composite(photo, piece, placement)
+          : composite(photo, matchLight(photo, placement, piece), placement, { shadow: false });
+      const output = await this.uploads.createGeneratedLocal(ownerUserId, encodeJpeg(picture), 'image/jpeg');
       outputId = output.id;
     } catch (err) {
       this.logger.warn(`Try-on ${job.id} failed: ${(err as Error).message}`);

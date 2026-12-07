@@ -28,6 +28,22 @@ export interface RenderOptions {
   view?: Partial<RenderView>;
   /** Image stamped in the lower corner (free-plan exports). */
   watermark?: RgbaImage | null;
+  /**
+   * The body in front of a worn piece (a finger, a neck, a wrist; try-on poses): never drawn, it
+   * only hides what is behind it.
+   */
+  occluder?: Occluder | null;
+  /** On a transparent picture: a soft dark shadow under the piece, on the skin (try-on poses). */
+  contactShadow?: boolean;
+  /** 'whole' frames the whole piece (a necklace worn on the neck), not a necklace's pendant only. */
+  framing?: 'whole';
+}
+
+/** A capped cylinder from `from` to `to`, in the model's millimetres. */
+export interface Occluder {
+  from: [number, number, number];
+  to: [number, number, number];
+  radiusMm: number;
 }
 
 const VIEWS: Record<string, RenderView> = {
@@ -128,20 +144,48 @@ function environment(dx: number, dy: number, dz: number, out: Float64Array): voi
   out[2] = b;
 }
 
+/** The stones' light tent: its dark, its soft box round the lens and its panels' light. */
+const TENT_DARK = 0.02;
+const TENT_LENS = 4;
+const TENT_PANEL = 3.5;
+/**
+ * How far from the lens its soft box reaches (radians, fading out between the two): a table up to
+ * about 12° off facing the camera mirrors it, so a pendant hanging a little below the camera, or a
+ * stud turned a little, never shows a black table.
+ */
+const TENT_LENS_EDGE = [0.3, 0.42] as const;
+/** Where the panels start from the lens and how wide each ring of them is (radians), and how many to a ring. */
+const TENT_FIRST = 0.5;
+const TENT_RING = 0.38;
+const TENT_PANELS = 10;
+
 /**
  * What a cut stone that lets light through mirrors and sends back (the client's notes of 7.12,
- * note 16): a dark room with bright panels (a soft box above, a ring of tall strips round the
- * horizon, smaller panels higher up), so each facet comes out bright or dark, as a real stone's do.
+ * note 16): a jeweller's light tent round the camera. Given a direction's parts along the camera's
+ * right, up and toward the camera: a soft box round the lens, and all round it rings of bright
+ * panels with dark gaps between them (each ring's panels half a panel on from the last), so each
+ * facet comes out bright or dark, as a real stone's do. The tent turns with the camera, so from
+ * whatever angle a piece is shown (its picture, a try-on from the front, the side or above) its
+ * stones sparkle alike. A room fixed to the world sent back the dark behind the camera into a
+ * table facing it (a black diamond stud), and a dark horizon into a ring's crown seen from the side.
  */
-function stoneRoom(dx: number, dy: number, dz: number, out: Float64Array): void {
-  const az = Math.atan2(dx, dz);
-  const el = Math.asin(Math.max(-1, Math.min(1, dy)));
-  let v = 0.02;
-  v += smoothstep(0.78, 0.9, dy) * 6;
-  const strips = smoothstep(0.45, 0.6, Math.cos(10 * az)) * smoothstep(-0.12, 0, el) * (1 - smoothstep(0.55, 0.68, el));
-  v += strips * 3.5;
-  const panels = smoothstep(0.35, 0.5, Math.cos(8 * az + 0.6)) * smoothstep(0.75, 0.85, el) * (1 - smoothstep(1.15, 1.25, el));
-  v += panels * 2.5;
+function stoneTent(right: number, up: number, toCamera: number, out: Float64Array): void {
+  const fromLens = Math.acos(Math.max(-1, Math.min(1, toCamera)));
+  let v = TENT_DARK;
+  v += (1 - smoothstep(TENT_LENS_EDGE[0], TENT_LENS_EDGE[1], fromLens)) * TENT_LENS;
+  const ring = (fromLens - TENT_FIRST) / TENT_RING;
+  if (ring >= 0) {
+    const index = Math.floor(ring);
+    const across = ring - index;
+    const round = (Math.atan2(up, right) / (2 * Math.PI)) * TENT_PANELS + (index % 2 ? 0.5 : 0) + 1;
+    const along = round - Math.floor(round);
+    const lit =
+      smoothstep(0.06, 0.14, across) *
+      (1 - smoothstep(0.86, 0.94, across)) *
+      smoothstep(0.06, 0.14, along) *
+      (1 - smoothstep(0.67, 0.75, along));
+    v += lit * TENT_PANEL;
+  }
   out[0] = v;
   out[1] = v;
   out[2] = v;
@@ -204,6 +248,107 @@ function materialFor(part: JewelryModel['parts'][number], finishCode: string): M
   return { stone: false, opaque: false, color: METAL_REFLECTANCE[part.code] ?? METAL_REFLECTANCE.YELLOW_GOLD, rough: matte ? 0.55 : 0.08, ior: 1, dispersion: 0 };
 }
 
+/**
+ * How far along a ray from `eye` (a multiple of its direction, whatever that direction's length)
+ * it first meets the capped cylinder; Infinity when it misses. Set up once per picture.
+ */
+function cylinderHit(cylinder: Occluder, eye: V3): (dx: number, dy: number, dz: number) => number {
+  const [fx, fy, fz] = cylinder.from;
+  const length = Math.hypot(cylinder.to[0] - fx, cylinder.to[1] - fy, cylinder.to[2] - fz) || 1;
+  const ax = (cylinder.to[0] - fx) / length;
+  const ay = (cylinder.to[1] - fy) / length;
+  const az = (cylinder.to[2] - fz) / length;
+  const r2 = cylinder.radiusMm * cylinder.radiusMm;
+  // The eye relative to the cylinder's start: along its axis (wa) and across it (w).
+  const wx0 = eye[0] - fx;
+  const wy0 = eye[1] - fy;
+  const wz0 = eye[2] - fz;
+  const wa = wx0 * ax + wy0 * ay + wz0 * az;
+  const wx = wx0 - wa * ax;
+  const wy = wy0 - wa * ay;
+  const wz = wz0 - wa * az;
+  const ww = wx * wx + wy * wy + wz * wz;
+  return (dx, dy, dz) => {
+    const da = dx * ax + dy * ay + dz * az;
+    const px = dx - da * ax;
+    const py = dy - da * ay;
+    const pz = dz - da * az;
+    const a = px * px + py * py + pz * pz;
+    const b = wx * px + wy * py + wz * pz;
+    let best = Infinity;
+    // Its round side.
+    if (a > 1e-12) {
+      const disc = b * b - a * (ww - r2);
+      if (disc >= 0) {
+        const root = Math.sqrt(disc);
+        const near = (-b - root) / a;
+        const far = (-b + root) / a;
+        const sNear = wa + near * da;
+        const sFar = wa + far * da;
+        if (near > 0 && sNear >= 0 && sNear <= length) best = near;
+        else if (far > 0 && sFar >= 0 && sFar <= length) best = far;
+      }
+    }
+    // Its two flat ends.
+    if (Math.abs(da) > 1e-12) {
+      for (let end = 0; end < 2; end++) {
+        const t = ((end ? length : 0) - wa) / da;
+        if (t <= 0 || t >= best) continue;
+        const qx = wx + t * px;
+        const qy = wy + t * py;
+        const qz = wz + t * pz;
+        if (qx * qx + qy * qy + qz * qz <= r2) best = t;
+      }
+    }
+    return best;
+  };
+}
+
+/** How dark the contact shadow is where the piece covers the skin fully (0–1). */
+const CONTACT_SHADOW = 0.4;
+
+/** One box blur of `src` (size × size) along rows or columns. */
+function boxBlur(src: Float32Array, size: number, radius: number, alongRows: boolean): Float32Array {
+  const out = new Float32Array(src.length);
+  const span = radius * 2 + 1;
+  for (let line = 0; line < size; line++) {
+    const at = (k: number) => (alongRows ? line * size + k : k * size + line);
+    let sum = 0;
+    for (let k = -radius; k <= radius; k++) if (k >= 0 && k < size) sum += src[at(k)];
+    for (let k = 0; k < size; k++) {
+      out[at(k)] = sum / span;
+      const leaving = k - radius;
+      const entering = k + radius + 1;
+      if (leaving >= 0) sum -= src[at(leaving)];
+      if (entering < size) sum += src[at(entering)];
+    }
+  }
+  return out;
+}
+
+/**
+ * A soft shadow under the piece (try-on): how much of each pixel the piece covers, moved down (less
+ * when seen from above) and blurred twice each way (close to a Gaussian).
+ */
+function* contactShadow(accum: Float32Array, size: number, elevationDeg: number): Generator<void, Float32Array, void> {
+  const lean = 0.35 + 0.65 * Math.cos((Math.min(89, Math.max(0, elevationDeg)) * Math.PI) / 180);
+  const dx = Math.round(size * 0.008 * lean);
+  const dy = Math.max(1, Math.round(size * 0.03 * lean));
+  const radius = Math.max(1, Math.round(size * 0.02));
+  let cover: Float32Array = new Float32Array(size * size);
+  for (let y = dy; y < size; y++) {
+    for (let x = dx; x < size; x++) cover[y * size + x] = Math.min(1, accum[((y - dy) * size + (x - dx)) * 4 + 3]);
+  }
+  for (let pass = 0; pass < 2; pass++) {
+    yield;
+    cover = boxBlur(cover, size, radius, true);
+    yield;
+    cover = boxBlur(cover, size, radius, false);
+  }
+  for (let i = 0; i < cover.length; i++) cover[i] *= CONTACT_SHADOW;
+  return cover;
+}
+
 /** What the camera frames: the whole piece, or for a necklace with a pendant the pendant area. */
 function framingBounds(model: JewelryModel): { min: V3; max: V3 } {
   const all = modelBounds(model);
@@ -263,7 +408,7 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
   const view: RenderView = { ...(VIEWS[model.spec.itemType] ?? VIEWS.RING), ...options.view };
 
   // Camera framing the bounding sphere (a necklace with a pendant is framed on its lower part).
-  const bounds = framingBounds(model);
+  const bounds = options.framing === 'whole' ? modelBounds(model) : framingBounds(model);
   const centre: V3 = [
     (bounds.min[0] + bounds.max[0]) / 2,
     (bounds.min[1] + bounds.max[1]) / 2,
@@ -288,6 +433,12 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
     right[0] * fwd[1] - right[1] * fwd[0],
   ];
   const focal = H / 2 / Math.tan(fov / 2);
+  const hidesAt = options.occluder ? cylinderHit(options.occluder, eye) : null;
+  // What a stone sees in a direction: the light tent round this camera, its lens along the line
+  // from the point to the eye (vx, vy, vz), so a stone looks alike wherever it is in the picture
+  // (a necklace's pendant is below the middle of it).
+  const inStoneTent = (dx: number, dy: number, dz: number, vx: number, vy: number, vz: number, out: Float64Array) =>
+    stoneTent(dx * right[0] + dy * right[1] + dz * right[2], dx * up[0] + dy * up[1] + dz * up[2], dx * vx + dy * vy + dz * vz, out);
 
   // Vertex data per part: screen position, 1/depth, world position and normal.
   const parts = model.parts.map((part) => {
@@ -376,6 +527,14 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
     // The depth buffer holds 32-bit floats: compare at the same precision.
     if (done[index] || Math.fround(z) !== depth[index]) return;
     done[index] = 1;
+    if (hidesAt) {
+      // The ray through this sample, one unit along the view per unit of depth: the body hides the
+      // piece here when it is nearer than the piece (z is 1 / depth).
+      const cx = (px + 0.5 - W / 2) / focal;
+      const cy = (H / 2 - py - 0.5) / focal;
+      const t = hidesAt(fwd[0] + right[0] * cx + up[0] * cy, fwd[1] + right[1] * cx + up[1] * cy, fwd[2] + right[2] * cx + up[2] * cy);
+      if (t * z < 1) return;
+    }
     const { p, n, iz, material } = part;
     // Perspective-correct interpolation.
     const q0 = w0 * iz[a];
@@ -466,7 +625,7 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
       const f0 = ((material.ior - 1) / (material.ior + 1)) ** 2;
       const fresnel = f0 + (1 - f0) * grazing;
       const glow = STONE_GLOW * Math.min(1, Math.max(0, (2.42 - material.ior) / 0.9));
-      stoneRoom(rx, ry, rz, env);
+      inStoneTent(rx, ry, rz, vx, vy, vz, env);
       for (let k = 0; k < 3; k++) {
         const ior = material.ior + ((k - 1) * material.dispersion * STONE_FIRE) / 2;
         const eta = 1 / ior;
@@ -483,7 +642,7 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
         ex /= el;
         ey /= el;
         ez /= el;
-        stoneRoom(ex, ey, ez, mapped);
+        inStoneTent(ex, ey, ez, vx, vy, vz, mapped);
         body[k] = mapped[k] + glow;
       }
       let sparkle = 0;
@@ -530,6 +689,7 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
       ry: (spread * 0.16) / ss,
     };
   }
+  const shade = transparent && options.contactShadow ? yield* contactShadow(accum, size, view.elevation) : null;
   const out = new Uint8Array(size * size * 4);
   const top = [0.984, 0.976, 1.0].map(srgbToLinear);
   const bottom = [0.93, 0.91, 0.975].map(srgbToLinear);
@@ -540,12 +700,14 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
       const i = (y * size + x) * 4;
       const alpha = Math.min(1, accum[i + 3]);
       if (transparent) {
-        if (alpha > 0) {
-          out[i] = Math.round(linearToSrgb(accum[i] / alpha) * 255);
-          out[i + 1] = Math.round(linearToSrgb(accum[i + 1] / alpha) * 255);
-          out[i + 2] = Math.round(linearToSrgb(accum[i + 2] / alpha) * 255);
+        // The piece over its shadow (black: it adds no colour, only cover).
+        const cover = alpha + (shade ? shade[y * size + x] * (1 - alpha) : 0);
+        if (cover > 0) {
+          out[i] = Math.round(linearToSrgb(accum[i] / cover) * 255);
+          out[i + 1] = Math.round(linearToSrgb(accum[i + 1] / cover) * 255);
+          out[i + 2] = Math.round(linearToSrgb(accum[i + 2] / cover) * 255);
         }
-        out[i + 3] = Math.round(alpha * 255);
+        out[i + 3] = Math.round(cover * 255);
         continue;
       }
       let br = top[0] + (bottom[0] - top[0]) * t;
