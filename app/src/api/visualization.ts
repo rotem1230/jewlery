@@ -1,6 +1,6 @@
 /** Try-on: the design composed onto the designer's own photo, where they placed it. */
 import { apiGet, apiGetDataUri, apiPost } from '@/src/lib/api'
-import type { TryOnPlacementValue } from '@/src/lib/tryOnPlacement'
+import type { TryOnPlacementValue, TryOnView } from '@/src/lib/tryOnPlacement'
 
 export type VisualizationJob = {
   id: string
@@ -18,18 +18,20 @@ const TRY_ON_TIMEOUT_MS = 90_000
 export function createVisualizationJob(payload: {
   designId: string
   inputUploadId: string
-  placement?: TryOnPlacementValue
+  placement?: TryOnPlacementValue & { view?: TryOnView }
 }): Promise<VisualizationJob> {
   return apiPost<VisualizationJob>('/visualization/jobs', payload, { timeoutMs: TRY_ON_TIMEOUT_MS })
 }
 
 /**
- * The transparent picture of my design to place over the photo, as a `data:` URI. It is served
- * only to me (bearer token), so it is fetched with the session rather than by the image view. The
- * design version is in the URL, so an edited design never gets an older picture.
+ * The transparent picture of my design to place over the photo, from the angle chosen, as a
+ * `data:` URI. It is served only to me (bearer token), so it is fetched with the session rather
+ * than by the image view. The design version is in the URL, so an edited design never gets an
+ * older picture; the default angle keeps the address it always had.
  */
-export function getTryOnOverlay(designId: string, version: number, signal?: AbortSignal): Promise<string> {
-  return apiGetDataUri(`/visualization/designs/${designId}/overlay?v=${version}`, {
+export function getTryOnOverlay(designId: string, version: number, view: TryOnView = 'DEFAULT', signal?: AbortSignal): Promise<string> {
+  const angle = view === 'DEFAULT' ? '' : `&view=${view}`
+  return apiGetDataUri(`/visualization/designs/${designId}/overlay?v=${version}${angle}`, {
     signal,
     timeoutMs: TRY_ON_TIMEOUT_MS,
   })

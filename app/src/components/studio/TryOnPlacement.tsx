@@ -13,29 +13,41 @@ import {
 } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { BrandButton } from '@/src/components/ui/BrandButton'
-import { useTranslation } from '@/src/i18n'
-import { clampPlacement, placementInPhoto, type TryOnPlacementValue } from '@/src/lib/tryOnPlacement'
+import { useTranslation, type TranslationKey } from '@/src/i18n'
+import { clampPlacement, placementInPhoto, tryOnViewsFor, type TryOnPlacementValue, type TryOnView } from '@/src/lib/tryOnPlacement'
 import { colors, radii } from '@/src/theme/tokens'
 
 type TryOnPlacementProps = {
   visible: boolean
   /** The photo just picked (a local file URI). */
   photoUri: string
-  /** Loads the transparent picture of the design (a `data:` URI); aborted when the screen closes. */
-  loadOverlay: (signal: AbortSignal) => Promise<string>
+  /** The kind of piece (RING, NECKLACE…): which angles are offered. */
+  itemType: string | undefined
+  /**
+   * Loads the transparent picture of the design from an angle (a `data:` URI); aborted when the
+   * angle changes or the screen closes.
+   */
+  loadOverlay: (view: TryOnView, signal: AbortSignal) => Promise<string>
   busy?: boolean
-  onConfirm: (placement: TryOnPlacementValue) => void
+  onConfirm: (placement: TryOnPlacementValue, view: TryOnView) => void
   onCancel: () => void
 }
 
 const START: TryOnPlacementValue = { x: 0.5, y: 0.55, scale: 0.35, rotation: 0 }
 
+/** Each angle's name; a necklace's front is "on the neck", a bracelet's "on the wrist". */
+function viewLabel(itemType: string | undefined, view: TryOnView): TranslationKey {
+  if (view === 'FRONT' && itemType === 'NECKLACE') return 'tryOnViewOnNeck'
+  if (view === 'FRONT' && itemType === 'BRACELET') return 'tryOnViewOnWrist'
+  return view === 'FRONT' ? 'tryOnViewFront' : view === 'SIDE' ? 'tryOnViewSide' : view === 'TOP' ? 'tryOnViewTop' : 'tryOnViewDefault'
+}
+
 /**
  * Lets the designer put their piece on their photo: drag with one finger, pinch / twist with two
- * (or the buttons). The placement is relative to the photo, so the server composes the same
- * picture at the same spot whatever the screen size.
+ * (or the buttons), and pick the angle it is shown from. The placement is relative to the photo,
+ * so the server composes the same picture at the same spot whatever the screen size.
  */
-export function TryOnPlacement({ visible, photoUri, loadOverlay, busy = false, onConfirm, onCancel }: TryOnPlacementProps) {
+export function TryOnPlacement({ visible, photoUri, itemType, loadOverlay, busy = false, onConfirm, onCancel }: TryOnPlacementProps) {
   const { t } = useTranslation()
   const insets = useSafeAreaInsets()
   const [photoSize, setPhotoSize] = useState<{ width: number; height: number } | null>(null)
@@ -44,6 +56,8 @@ export function TryOnPlacement({ visible, photoUri, loadOverlay, busy = false, o
   const [overlay, setOverlay] = useState<{ uri: string | null; failed: boolean }>({ uri: null, failed: false })
   const [overlayLoaded, setOverlayLoaded] = useState(false)
   const [overlayAttempt, setOverlayAttempt] = useState(0)
+  const views = tryOnViewsFor(itemType)
+  const [view, setView] = useState<TryOnView>('DEFAULT')
   const placementRef = useRef(placement)
   placementRef.current = placement
   const loadOverlayRef = useRef(loadOverlay)
@@ -52,13 +66,14 @@ export function TryOnPlacement({ visible, photoUri, loadOverlay, busy = false, o
   useEffect(() => {
     setPlacement(START)
     setPhotoSize(null)
+    setView('DEFAULT')
   }, [photoUri])
 
   useEffect(() => {
     const controller = new AbortController()
     setOverlay({ uri: null, failed: false })
     setOverlayLoaded(false)
-    loadOverlayRef.current(controller.signal).then(
+    loadOverlayRef.current(view, controller.signal).then(
       (uri) => {
         if (!controller.signal.aborted) setOverlay({ uri, failed: false })
       },
@@ -67,7 +82,7 @@ export function TryOnPlacement({ visible, photoUri, loadOverlay, busy = false, o
       },
     )
     return () => controller.abort()
-  }, [photoUri, overlayAttempt])
+  }, [photoUri, overlayAttempt, view])
 
   // Where the photo sits inside the frame (contain).
   const rect = useMemo(() => placementInPhoto(frame, photoSize), [frame, photoSize])
@@ -217,13 +232,30 @@ export function TryOnPlacement({ visible, photoUri, loadOverlay, busy = false, o
             <ActivityIndicator style={styles.spinner} color={colors.brand} />
           ) : null}
         </View>
+        {views.length > 1 ? (
+          <View style={styles.views} accessibilityRole="radiogroup" accessibilityLabel={t('tryOnViewsA11y')}>
+            {views.map((option) => (
+              <Pressable
+                key={option}
+                testID={`try-on-view-${option}`}
+                onPress={() => setView(option)}
+                accessibilityRole="button"
+                accessibilityLabel={t(viewLabel(itemType, option))}
+                accessibilityState={{ selected: option === view }}
+                style={[styles.view, option === view ? styles.viewOn : null]}
+              >
+                <Text style={[styles.viewLabel, option === view ? styles.viewLabelOn : null]}>{t(viewLabel(itemType, option))}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
         <View style={styles.tools}>
           <ToolButton label="−" a11y={t('tryOnSmaller')} onPress={() => nudge({ scale: placement.scale / 1.1 })} />
           <ToolButton label="+" a11y={t('tryOnBigger')} onPress={() => nudge({ scale: placement.scale * 1.1 })} />
           <ToolButton label="↺" a11y={t('tryOnRotateLeft')} onPress={() => nudge({ rotation: placement.rotation - 10 })} />
           <ToolButton label="↻" a11y={t('tryOnRotateRight')} onPress={() => nudge({ rotation: placement.rotation + 10 })} />
         </View>
-        <BrandButton label={t('tryOnConfirm')} onPress={() => onConfirm(placement)} disabled={!ready || busy} />
+        <BrandButton label={t('tryOnConfirm')} onPress={() => onConfirm(placement, view)} disabled={!ready || busy} />
         <BrandButton label={t('tryOnCancel')} onPress={onCancel} variant="outline" disabled={busy} />
       </View>
     </Modal>
@@ -260,6 +292,18 @@ const styles = StyleSheet.create({
   failureText: { fontFamily: 'Heebo', fontSize: 15, color: '#FFFFFF', textAlign: 'center', writingDirection: 'rtl' },
   retry: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: radii.md, backgroundColor: '#FFFFFF' },
   retryLabel: { fontFamily: 'Heebo', fontSize: 15, fontWeight: '600', color: colors.brand },
+  views: { flexDirection: 'row-reverse', justifyContent: 'center', flexWrap: 'wrap', gap: 8 },
+  view: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.brand,
+    backgroundColor: '#FFFFFF',
+  },
+  viewOn: { backgroundColor: colors.brand },
+  viewLabel: { fontFamily: 'Heebo', fontSize: 14, color: colors.brand },
+  viewLabelOn: { color: '#FFFFFF' },
   tools: { flexDirection: 'row', justifyContent: 'center', gap: 12 },
   tool: {
     width: 48,

@@ -5,6 +5,30 @@
  */
 export type TryOnPlacementValue = { x: number; y: number; scale: number; rotation: number }
 
+/**
+ * The angles the server shows a piece from in a try-on (backend jewelry/try-on-pose.ts): DEFAULT is
+ * the picture as designed; FRONT, SIDE and TOP show it as worn (a necklace's FRONT is on the neck,
+ * a bracelet's on the wrist).
+ */
+export type TryOnView = 'DEFAULT' | 'FRONT' | 'SIDE' | 'TOP'
+
+const VIEWS_BY_ITEM: Record<string, TryOnView[]> = {
+  RING: ['DEFAULT', 'FRONT', 'SIDE', 'TOP'],
+  NECKLACE: ['DEFAULT', 'FRONT', 'SIDE'],
+  BRACELET: ['DEFAULT', 'FRONT', 'TOP'],
+  EARRINGS: ['DEFAULT', 'FRONT', 'SIDE'],
+}
+
+/** The angles offered for a kind of piece (the client's notes of 7.12, notes 4 and 13). */
+export function tryOnViewsFor(itemType: string | undefined): TryOnView[] {
+  return VIEWS_BY_ITEM[itemType ?? ''] ?? ['DEFAULT']
+}
+
+/** What a try-on request carries: the placement, and the angle unless it is the default one. */
+export function tryOnRequestPlacement(placement: TryOnPlacementValue, view: TryOnView): TryOnPlacementValue & { view?: TryOnView } {
+  return view === 'DEFAULT' ? { ...placement } : { ...placement, view }
+}
+
 export const MIN_SCALE = 0.05
 export const MAX_SCALE = 1.4
 

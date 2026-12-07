@@ -45,7 +45,7 @@ import { apiErrorCode, parseApiError } from '@/src/lib/api'
 import { aiQuotaMessage } from '@/src/lib/plans'
 import { isDesignReadOnly } from '@/src/lib/designActions'
 import { jobRefusal, tryOnGate, withPhotoRemovedOnRefusal } from '@/src/lib/tryOn'
-import type { TryOnPlacementValue } from '@/src/lib/tryOnPlacement'
+import { tryOnRequestPlacement, type TryOnPlacementValue, type TryOnView } from '@/src/lib/tryOnPlacement'
 import {
   FALLBACK_METALS,
   STUDIO_MAX_ELEMENTS,
@@ -875,14 +875,14 @@ export function DesignStudioScreen() {
     }
   }
 
-  const onConfirmTryOn = async (placement: TryOnPlacementValue) => {
+  const onConfirmTryOn = async (placement: TryOnPlacementValue, view: TryOnView) => {
     if (!design || !tryOnPhoto) return
     const photo = tryOnPhoto
     try {
       setBusy(true)
       const job = await withPhotoRemovedOnRefusal(
         photo.uploadId,
-        () => createVisualizationJob({ designId: design.id, inputUploadId: photo.uploadId, placement }),
+        () => createVisualizationJob({ designId: design.id, inputUploadId: photo.uploadId, placement: tryOnRequestPlacement(placement, view) }),
         deleteUpload,
       )
       setTryOnPhoto(null)
@@ -958,9 +958,10 @@ export function DesignStudioScreen() {
         <TryOnPlacement
           visible
           photoUri={tryOnPhoto.uri}
-          loadOverlay={(signal) => getTryOnOverlay(design.id, design.version, signal)}
+          itemType={design.itemType?.code}
+          loadOverlay={(view, signal) => getTryOnOverlay(design.id, design.version, view, signal)}
           busy={busy}
-          onConfirm={(placement) => void onConfirmTryOn(placement)}
+          onConfirm={(placement, view) => void onConfirmTryOn(placement, view)}
           onCancel={onCancelTryOn}
         />
       ) : null}
