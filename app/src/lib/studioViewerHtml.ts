@@ -522,21 +522,6 @@ function stoneEnvironment() {
   }
   return stoneEnvMap;
 }
-/**
- * How clear a chart colour is, 0..1: light and colourless, as the swatch of a diamond or of clear
- * quartz. Its grey is the swatch photo's; a clear stone is drawn white and bright (note 16).
- */
-function clearness(hex) {
-  const n = parseInt(String(hex).slice(1), 16);
-  const r = (n >> 16) / 255;
-  const g = ((n >> 8) & 255) / 255;
-  const b = (n & 255) / 255;
-  const max = Math.max(r, g, b);
-  if (!(max > 0)) return 0;
-  const light = Math.min(1, Math.max(0, (max - 0.6) / 0.2));
-  const plain = Math.min(1, Math.max(0, 1 - (max - Math.min(r, g, b)) / max / 0.15));
-  return light * plain;
-}
 function stoneMaterial(code, opaque, stone) {
   const hex = (GEO.STONE_COLORS && GEO.STONE_COLORS[code]) || '#DDE3FF';
   if (opaque) {
@@ -559,7 +544,7 @@ function stoneMaterial(code, opaque, stone) {
   // A clear stone is drawn lighter than its swatch, a little less glassy and mirroring the room
   // more, so its facets flash light and dark rather than showing the gold under it; a coloured or
   // dark stone keeps its colour.
-  const clear = clearness(hex);
+  const clear = GEO.stoneClearness ? GEO.stoneClearness(hex) : 0;
   const lift = clear * 0.4;
   const n = parseInt(hex.slice(1), 16);
   const tint = '#' + [n >> 16, (n >> 8) & 255, n & 255].map(function (c) {

@@ -6,7 +6,7 @@ import {
   StudioViewer,
   type StudioViewerHandle,
 } from '../src/components/studio/StudioViewer'
-import { stoneOptics } from '../src/lib/jewelryCatalog.generated'
+import { stoneClearness, stoneOptics } from '../src/lib/jewelryCatalog.generated'
 import { studioViewerHtml } from '../src/lib/studioViewerHtml'
 
 jest.mock('nativewind/jsx-runtime', () => require('react/jsx-runtime'))
@@ -243,18 +243,11 @@ describe('stones that let light through and sparkle (the client notes of 7.12, n
       },
       DoubleSide: 2,
     }
-    const GEO = { STONE_COLORS: COLORS, stoneOptics }
+    // The shared catalogue's measures, as the page has them (GEO).
+    const GEO = { STONE_COLORS: COLORS, stoneOptics, stoneClearness }
     // Our own page's text (the viewer runs the same).
     // eslint-disable-next-line no-new-func
-    return new Function('THREE', 'GEO', 'stoneEnvironment', 'clearness', `${source![0]}; return stoneMaterial;`)(THREE, GEO, () => ROOM, pageClearness()) as StoneMaterial
-  }
-  /** The page's own measure of how clear (light and colourless) a chart colour is. */
-  function pageClearness(): (hex: string) => number {
-    const html = studioViewerHtml({ itemType: 'RING' })
-    const source = html.match(/function clearness\([\s\S]*?\n\}/)
-    expect(source).not.toBeNull()
-    // eslint-disable-next-line no-new-func
-    return new Function(`${source![0]}; return clearness;`)() as (hex: string) => number
+    return new Function('THREE', 'GEO', 'stoneEnvironment', `${source![0]}; return stoneMaterial;`)(THREE, GEO, () => ROOM) as StoneMaterial
   }
   /** The lightest and darkest of a colour's channels, 0..255. */
   const channels = (hex: unknown) => [1, 3, 5].map((at) => parseInt(String(hex).slice(at, at + 2), 16))
@@ -275,12 +268,8 @@ describe('stones that let light through and sparkle (the client notes of 7.12, n
   })
 
   it('a clear stone is drawn lighter than the grey of its chart swatch; a coloured or dark one keeps its colour', () => {
-    const clearness = pageClearness()
-    expect(clearness('#C2C6C9')).toBeGreaterThan(0.6)
-    expect(clearness('#FFFFFF')).toBe(1)
-    expect(clearness('#1F4FB0')).toBe(0)
-    expect(clearness('#687A78')).toBe(0)
-    expect(clearness('#000000')).toBe(0)
+    // The page measures clearness as the server's pictures do (the shared catalogue).
+    expect(studioViewerHtml({ itemType: 'RING' })).not.toContain('function clearness(')
     const make = stoneMaterial()
     const diamond = make('CRYSTAL', false, 'DIAMOND').params
     const swatch = channels(COLORS.CRYSTAL)

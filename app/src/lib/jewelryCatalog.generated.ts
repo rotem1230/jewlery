@@ -533,6 +533,24 @@ export function stoneOptics(code: unknown): StoneOptics {
 }
 
 /**
+ * How clear a chart colour is, 0..1: light and colourless, as the swatch of a diamond or of clear
+ * quartz (its grey is the swatch photo's). The studio and the pictures draw a clear stone lighter
+ * than its swatch and mirroring more light, so it sparkles (note 16); a coloured or dark one keeps
+ * its colour.
+ */
+export function stoneClearness(hex: string): number {
+  const n = parseInt(String(hex).slice(1), 16);
+  const r = (n >> 16) / 255;
+  const g = ((n >> 8) & 255) / 255;
+  const b = (n & 255) / 255;
+  const max = Math.max(r, g, b);
+  if (!(max > 0)) return 0;
+  const light = Math.min(1, Math.max(0, (max - 0.6) / 0.2));
+  const plain = Math.min(1, Math.max(0, 1 - (max - Math.min(r, g, b)) / max / 0.15));
+  return light * plain;
+}
+
+/**
  * The chart colours each stone comes in: its market colours in "אבנים.xlsx", matched to the colour
  * chart (the client's notes of 23.11.2026: "not every stone comes in every colour; a diamond is
  * white / clear only"). The first is not necessarily the default: `defaultColor` is.

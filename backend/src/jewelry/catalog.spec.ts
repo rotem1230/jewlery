@@ -14,6 +14,7 @@ import {
   claspsFor,
   paletteColor,
   shankProfileOf,
+  stoneClearness,
   stoneMaxMm,
   stoneOptics,
 } from './catalog';
@@ -192,5 +193,21 @@ describe('how each stone bends and splits light (note 16)', () => {
     const first = stoneOptics('DIAMOND');
     first.ior = 1;
     expect(stoneOptics('DIAMOND').ior).toBe(2.42);
+  });
+});
+
+describe('how clear a stone colour is: a clear stone is drawn white and sparkling (note 16)', () => {
+  it("a clear swatch (light, colourless: the chart's grey photo of a diamond) is clear; a coloured or dark one is not", () => {
+    expect(stoneClearness('#C2C6C9')).toBeGreaterThan(0.6);
+    expect(stoneClearness('#FFFFFF')).toBe(1);
+    expect(stoneClearness('#1F4FB0')).toBe(0);
+    expect(stoneClearness('#687A78')).toBe(0);
+    expect(stoneClearness('#000000')).toBe(0);
+    expect(stoneClearness('not a colour')).toBe(0);
+  });
+
+  it('more colour, less clear', () => {
+    expect(stoneClearness('#C9C5B8')).toBeLessThan(stoneClearness('#C2C6C9'));
+    expect(stoneClearness('#C9C5B8')).toBeGreaterThan(0);
   });
 });

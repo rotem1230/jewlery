@@ -1,3 +1,4 @@
+import { stoneClearness, stoneOptics } from './catalog';
 import { JewelryModel, METAL_REFLECTANCE, STONE_COLORS, modelBounds, turnedModel, viewTurn } from './geometry';
 import { RgbaImage } from './png';
 
@@ -127,6 +128,45 @@ function environment(dx: number, dy: number, dz: number, out: Float64Array): voi
   out[2] = b;
 }
 
+/**
+ * What a cut stone that lets light through mirrors and sends back (the client's notes of 7.12,
+ * note 16): a dark room with bright panels (a soft box above, a ring of tall strips round the
+ * horizon, smaller panels higher up), so each facet comes out bright or dark, as a real stone's do.
+ */
+function stoneRoom(dx: number, dy: number, dz: number, out: Float64Array): void {
+  const az = Math.atan2(dx, dz);
+  const el = Math.asin(Math.max(-1, Math.min(1, dy)));
+  let v = 0.02;
+  v += smoothstep(0.78, 0.9, dy) * 6;
+  const strips = smoothstep(0.45, 0.6, Math.cos(10 * az)) * smoothstep(-0.12, 0, el) * (1 - smoothstep(0.55, 0.68, el));
+  v += strips * 3.5;
+  const panels = smoothstep(0.35, 0.5, Math.cos(8 * az + 0.6)) * smoothstep(0.75, 0.85, el) * (1 - smoothstep(1.15, 1.25, el));
+  v += panels * 2.5;
+  out[0] = v;
+  out[1] = v;
+  out[2] = v;
+}
+
+/**
+ * How far a cut stone's facets widen the bend of the light they send back, and how many times its
+ * own red-to-blue spread (catalog stoneOptics) is widened so the fire shows in a still picture.
+ */
+const STONE_RETURN = 2.5;
+const STONE_FIRE = 8;
+/**
+ * The most light that comes back through a stone, in its brightest colour. A bright panel seen
+ * through a sapphire stays blue, and a colour split off by the fire stays split, instead of the
+ * tone curve bleaching them white; only the mirrored light and the sparkle on top go white.
+ */
+const STONE_BODY_MAX = 0.7;
+/**
+ * A stone of lower index than a diamond keeps less of the light inside: it leaks out below and
+ * light comes in from all round, so the stone glows with its colour even where its facets face a
+ * dark part of the room (a sapphire's or an emerald's table). A diamond (index 2.42) or a moissanite
+ * does not glow.
+ */
+const STONE_GLOW = 1.5;
+
 const KEY_LIGHTS: V3[] = [
   [0.35, 0.85, 0.4],
   [-0.7, 0.45, 0.55],
@@ -145,14 +185,23 @@ interface Material {
   opaque: boolean;
   color: V3;
   rough: number;
+  /** A stone that lets light through: its refractive index and its red-to-blue spread (catalog stoneOptics). */
+  ior: number;
+  dispersion: number;
 }
 
 function materialFor(part: JewelryModel['parts'][number], finishCode: string): Material {
   if (part.material === 'stone') {
-    return { stone: true, opaque: Boolean(part.opaque), color: hexToLinear(STONE_COLORS[part.code] ?? '#DDE3FF'), rough: 0 };
+    const hex = STONE_COLORS[part.code] ?? '#DDE3FF';
+    const optics = stoneOptics(part.stone);
+    if (part.opaque) return { stone: true, opaque: true, color: hexToLinear(hex), rough: 0, ...optics };
+    // A clear stone is drawn lighter than the grey of its swatch, as the studio draws it.
+    const lift = stoneClearness(hex) * 0.4;
+    const color = hexToLinear(hex).map((c) => srgbToLinear(linearToSrgb(c) + (1 - linearToSrgb(c)) * lift)) as V3;
+    return { stone: true, opaque: false, color, rough: 0, ...optics };
   }
   const matte = /MATTE|BRUSH|SATIN|SAND/i.test(finishCode);
-  return { stone: false, opaque: false, color: METAL_REFLECTANCE[part.code] ?? METAL_REFLECTANCE.YELLOW_GOLD, rough: matte ? 0.55 : 0.08 };
+  return { stone: false, opaque: false, color: METAL_REFLECTANCE[part.code] ?? METAL_REFLECTANCE.YELLOW_GOLD, rough: matte ? 0.55 : 0.08, ior: 1, dispersion: 0 };
 }
 
 /** What the camera frames: the whole piece, or for a necklace with a pendant the pendant area. */
@@ -407,21 +456,52 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
       g = sg * diffuse * (1 - fresnel) + env[1] * fresnel + gloss;
       bl = sb * diffuse * (1 - fresnel) + env[2] * fresnel + gloss;
     } else {
+      // A cut stone that lets light through (note 16). Its face mirrors the stones' room as much as
+      // its index says (Fresnel); the rest is light it sends back: the view ray bends into the
+      // stone by its index for each colour, and the cut returns it toward the viewer, its bend
+      // widened (total internal reflection off the facets below). So each facet shows a bright or
+      // a dark part of the room, the colours split a little where it changes (fire), and the light
+      // is tinted by the stone's colour on its way through and back.
       const [sr, sg, sb] = material.color;
-      const fresnel = 0.17 + 0.83 * grazing;
-      // Light returned through the stone: the studio seen from inside, tinted by its colour.
-      const ix = -nx * 0.7 - vx * 0.3;
-      const iy = -ny * 0.7 - vy * 0.3 + 0.35;
-      const izz = -nz * 0.7 - vz * 0.3;
-      const il = Math.hypot(ix, iy, izz) || 1;
-      environment(ix / il, iy / il, izz / il, body);
-      const luminance = Math.min(2.4, (body[0] + body[1] + body[2]) / 3);
-      const depthTint = 0.25 + 0.75 * luminance;
+      const f0 = ((material.ior - 1) / (material.ior + 1)) ** 2;
+      const fresnel = f0 + (1 - f0) * grazing;
+      const glow = STONE_GLOW * Math.min(1, Math.max(0, (2.42 - material.ior) / 0.9));
+      stoneRoom(rx, ry, rz, env);
+      for (let k = 0; k < 3; k++) {
+        const ior = material.ior + ((k - 1) * material.dispersion * STONE_FIRE) / 2;
+        const eta = 1 / ior;
+        const t2 = 1 - eta * eta * (1 - ndv * ndv);
+        const across = eta * ndv - Math.sqrt(Math.max(0, t2));
+        // The ray inside (t) and how far it bends from straight through (t + v).
+        const dx = -eta * vx + across * nx + vx;
+        const dy = -eta * vy + across * ny + vy;
+        const dz = -eta * vz + across * nz + vz;
+        let ex = vx + STONE_RETURN * dx;
+        let ey = vy + STONE_RETURN * dy;
+        let ez = vz + STONE_RETURN * dz;
+        const el = Math.hypot(ex, ey, ez) || 1;
+        ex /= el;
+        ey /= el;
+        ez /= el;
+        stoneRoom(ex, ey, ez, mapped);
+        body[k] = mapped[k] + glow;
+      }
       let sparkle = 0;
       for (const l of KEY_LIGHTS) sparkle += Math.pow(Math.max(0, rx * l[0] + ry * l[1] + rz * l[2]), 90) * 6;
-      r = sr * depthTint * (1 - fresnel) + env[0] * fresnel + sparkle;
-      g = sg * depthTint * (1 - fresnel) + env[1] * fresnel + sparkle;
-      bl = sb * depthTint * (1 - fresnel) + env[2] * fresnel + sparkle;
+      // Through the stone and back: its colour twice over, softened, held to STONE_BODY_MAX.
+      let tr = Math.pow(sr, 1.5) * body[0];
+      let tg = Math.pow(sg, 1.5) * body[1];
+      let tb = Math.pow(sb, 1.5) * body[2];
+      const top = Math.max(tr, tg, tb);
+      if (top > STONE_BODY_MAX) {
+        const s = STONE_BODY_MAX / top;
+        tr *= s;
+        tg *= s;
+        tb *= s;
+      }
+      r = tr * (1 - fresnel) + env[0] * fresnel + sparkle;
+      g = tg * (1 - fresnel) + env[1] * fresnel + sparkle;
+      bl = tb * (1 - fresnel) + env[2] * fresnel + sparkle;
     }
     const o = ((Math.floor(py / ss) * size + Math.floor(px / ss)) * 4) | 0;
     toneMap(r, g, bl, mapped);

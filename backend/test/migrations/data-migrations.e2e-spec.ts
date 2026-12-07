@@ -654,4 +654,47 @@ describe('data migrations on existing data', () => {
     expect(await sizeRows()).toEqual(expect.arrayContaining(rows));
     expect(await sizeRows()).toHaveLength(rows.length);
   });
+
+  it("the client notes of 7.12: every design's picture is drawn again, nothing else changes", async () => {
+    db = await scratchDatabase('mig_preview_v4');
+    db.migrateTo('20261123120000_client_notes');
+    const ring = randomUUID();
+    await db.sql.$executeRawUnsafe(`INSERT INTO "item_types" ("id", "code", "labelHe") VALUES ($1::uuid, 'RING', 'טבעת')`, ring);
+    const owner = await insertUser(null, '2026-01-01 10:00:00');
+    const design = async (previewVersion: number | null) => {
+      const id = randomUUID();
+      await db.sql.$executeRawUnsafe(
+        `INSERT INTO "designs" ("id", "ownerUserId", "itemTypeId", "parameters", "previewVersion", "updatedAt")
+         VALUES ($1::uuid, $2::uuid, $3::uuid, '{"stones":[{"stoneCode":"DIAMOND"}]}'::jsonb, $4, '2026-12-01 10:00:00')`,
+        id,
+        owner,
+        ring,
+        previewVersion,
+      );
+      return id;
+    };
+    const drawn = await design(3);
+    const never = await design(null);
+    const rows = () =>
+      db.sql.$queryRawUnsafe<Array<{ id: string; parameters: unknown; previewVersion: number | null; updatedAt: Date }>>(
+        `SELECT "id"::text, "parameters", "previewVersion", "updatedAt" FROM "designs" ORDER BY "id"`,
+      );
+    const before = await rows();
+
+    db.migrateTo('20261207120000_preview_v4');
+
+    const after = await rows();
+    expect(after.find((r) => r.id === drawn)!.previewVersion).toBeNull();
+    expect(after.find((r) => r.id === never)!.previewVersion).toBeNull();
+    // Only the picture version: the designs themselves, and when they were last changed, stay.
+    expect(after.map(({ previewVersion: _v, ...rest }) => rest)).toEqual(before.map(({ previewVersion: _v, ...rest }) => rest));
+
+    // Applied again, nothing changes.
+    const migration = readFileSync(join(__dirname, '../../prisma/migrations/20261207120000_preview_v4/migration.sql'), 'utf8');
+    for (const statement of migration.split(/;\s*\n/)) {
+      const sql = statement.replace(/^\s*--.*$/gm, '').trim();
+      if (sql && !/^SET LOCAL/i.test(sql)) await db.sql.$executeRawUnsafe(sql);
+    }
+    expect(await rows()).toEqual(after);
+  });
 });
