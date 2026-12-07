@@ -55,6 +55,12 @@ export class DesignsController {
     return this.designs.transition(id, req.user, dto.toStatus);
   }
 
+  /** The designer finished the design (the end of the studio); it stays a draft. */
+  @Post(':id/finish')
+  finish(@Param('id') id: string, @Req() req: AuthedRequest) {
+    return this.designs.finish(id, req.user);
+  }
+
   @Post(':id/lock')
   lock(@Param('id') id: string, @Body() dto: LockDesignDto, @Req() req: AuthedRequest) {
     return this.designs.lock(id, req.user, dto);

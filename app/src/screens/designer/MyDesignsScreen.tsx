@@ -34,13 +34,15 @@ import { useTranslation, type TranslationKey } from '@/src/i18n'
 import type { DesignStatus as ApiStatus } from '@/src/types/api'
 import type { MyDesignsStackParamList } from '@/src/navigation/types'
 
-type DesignStatus = 'draft' | 'published' | 'completed' | 'archived'
+/** `finished`: a draft its designer finished in the studio (the meeting of 7.12). */
+type DesignStatus = 'draft' | 'finished' | 'published' | 'completed' | 'archived'
 /** The tabs; there is no "all" (the meeting of 7.12): the drafts open first. */
 type FilterId = DesignStatus
 type Nav = NativeStackNavigationProp<MyDesignsStackParamList, 'DesignsList'>
 
 const STATUS_LABEL: Record<DesignStatus, TranslationKey> = {
   draft: 'statusDraft',
+  finished: 'statusFinished',
   published: 'statusPublished',
   completed: 'statusCompleted',
   archived: 'statusArchived',
@@ -48,26 +50,29 @@ const STATUS_LABEL: Record<DesignStatus, TranslationKey> = {
 
 const STATUS_TONE: Record<DesignStatus, DesignBadgeTone> = {
   draft: 'muted',
+  finished: 'muted',
   published: 'ink',
   completed: 'success',
   archived: 'outline',
 }
 
-const FILTER_TO_API: Record<FilterId, ApiStatus> = {
-  draft: 'DRAFT',
-  published: 'PUBLISHED',
-  completed: 'COMPLETED',
-  archived: 'ARCHIVED',
+/** What each tab asks the server for: the drafts split into finished and still in the works. */
+const FILTER_TO_QUERY: Record<FilterId, { status: ApiStatus; finished?: boolean }> = {
+  draft: { status: 'DRAFT', finished: false },
+  finished: { status: 'DRAFT', finished: true },
+  published: { status: 'PUBLISHED' },
+  completed: { status: 'COMPLETED' },
+  archived: { status: 'ARCHIVED' },
 }
 
-function uiStatus(status: string): DesignStatus {
+function uiStatus(item: { status: string; finishedAt?: string | null }): DesignStatus {
   const map: Record<string, DesignStatus> = {
-    DRAFT: 'draft',
+    DRAFT: item.finishedAt ? 'finished' : 'draft',
     PUBLISHED: 'published',
     COMPLETED: 'completed',
     ARCHIVED: 'archived',
   }
-  return map[status] ?? 'draft'
+  return map[item.status] ?? 'draft'
 }
 
 export function MyDesignsScreen() {
@@ -80,13 +85,12 @@ export function MyDesignsScreen() {
   const [loadMoreFailed, setLoadMoreFailed] = useState(false)
   const loadingMoreRef = useRef(false)
 
-  const statusFor = (id: FilterId) => FILTER_TO_API[id]
 
   // The first page of the tab; each answer carries the tab it belongs to, so a late answer of the
   // previous tab is never shown under the new one.
   const load = useCallback(
     async (signal: AbortSignal) => {
-      return { filter, response: await listDesigns({ status: statusFor(filter), page: 1 }, signal) }
+      return { filter, response: await listDesigns({ ...FILTER_TO_QUERY[filter], page: 1 }, signal) }
     },
     [filter],
   )
@@ -117,6 +121,8 @@ export function MyDesignsScreen() {
 
   const visible = pages && pages.key === filter ? pages : null
   const counts = pages?.tabCounts ?? { all: 0, drafts: 0, published: 0, completed: 0, archive: 0 }
+  // The server's `drafts` counts the finished ones too.
+  const finishedCount = counts.finished ?? 0
   const items = visible?.items ?? []
 
   const loadMore = async () => {
@@ -126,7 +132,7 @@ export function MyDesignsScreen() {
     setLoadMoreFailed(false)
     try {
       const key = visible.key as FilterId
-      const response = await listDesigns({ status: statusFor(key), page: visible.page + 1 })
+      const response = await listDesigns({ ...FILTER_TO_QUERY[key], page: visible.page + 1 })
       setPages((current) => (current ? appendDesignPage(current, key, response) : current))
     } catch {
       setLoadMoreFailed(true)
@@ -142,7 +148,8 @@ export function MyDesignsScreen() {
 
   // From the right (Hebrew): drafts first (the meeting of 7.12).
   const filters: Array<{ id: FilterId; labelKey: TranslationKey; count?: number }> = [
-    { id: 'draft', labelKey: 'filterDrafts', count: counts.drafts },
+    { id: 'draft', labelKey: 'filterDrafts', count: Math.max(0, counts.drafts - finishedCount) },
+    { id: 'finished', labelKey: 'filterFinished', count: finishedCount },
     { id: 'published', labelKey: 'filterPublished', count: counts.published },
     { id: 'completed', labelKey: 'filterCompleted', count: counts.completed },
     { id: 'archived', labelKey: 'filterArchive', count: counts.archive },
@@ -197,7 +204,7 @@ export function MyDesignsScreen() {
             ) : (
               <View style={styles.list}>
                 {items.map((item) => {
-                  const status = uiStatus(item.status)
+                  const status = uiStatus(item)
                   const picture = designPicture(item)
                   return (
                     <DesignListCard

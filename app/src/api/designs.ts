@@ -5,7 +5,8 @@ import type { DesignDetail, DesignListResponse, DesignStatus } from '@/src/types
 export type DesignSort = 'newest' | 'oldest' | 'updated' | 'title'
 
 export function listDesigns(
-  params?: { status?: DesignStatus; page?: number; sort?: DesignSort },
+  /** `finished` splits the drafts: finished in the studio, or still in the works. */
+  params?: { status?: DesignStatus; finished?: boolean; page?: number; sort?: DesignSort },
   signal?: AbortSignal,
 ): Promise<DesignListResponse> {
   return apiGet<DesignListResponse>(`/designs${buildQuery(params ?? {})}`, { signal })
@@ -89,6 +90,11 @@ export function transitionDesign(id: string, toStatus: DesignStatus): Promise<De
 /** Soft-deletes one of the owner's designs; 409 DESIGN_IN_WORK while a jeweler works on it. */
 export function deleteDesign(id: string): Promise<{ id: string; deleted: true }> {
   return apiDelete<{ id: string; deleted: true }>(`/designs/${id}`)
+}
+
+/** The designer finished the draft (the end of the studio); it stays a draft. Again: no change. */
+export function finishDesign(id: string): Promise<DesignDetail> {
+  return apiPost<DesignDetail>(`/designs/${id}/finish`, {})
 }
 
 export function duplicateDesign(id: string): Promise<DesignDetail> {

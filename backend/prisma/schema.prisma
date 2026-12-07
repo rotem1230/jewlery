@@ -789,6 +789,9 @@ model Design {
   expiresAt               DateTime?
   completedAt             DateTime?
   completedByJewelerId    String?           @db.Uuid
+  /// A draft its designer finished ("continue to the design details" at the end of the studio).
+  /// Cleared when the design is moved back to the drafts.
+  finishedAt              DateTime?
   acceptedQuoteId         String?           @unique @db.Uuid
   isCurated               Boolean           @default(false)
   version                 Int               @default(1) // optimistic concurrency

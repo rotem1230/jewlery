@@ -1,10 +1,12 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { DesignStatus, FeasibilityStatus } from '@prisma/client';
+import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   Equals,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsOptional,
@@ -46,6 +48,16 @@ export class QueryDesignsDto {
   @IsOptional()
   @IsUUID()
   itemTypeId?: string;
+
+  @ApiPropertyOptional({ description: 'true: finished designs only; false: those not finished' })
+  @IsOptional()
+  // The raw query text: implicit conversion would turn "false" into true.
+  @Transform(({ obj, key }) => {
+    const raw = (obj as Record<string, unknown>)[key];
+    return raw === 'true' ? true : raw === 'false' ? false : raw;
+  })
+  @IsBoolean()
+  finished?: boolean;
 
   @ApiPropertyOptional({ enum: ['newest', 'oldest', 'updated', 'title'], default: 'newest' })
   @IsOptional()

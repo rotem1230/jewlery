@@ -289,6 +289,8 @@ export type DesignListItem = {
   title: string | null
   description: string | null
   status: DesignStatus
+  /** A draft its designer finished in the studio ("continue to the design details"). */
+  finishedAt?: string | null
   thumbnailUploadId: string | null
   /** Signed thumbnail link for the owner (a draft's thumbnail is private). */
   thumbnailUrl?: string | null
@@ -309,7 +311,10 @@ export type DesignListItem = {
 
 export type DesignTabCounts = {
   all: number
+  /** Every draft, the finished ones too. */
   drafts: number
+  /** The drafts their designer finished (absent from a server before the meeting of 7.12). */
+  finished?: number
   published: number
   completed: number
   archive: number

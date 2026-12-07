@@ -164,14 +164,17 @@ export class DesignsService {
 
   private async tabCounts(ownerUserId: string) {
     const base: Prisma.DesignWhereInput = { ownerUserId, deletedAt: null };
-    const [all, drafts, published, completed, archive] = await Promise.all([
+    // `drafts` counts every draft, finished or not, as older apps expect; `finished` is the part of
+    // them their designer finished.
+    const [all, drafts, finished, published, completed, archive] = await Promise.all([
       this.prisma.design.count({ where: base }),
       this.prisma.design.count({ where: { ...base, status: DesignStatus.DRAFT } }),
+      this.prisma.design.count({ where: { ...base, status: DesignStatus.DRAFT, finishedAt: { not: null } } }),
       this.prisma.design.count({ where: { ...base, status: DesignStatus.PUBLISHED } }),
       this.prisma.design.count({ where: { ...base, status: DesignStatus.COMPLETED } }),
       this.prisma.design.count({ where: { ...base, status: DesignStatus.ARCHIVED } }),
     ]);
-    return { all, drafts, published, completed, archive };
+    return { all, drafts, finished, published, completed, archive };
   }
 
   async create(ownerUserId: string, dto: CreateDesignDto): Promise<Design> {
@@ -222,6 +225,9 @@ export class DesignsService {
     }
     if (query.itemTypeId) {
       where.itemTypeId = query.itemTypeId;
+    }
+    if (query.finished !== undefined) {
+      where.finishedAt = query.finished ? { not: null } : null;
     }
 
     const [rows, total, counts] = await Promise.all([
@@ -533,6 +539,8 @@ export class DesignsService {
     if (design.status === DesignStatus.ARCHIVED && toStatus === DesignStatus.DRAFT) {
       data.publishedAt = null;
       data.expiresAt = null;
+      // Back in the drafts: in the works again until the designer finishes it once more.
+      data.finishedAt = null;
     }
 
     const updated = await this.prisma.design.update({ where: { id }, data });
@@ -554,6 +562,48 @@ export class DesignsService {
       after: { status: toStatus },
     });
 
+    return updated;
+  }
+
+  /**
+   * The designer finished the design: "continue to the design details" at the end of the studio
+   * (the client meeting of 7.12). Only a draft; it stays a draft, at the same version (no edit
+   * of the design itself). Finishing again keeps the first time.
+   */
+  async finish(id: string, user: User): Promise<Design> {
+    const design = await this.getOwned(id, user);
+    if (design.status !== DesignStatus.DRAFT) {
+      throw new ConflictException({
+        success: false,
+        message: 'Only a draft is marked finished',
+        code: 'DESIGN_NOT_DRAFT',
+      });
+    }
+    if (design.finishedAt) {
+      return design;
+    }
+    // Conditional: a transition racing this one (published meanwhile) leaves the row untouched.
+    const { count } = await this.prisma.design.updateMany({
+      where: { id, deletedAt: null, status: DesignStatus.DRAFT, finishedAt: null },
+      data: { finishedAt: new Date() },
+    });
+    const updated = await this.prisma.design.findUniqueOrThrow({ where: { id } });
+    if (count === 0 && (updated.status !== DesignStatus.DRAFT || updated.deletedAt)) {
+      throw new ConflictException({
+        success: false,
+        message: 'Only a draft is marked finished',
+        code: 'DESIGN_NOT_DRAFT',
+      });
+    }
+    if (count > 0) {
+      await this.audit.log({
+        actorUserId: user.id,
+        action: 'design.finish',
+        entityType: 'Design',
+        entityId: id,
+        after: { finishedAt: updated.finishedAt },
+      });
+    }
     return updated;
   }
 
