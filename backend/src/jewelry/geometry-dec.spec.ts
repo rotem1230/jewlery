@@ -1,5 +1,6 @@
-import { RING_TOP_DEG, SETTINGS } from './catalog';
-import { buildJewelry, earringItemOffset, outerRadiusAt, ringLayout, specFromParameters, JewelryModel, Vec3 } from './geometry';
+import { createHash } from 'crypto';
+import { CHAIN_STYLES, RING_TOP_DEG, SETTINGS } from './catalog';
+import { buildJewelry, earringItemOffset, modelBounds, outerRadiusAt, ringLayout, specFromParameters, JewelryModel, Vec3 } from './geometry';
 
 /** The client's notes of 7.12.2026. */
 
@@ -515,5 +516,128 @@ describe('a half-round shank (note 3)', () => {
       return middle(metal.mesh.positions, metal.mesh.indices, range.start, range.count);
     };
     moved(element(flat), element(round), 230 * (Math.PI / 180), -0.6, 2);
+  });
+});
+
+/** A short hash of a model's meshes, to pin today's pieces. */
+const meshHash = (model: JewelryModel) => {
+  const h = createHash('sha256');
+  for (const part of model.parts) h.update(`${part.material}:${part.mesh.positions.join(',')}|${part.mesh.indices.join(',')};`);
+  return h.digest('hex').slice(0, 16);
+};
+/** The metal's vertices. */
+const metalPoints = (model: JewelryModel): Vec3[] => {
+  const p = metalOf(model).mesh.positions;
+  const out: Vec3[] = [];
+  for (let i = 0; i < p.length; i += 3) out.push([p[i], p[i + 1], p[i + 2]]);
+  return out;
+};
+/** The metal's surface (mm²). */
+const metalArea = (model: JewelryModel) => {
+  const { positions: p, indices } = metalOf(model).mesh;
+  let area = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [indices[i] * 3, indices[i + 1] * 3, indices[i + 2] * 3];
+    const u = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
+    const v = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+    area += Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
+  }
+  return area;
+};
+const necklace = (metal: Record<string, unknown> = {}) => build('NECKLACE', { size: { necklaceLengthCm: 45 }, metal });
+const bracelet = (metal: Record<string, unknown> = {}) => build('BRACELET', { size: { wristCircumferenceCm: 16 }, metal });
+const chainOf = (style: (typeof CHAIN_STYLES)[number], sizes: { wireMm?: number; linkWidthMm?: number } = {}) => ({ chain: { styleCode: style.code, ...sizes } });
+/** The top of a 45 cm necklace's oval (buildNecklace: 1.3 times taller than wide, the chain its perimeter). */
+const necklaceTop = () => {
+  const perimeter = Math.PI * (3 * (1 + 1.3) - Math.sqrt((3 + 1.3) * (1 + 3 * 1.3)));
+  return (450 / perimeter) * 1.3;
+};
+
+describe('chains, clasps and stud backs (notes 6, 11)', () => {
+  it("none chosen is today's piece: a cable chain 0.8 / 3.1 on a spring ring, a stud with no back", () => {
+    // Hashes of the pieces as drawn before the notes of 7.12 (580d014).
+    expect(meshHash(necklace())).toBe('523c685eec51b51a');
+    expect(meshHash(bracelet())).toBe('358f0b14ea0752c3');
+    expect(meshHash(build('EARRINGS', { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('d8650f80e2c2e14e');
+    expect(meshHash(build('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('1cd412f380031775');
+    // Chosen as they are, the same piece.
+    expect(meshHash(necklace({ claspCode: 'SPRING_RING', chain: { styleCode: 'CABLE', wireMm: 0.8, linkWidthMm: 3.1 } }))).toBe('523c685eec51b51a');
+  });
+
+  it('each chain style draws a chain of its own', () => {
+    const hashes = CHAIN_STYLES.map((style) => meshHash(necklace(chainOf(style))));
+    expect(new Set(hashes).size).toBe(CHAIN_STYLES.length);
+  });
+
+  it("no chain is heavier per cm than today's cable, at any width and wire", () => {
+    const today = triangles(necklace());
+    for (const style of CHAIN_STYLES) {
+      const { min, max, default: usual } = style.linkWidthMm;
+      for (const linkWidthMm of [min, usual, max]) {
+        const wires = style.wireMm ? [style.wireMm.min, style.wireMm.default, Math.min(style.wireMm.max, linkWidthMm / 2)] : [undefined];
+        for (const wireMm of wires) {
+          const n = triangles(necklace(chainOf(style, { linkWidthMm, wireMm })));
+          // Within 1 %: the links are counted to the length, rounded.
+          expect([style.code, linkWidthMm, wireMm, n <= today * 1.01]).toEqual([style.code, linkWidthMm, wireMm, true]);
+        }
+      }
+    }
+  });
+
+  it('a thicker wire is more metal', () => {
+    for (const style of CHAIN_STYLES.filter((s) => s.wireMm)) {
+      const wire = style.wireMm!;
+      const areas = [wire.min, wire.default, Math.min(wire.max, style.linkWidthMm.default / 2)].map((wireMm) => metalArea(necklace(chainOf(style, { wireMm }))));
+      expect([style.code, areas[0] < areas[1], areas[1] < areas[2]]).toEqual([style.code, true, true]);
+    }
+  });
+
+  it('a bracelet is as wide as the wrist and its chain, whatever the chain', () => {
+    for (const style of CHAIN_STYLES) {
+      for (const linkWidthMm of [style.linkWidthMm.default, style.linkWidthMm.max]) {
+        const { min, max } = modelBounds(bracelet(chainOf(style, { linkWidthMm })));
+        const width = max[0] - min[0];
+        // Inner circumference = wrist + 15 mm ease; the chain adds its width (its straight links a little more).
+        expect([style.code, linkWidthMm, width > 175 / Math.PI, width < 175 / Math.PI + linkWidthMm + 0.5]).toEqual([style.code, linkWidthMm, true, true]);
+      }
+      // At its own width, as narrow as today's.
+      const { min, max } = modelBounds(bracelet(chainOf(style)));
+      expect([style.code, max[0] - min[0] < 175 / Math.PI + 6]).toEqual([style.code, true]);
+    }
+  });
+
+  it('each clasp is drawn at the top of the chain; a lobster and a toggle each their own', () => {
+    const top = necklaceTop();
+    const hashes = new Set<string>();
+    for (const claspCode of ['SPRING_RING', 'LOBSTER', 'TOGGLE']) {
+      const model = necklace({ claspCode });
+      // Above the chain's links (3.1 mm wide): only the clasp, at the middle.
+      const above = metalPoints(model).filter((p) => p[1] > top + 3.1 / 2 + 0.05);
+      expect([claspCode, above.length > 0, above.every((p) => Math.abs(p[0]) < 8)]).toEqual([claspCode, true, true]);
+      hashes.add(meshHash(model));
+    }
+    expect(hashes.size).toBe(3);
+    // A bracelet's too.
+    const r = 175 / (2 * Math.PI);
+    const above = metalPoints(bracelet({ claspCode: 'LOBSTER' })).filter((p) => p[1] > r + 3.1 / 2 + 0.05);
+    expect([above.length > 0, above.every((p) => Math.abs(p[0]) < 8)]).toEqual([true, true]);
+  });
+
+  it('a stud back sits on the post 7–10 mm behind the face, on both earrings; none chosen, none drawn', () => {
+    // Metal behind the face, off the post (0.45 mm round the axis of each earring, x = ±11).
+    const behind = (model: JewelryModel) => metalPoints(model).filter((p) => p[2] < -4 && Math.hypot(Math.abs(p[0]) - 11, p[1]) > 0.46);
+    for (const stones of [[], [{ stoneCode: 'DIAMOND' }]]) {
+      const stud = (claspCode?: string) => build('EARRINGS', { size: { earringStyleCode: 'stud' }, stones, metal: claspCode ? { claspCode } : {} });
+      expect(behind(stud())).toEqual([]);
+      const hashes = new Set<string>();
+      for (const claspCode of ['BUTTERFLY', 'SCREW_BACK']) {
+        const back = behind(stud(claspCode));
+        expect([claspCode, back.some((p) => p[0] < 0), back.some((p) => p[0] > 0)]).toEqual([claspCode, true, true]);
+        const onPost = back.every((p) => p[2] >= -10 && p[2] <= -7 && Math.hypot(Math.abs(p[0]) - 11, p[1]) < 4);
+        expect([claspCode, onPost]).toEqual([claspCode, true]);
+        hashes.add(meshHash(stud(claspCode)));
+      }
+      expect(hashes.size).toBe(2);
+    }
   });
 });

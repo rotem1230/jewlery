@@ -83,4 +83,20 @@ describe('design specification with the client catalogue', () => {
     expect(value).toContain('אותיות "דנה" 7 מ״מ, במרכז מגן דוד (יצוק איתו כחלק אחד) · סיבוב 10°')
     expect(value).not.toContain('מיקום 90°')
   })
+  it('the band profile, the clasp or back, and the chain reach the jeweler (notes of 7.12)', () => {
+    expect(rows({ metal: { metalCode: 'YELLOW_GOLD', shankProfile: 'HALF_ROUND' } })['פרופיל']).toBe('חצי עגול')
+    expect(rows({ metal: { shankProfile: 'FLAT' } })['פרופיל']).toBe('שטוח')
+    const necklace = rows({ metal: { metalCode: 'YELLOW_GOLD', claspCode: 'LOBSTER', chain: { styleCode: 'CURB', wireMm: 1, linkWidthMm: 4 } } })
+    expect(necklace['סוגר']).toBe('לובסטר — רכיב מוכן')
+    expect(necklace['שרשרת']).toBe('גורמט, עובי 1 מ״מ, רוחב 4 מ״מ')
+    // A solid chain has no wire; a stud's back is a ready-made part too.
+    expect(rows({ metal: { chain: { styleCode: 'snake', wireMm: 1, linkWidthMm: 2 } } })['שרשרת']).toBe('נחש, רוחב 2 מ״מ')
+    expect(rows({ metal: { claspCode: 'BUTTERFLY' } })['סוגר']).toBe('פרפר — רכיב מוכן')
+    expect(rows({ metal: { chain: { styleCode: 'ROPE' } } })['שרשרת']).toBe('חבל')
+    // An older design (none saved) and codes the catalogue does not know: no rows.
+    for (const metal of [{ metalCode: 'YELLOW_GOLD' }, { shankProfile: 'OVAL', claspCode: 'MAGNET', chain: { styleCode: 'FIGARO', wireMm: 1 } }, { chain: 'CURB' }]) {
+      const value = rows({ metal })
+      expect([value['פרופיל'], value['סוגר'], value['שרשרת']]).toEqual([undefined, undefined, undefined])
+    }
+  })
 })

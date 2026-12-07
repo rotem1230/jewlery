@@ -45,6 +45,24 @@ describe('describeChoices', () => {
     expect(describeChoices({ size: { shankStyle: 'SINGLE' } }, catalog).shank).toBeUndefined();
   });
 
+  it('names the band profile, the clasp or back, and the chain of the client notes of 7.12', () => {
+    expect(describeChoices({ metal: { metalCode: 'YELLOW_GOLD', shankProfile: 'HALF_ROUND' } }, catalog).profile).toBe('half-round band');
+    expect(describeChoices({ metal: { claspCode: 'LOBSTER', chain: { styleCode: 'CURB', wireMm: 1, linkWidthMm: 4 } } }, catalog)).toMatchObject({
+      clasp: 'lobster clasp',
+      chain: 'curb chain (1 mm wire, 4 mm wide)',
+    });
+    expect(describeChoices({ metal: { claspCode: 'spring_ring', chain: { styleCode: 'SNAKE', wireMm: 1, linkWidthMm: 2 } } }, catalog)).toMatchObject({
+      clasp: 'spring ring clasp',
+      chain: 'snake chain (2 mm wide)',
+    });
+    expect(describeChoices({ metal: { claspCode: 'SCREW_BACK' } }, catalog).clasp).toBe('screw back');
+    expect(describeChoices({ metal: { chain: { styleCode: 'ROPE' } } }, catalog).chain).toBe('rope chain');
+    // A flat band is the usual ring; codes the catalogue does not know are not said.
+    const none = describeChoices({ metal: { shankProfile: 'FLAT', claspCode: 'MAGNET', chain: { styleCode: 'FIGARO', wireMm: 1 } } }, catalog);
+    expect([none.profile, none.clasp, none.chain]).toEqual([undefined, undefined, undefined]);
+    expect(describeChoices({ metal: { chain: 'CURB' } }, catalog).chain).toBeUndefined();
+  });
+
   it('says nothing the designer did not choose (no assumed defaults)', () => {
     expect(describeChoices({}, catalog)).toEqual({ stones: [], elements: [] });
     expect(describeChoices(null, catalog)).toEqual({ stones: [], elements: [] });

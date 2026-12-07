@@ -98,10 +98,23 @@ describe('GeminiImageAiEngineAdapter', () => {
         finish: 'matte finish',
         elements: ['star'],
         shank: 'split shank',
+        profile: 'half-round band',
+        clasp: 'lobster clasp',
+        chain: 'curb chain (1 mm wire, 4 mm wide)',
       },
     });
     const text = (body().input as Array<{ content: Array<{ text?: string }> }>)[0].content[0].text ?? '';
-    for (const words of ['14K yellow gold', 'sapphire, diamond', '6-prong setting', 'matte finish', 'star', 'on a split shank']) {
+    for (const words of [
+      '14K yellow gold',
+      'sapphire, diamond',
+      '6-prong setting',
+      'matte finish',
+      'star',
+      'on a split shank',
+      'with a half-round band',
+      'on a curb chain (1 mm wire, 4 mm wide)',
+      'with a lobster clasp',
+    ]) {
       expect(text).toContain(words);
     }
     expect(text).toContain('a black sapphire');

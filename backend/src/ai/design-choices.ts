@@ -1,5 +1,5 @@
 import { PrismaService } from '../database/prisma.service';
-import { CUTS, elementDef, elementText, paletteColor, settingDef, stoneDef } from '../jewelry/catalog';
+import { CLASPS, CUTS, chainStyleDef, elementDef, elementText, paletteColor, settingDef, stoneDef } from '../jewelry/catalog';
 import { MAX_ELEMENTS, MAX_STONES } from '../jewelry/geometry';
 
 /** The designer's choices, in words for the AI picture (only what was chosen; nothing assumed). */
@@ -11,6 +11,12 @@ export type DesignChoices = {
   band?: string;
   /** A ring's shank other than a single band (split, double, triple). */
   shank?: string;
+  /** A ring band half round across (a flat one goes without saying). */
+  profile?: string;
+  /** A chain's clasp or a stud's back. */
+  clasp?: string;
+  /** A necklace's or a bracelet's chain, with its sizes when saved. */
+  chain?: string;
   finish?: string;
   elements: string[];
 };
@@ -87,6 +93,21 @@ export function describeChoices(parameters: unknown, catalog: ChoiceCatalog): De
   if (metalCode) {
     const purity = code(metal?.purityCode);
     choices.metal = `${purity ? `${purity} ` : ''}${name(catalog.metals, metalCode)}`;
+  }
+  // The client's notes of 7.12 (notes 3, 6, 11), in the catalogue's English names; a code it does
+  // not know is not said (the piece is not drawn with it either).
+  if (code(metal?.shankProfile)?.toUpperCase() === 'HALF_ROUND') choices.profile = 'half-round band';
+  const clasp = CLASPS.find((c) => c.code === code(metal?.claspCode)?.toUpperCase());
+  // A stud's back is named so ("screw back"); a chain's clasp is a clasp.
+  if (clasp) choices.clasp = `${clasp.labelEn.toLowerCase()}${clasp.earringStyle ? '' : ' clasp'}`;
+  const chain = record(metal?.chain);
+  const chainStyle = chain ? chainStyleDef(chain.styleCode) : null;
+  if (chain && chainStyle) {
+    const mm = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : null);
+    const wire = chainStyle.solid ? null : mm(chain.wireMm);
+    const width = mm(chain.linkWidthMm);
+    const sizes = [wire !== null ? `${wire} mm wire` : null, width !== null ? `${width} mm wide` : null].filter(Boolean);
+    choices.chain = `${chainStyle.labelEn.toLowerCase()} chain${sizes.length ? ` (${sizes.join(', ')})` : ''}`;
   }
 
   if (Array.isArray(params.stones)) {

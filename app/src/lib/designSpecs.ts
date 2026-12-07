@@ -1,6 +1,6 @@
 import type { DesignDetail } from '@/src/types/api'
 import { colorName, elementName, finishName, metalName, settingName, shankName, shapeName, stoneName, variantName } from '@/src/lib/catalogLabels'
-import { caratEstimate, settingDef, type CutCode } from '@/src/lib/jewelryCatalog.generated'
+import { CLASPS, SHANK_PROFILES, caratEstimate, chainStyleDef, settingDef, type CutCode } from '@/src/lib/jewelryCatalog.generated'
 import { hasCentreHead } from '@/src/lib/studioParams'
 
 export type SpecRow = { label: string; value: string; fullWidth?: boolean }
@@ -45,6 +45,7 @@ export function specsFromParameters(
   }
   const metal = metalLabel(params)
   if (metal) rows.push({ label: 'מתכת', value: metal })
+  rows.push(...metalPartRows(params))
   const setting = asRecord(params.setting)
   // The head (`headCode`, or the older `settingCode`), then the stones set in the band.
   const headCode = setting ? str(setting.headCode) ?? str(setting.settingCode) : str(params.setting)
@@ -91,6 +92,32 @@ export function metalLabel(parameters: Record<string, unknown> | null | undefine
   if (!code) return null
   const purity = str(metal?.purityCode)
   return purity ? `${metalName(code)} ${purity}` : metalName(code)
+}
+
+/**
+ * The band's profile, the clasp or a stud's back (a ready-made part, not cast) and the chain with
+ * its sizes (the client's notes of 7.12, notes 3, 6, 11). A code the catalogue does not know is not
+ * listed: the piece is not drawn with it either.
+ */
+function metalPartRows(params: Record<string, unknown>): SpecRow[] {
+  const metal = asRecord(params.metal)
+  if (!metal) return []
+  const rows: SpecRow[] = []
+  const code = (value: unknown) => (typeof value === 'string' ? value.trim().toUpperCase() : null)
+  const profile = SHANK_PROFILES.find((p) => p.code === code(metal.shankProfile))
+  if (profile) rows.push({ label: 'פרופיל', value: profile.labelHe })
+  const clasp = CLASPS.find((c) => c.code === code(metal.claspCode))
+  if (clasp) rows.push({ label: 'סוגר', value: `${clasp.labelHe} — רכיב מוכן` })
+  const chain = asRecord(metal.chain)
+  const style = chain ? chainStyleDef(chain.styleCode) : null
+  if (chain && style) {
+    const mm = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : null)
+    const wire = style.solid ? null : mm(chain.wireMm)
+    const width = mm(chain.linkWidthMm)
+    const parts = [style.labelHe, wire !== null ? `עובי ${wire} מ״מ` : null, width !== null ? `רוחב ${width} מ״מ` : null]
+    rows.push({ label: 'שרשרת', value: parts.filter(Boolean).join(', ') })
+  }
+  return rows
 }
 
 /** "מיקום 90° · 0.5 מ״מ לרוחב · סיבוב 30°": where the user put an item (nothing when automatic). */

@@ -110,6 +110,9 @@ export class GeminiImageAiEngineAdapter implements AiEngineAdapter {
     if (choices?.setting) made.push(`in a ${choices.setting}`);
     if (choices?.band) made.push(`with a ${choices.band}`);
     if (choices?.shank) made.push(`on a ${choices.shank}`);
+    if (choices?.profile) made.push(`with a ${choices.profile}`);
+    if (choices?.chain) made.push(`on a ${choices.chain}`);
+    if (choices?.clasp) made.push(`with a ${choices.clasp}`);
     if (choices?.finish) made.push(`with a ${choices.finish}`);
     if (choices?.elements.length) made.push(`decorated with ${choices.elements.join(', ')} elements`);
     const design = made.length ? ` The piece is ${made.join(', ')}: keep to these choices.` : '';

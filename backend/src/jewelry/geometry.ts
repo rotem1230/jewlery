@@ -2527,33 +2527,148 @@ function resampleClosed(curve: (u: number) => Vec3, count: number): { points: Ve
   return { points, length: total };
 }
 
+/** Today's cable chain (0.8 / 3.1): its link's length to its width, and the step from link to link. */
+const CABLE_LINK_RATIO = 4.4 / 3.1;
+const CABLE_PITCH_MM = 4.4 - 2 * 0.8;
+/** Today's cable link: 16 points round the link, 6 round the wire. */
+const CABLE_LINK_QUADS = 16 * 6;
+
+/** The tangent along a closed polyline at its `i`th point, and the side lying in the piece's plane. */
+function alongClosed(points: Vec3[], i: number): { tangent: Vec3; inPlane: Vec3 } {
+  const count = points.length;
+  const tangent = norm(sub(points[(i + 1) % count], points[(i - 1 + count) % count]));
+  return { tangent, inPlane: norm(cross([0, 0, 1], tangent)) };
+}
+
 /**
- * A cable chain along a closed curve in the XY plane: oval links, each turned a quarter turn
- * from the last so they interlock.
+ * A chain along a closed curve in the XY plane, in its style (the client's notes of 7.12, note 11).
+ * Its links are drawn no finer than today's cable for each mm of chain, so that no chain weighs
+ * more triangles than today's of the same length, give or take the rounding of the link count; a
+ * cable chain 0.8 / 3.1 is today's chain to the vertex. Returns the links' centres.
  */
-function cableChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number): Vec3[] {
-  const wire = 0.8;
-  const linkLength = 4.4;
-  const linkWidth = 3.1;
-  const pitch = linkLength - 2 * wire;
+function chain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, style: JewelrySpec['chain']): Vec3[] {
+  const width = style.linkWidthMm;
+  const wire = style.wireMm;
+  if (style.style === 'ROPE') return ropeChain(metal, curve, lengthMm, width, wire);
+  if (style.style === 'SNAKE') return snakeChain(metal, curve, lengthMm, width);
+  if (style.style === 'BALL') return ballChain(metal, curve, lengthMm, width);
+  // Links: oval, each turned a quarter turn from the last so they interlock (cable); oval and
+  // twisted to lie flat, tilted one way then the other (curb); square, a quarter turn from the
+  // last but each half way between flat and upright, so every link shows a square (box).
+  const boxLinks = style.style === 'BOX';
+  const linkLength = boxLinks ? width : style.style === 'CURB' ? width * 1.3 : width * CABLE_LINK_RATIO;
+  const pitch = boxLinks ? width * 0.65 : linkLength - 2 * wire;
   const count = Math.max(12, Math.round(lengthMm / pitch));
   const { points } = resampleClosed(curve, count);
+  // As many quads a link as today's cable has for each mm of its step.
+  const quads = CABLE_LINK_QUADS * (pitch / CABLE_PITCH_MM);
+  const radial = quads >= 12 * 6 ? 6 : 4;
+  const around = boxLinks ? 8 : Math.min(16, Math.max(6, Math.floor(quads / radial)));
+  const tilt = (boxLinks ? 45 : 30) * DEG;
   points.forEach((p, i) => {
-    const next = points[(i + 1) % count];
-    const prev = points[(i - 1 + count) % count];
-    const tangent = norm(sub(next, prev));
-    const inPlane = norm(cross([0, 0, 1], tangent));
-    const side: Vec3 = i % 2 === 0 ? inPlane : [0, 0, 1];
+    const { tangent, inPlane } = alongClosed(points, i);
+    const side: Vec3 =
+      style.style === 'CABLE'
+        ? i % 2 === 0
+          ? inPlane
+          : [0, 0, 1]
+        : norm(add(scale(inPlane, Math.cos(tilt)), scale([0, 0, 1], (i % 2 === 0 ? 1 : -1) * Math.sin(tilt))));
     const a = (linkLength - wire) / 2;
-    const b = (linkWidth - wire) / 2;
+    const b = (width - wire) / 2;
     const path: Vec3[] = [];
-    for (let s = 0; s < 16; s++) {
-      const u = (s / 16) * Math.PI * 2;
-      path.push(add(p, add(scale(tangent, Math.cos(u) * a), scale(side, Math.sin(u) * b))));
+    if (boxLinks) {
+      // A square with its corners cut, two points on each side.
+      const k = 0.6;
+      const corners: Array<[number, number]> = [[1, k], [k, 1], [-k, 1], [-1, k], [-1, -k], [-k, -1], [k, -1], [1, -k]];
+      corners.forEach(([x, y]) => path.push(add(p, add(scale(tangent, x * a), scale(side, y * b)))));
+    } else {
+      for (let s = 0; s < around; s++) {
+        const u = (s / around) * Math.PI * 2;
+        path.push(add(p, add(scale(tangent, Math.cos(u) * a), scale(side, Math.sin(u) * b))));
+      }
     }
-    tube(metal, path, wire / 2, 6, true);
+    tube(metal, path, wire / 2, radial, true);
   });
   return points;
+}
+
+/** A rope chain: three strands of the wire twisted round each other, one turn every three widths. */
+function ropeChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, width: number, wire: number): Vec3[] {
+  const twist = width * 3;
+  const turns = Math.max(6, Math.round(lengthMm / twist));
+  // Points a turn: as many as today's cable's triangles a mm allow three strands of 6 sides.
+  const perTurn = clamp(Math.floor((twist * CABLE_LINK_QUADS) / CABLE_PITCH_MM / (3 * 6)), 6, 12);
+  const { points } = resampleClosed(curve, turns * perTurn);
+  const radius = (width - wire) / 2;
+  for (let strand = 0; strand < 3; strand++) {
+    const path = points.map((p, i) => {
+      const { inPlane } = alongClosed(points, i);
+      const a = (i / perTurn) * Math.PI * 2 + (strand * Math.PI * 2) / 3;
+      return add(p, add(scale(inPlane, Math.cos(a) * radius), scale([0, 0, 1], Math.sin(a) * radius)));
+    });
+    tube(metal, path, wire / 2, 6, true);
+  }
+  return points;
+}
+
+/** A snake chain: one smooth round cord of the chain's width. */
+function snakeChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, width: number): Vec3[] {
+  const { points } = resampleClosed(curve, Math.max(48, Math.round(lengthMm / 0.6)));
+  tube(metal, points, width / 2, 12, true);
+  return points;
+}
+
+/** A ball chain: balls of the chain's width on a fine wire, their centres 1.3 widths apart. */
+function ballChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, width: number): Vec3[] {
+  const { points } = resampleClosed(curve, Math.max(12, Math.round(lengthMm / (width * 1.3))));
+  points.forEach((p) => sphere(metal, p, width / 2, 10));
+  const { points: wirePath } = resampleClosed(curve, points.length * 2);
+  tube(metal, wirePath, Math.max(0.2, width * 0.12), 6, true);
+  return points;
+}
+
+/**
+ * A chain's clasp at its top, where its two ends meet (`top`; the piece faces +Z), the client's
+ * notes of 7.12, note 6: a spring ring (today's, also when none is chosen), a lobster claw on a
+ * jump ring, or a toggle's ring with its bar across it.
+ */
+function chainClasp(metal: MeshBuilder, code: string | null, top: Vec3): void {
+  if (code === 'LOBSTER') {
+    torus(metal, add(top, [0, 1.2, 0]), [0, 1, 0], [0, 0, 1], 1.2, 0.35, 20);
+    // The claw: a teardrop 9 mm long, narrow at the jump ring, and its lever in front.
+    const centre = add(top, [0, 6.9, 0]);
+    const path: Vec3[] = [];
+    for (let i = 0; i < 24; i++) {
+      const t = (i / 24) * Math.PI * 2;
+      const half = 2.6 * (0.45 + 0.55 * ((1 - Math.cos(t)) / 2));
+      path.push(add(centre, [Math.sin(t) * half, -Math.cos(t) * 4.5, 0]));
+    }
+    tube(metal, path, 0.85, 8, true);
+    tube(metal, [add(centre, [1.5, -1.2, 0.85]), add(centre, [1.5, 1.6, 0.85])], 0.35, 6, false);
+    return;
+  }
+  if (code === 'TOGGLE') {
+    torus(metal, add(top, [0, 4.6, 0]), [1, 0, 0], [0, 1, 0], 3.4, 0.7, 32);
+    tube(metal, [add(top, [-6, 4.6, 1]), add(top, [6, 4.6, 1])], 0.75, 10, false);
+    return;
+  }
+  torus(metal, add(top, [0, 2.2, 0]), [1, 0, 0], [0, 1, 0], 2.2, 0.7, 28);
+}
+
+/**
+ * A stud's back on its post, 7–10 mm behind the face (`base`: the earring's centre; the post runs
+ * back along −Z), the client's notes of 7.12, note 6: a butterfly (a plate with its wings curled
+ * toward the ear) or a screw back (a flange and the turns of its thread). None when none is chosen.
+ */
+function studBack(metal: MeshBuilder, code: string | null, base: Vec3): void {
+  if (code === 'BUTTERFLY') {
+    box(metal, { origin: add(base, [0, 0, -9]), x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, [0, 0, 0], [3, 1.9, 0.2]);
+    torus(metal, add(base, [0, 0, -8.6]), [1, 0, 0], [0, 1, 0], 0.85, 0.3, 16);
+    [-1, 1].forEach((s) => torus(metal, add(base, [s * 1.7, 0, -8.1]), [1, 0, 0], [0, 0, 1], 0.75, 0.3, 16));
+  } else if (code === 'SCREW_BACK') {
+    torus(metal, add(base, [0, 0, -7.6]), [1, 0, 0], [0, 1, 0], 2, 0.45, 24);
+    for (let i = 0; i < 4; i++) torus(metal, add(base, [0, 0, -8.2 - i * 0.45]), [1, 0, 0], [0, 1, 0], 0.8, 0.3, 16);
+  }
 }
 
 /** A stone in a head (a bezel unless another is chosen) facing the viewer (+Z), centred on `centre`. */
@@ -2597,9 +2712,8 @@ function charm(set: PartSet, element: ElementSpec, anchor: Vec3, down: Vec3, siz
 }
 
 function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3, lengthMm: number, bottom: Vec3, top: Vec3, centre: Vec3): void {
-  cableChain(set.metal, curve, lengthMm);
-  // Spring-ring clasp at the top.
-  torus(set.metal, add(top, [0, 2.2, 0]), [1, 0, 0], [0, 1, 0], 2.2, 0.7, 28);
+  chain(set.metal, curve, lengthMm, spec.chain);
+  chainClasp(set.metal, spec.clasp, top);
 
   const pointAt = (angle: number) => {
     // Angles map onto the curve the way the studio places items around the piece.
@@ -2790,6 +2904,7 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
   if (spec.earrings.style === 'stud') {
     // Post behind the face, then a stone in its head, a shaped element, or a polished dome.
     tube(set.metal, [add(base, [0, 0, -0.5]), add(base, [0, 0, -11])], 0.45, 10, false);
+    studBack(set.metal, spec.clasp, base);
     if (main || spec.setting) {
       // The stone in its head, or the head chosen before its stone (the client's notes of 7.12).
       const size = stoneSize(main, 5);
