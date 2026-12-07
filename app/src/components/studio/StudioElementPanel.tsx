@@ -55,9 +55,10 @@ type StudioElementPanelProps = {
 const FREE_SIZE = { min: 3, max: 20 }
 
 /**
- * The elements tab, in clear sections (the client's notes of 23.11): the elements on the piece,
- * each with its own ✕ to remove it; the one chosen, to edit (text, style, size, place); then
- * adding one — a category, then an element of the sheet (or a picture of one's own).
+ * The elements tab, in clear sections (the client's notes of 23.11): adding one — a category,
+ * then an element of the sheet (or a picture of one's own) — first (notes of 7.12); the elements
+ * on the piece, each with its own ✕ to remove it; then the one chosen, to edit (text, style,
+ * size, place).
  */
 export function StudioElementPanel({
   itemType,
@@ -102,6 +103,39 @@ export function StudioElementPanel({
 
   return (
     <View style={styles.root}>
+      {/* First, so it stays in sight once an element is added and its editor opens (notes 2, 9 of 7.12). */}
+      <View style={styles.addSection}>
+        <Text style={styles.title}>{t('studioElementAddTitle')}</Text>
+        <Text style={styles.hint}>{t('studioElementAddSteps')}</Text>
+        <Text style={styles.hint}>{t('studioElementDragHint')}</Text>
+        <StudioChips
+          items={ELEMENT_CATEGORIES.map((c) => ({ id: c.code, label: en ? c.labelEn : c.labelHe, selected: c.code === category }))}
+          onSelect={(id) => setCategory(id as ElementCategory)}
+        />
+        <View style={styles.addRow}>
+          {inCategory.map((def) => (
+            <DraggableAddChip
+              key={def.code}
+              id={def.code}
+              label={`+ ${en ? def.labelEn : def.labelHe}`}
+              disabled={atMax}
+              onAdd={() => {
+                onAdd(def.code)
+                onSelect(elements.length)
+              }}
+              onDragStart={() => onDragStart?.(def.code)}
+              onDragMove={(x, y) => onDragMove?.(x, y)}
+              onDragEnd={(x, y) => onDragEnd?.(x, y)}
+              onDragCancel={() => onDragCancel?.()}
+            />
+          ))}
+        </View>
+        <Pressable onPress={onUpload} disabled={atMax} accessibilityRole="button">
+          <Text style={[styles.upload, atMax && styles.off]}>{t('studioUploadElement')}</Text>
+        </Pressable>
+        <Text style={styles.hint}>{t('studioCatalogLimit').replace('{{count}}', String(STUDIO_MAX_ELEMENTS))}</Text>
+      </View>
+
       <Text style={styles.title}>{t('studioElementsInPiece')}</Text>
       {elements.length === 0 ? (
         <Text style={styles.hint}>{t('studioElementsEmpty')}</Text>
@@ -168,37 +202,6 @@ export function StudioElementPanel({
         />
       ) : null}
 
-      <View style={styles.addSection}>
-        <Text style={styles.title}>{t('studioElementAddTitle')}</Text>
-        <Text style={styles.hint}>{t('studioElementAddSteps')}</Text>
-        <Text style={styles.hint}>{t('studioElementDragHint')}</Text>
-        <StudioChips
-          items={ELEMENT_CATEGORIES.map((c) => ({ id: c.code, label: en ? c.labelEn : c.labelHe, selected: c.code === category }))}
-          onSelect={(id) => setCategory(id as ElementCategory)}
-        />
-        <View style={styles.addRow}>
-          {inCategory.map((def) => (
-            <DraggableAddChip
-              key={def.code}
-              id={def.code}
-              label={`+ ${en ? def.labelEn : def.labelHe}`}
-              disabled={atMax}
-              onAdd={() => {
-                onAdd(def.code)
-                onSelect(elements.length)
-              }}
-              onDragStart={() => onDragStart?.(def.code)}
-              onDragMove={(x, y) => onDragMove?.(x, y)}
-              onDragEnd={(x, y) => onDragEnd?.(x, y)}
-              onDragCancel={() => onDragCancel?.()}
-            />
-          ))}
-        </View>
-        <Pressable onPress={onUpload} disabled={atMax} accessibilityRole="button">
-          <Text style={[styles.upload, atMax && styles.off]}>{t('studioUploadElement')}</Text>
-        </Pressable>
-        <Text style={styles.hint}>{t('studioCatalogLimit').replace('{{count}}', String(STUDIO_MAX_ELEMENTS))}</Text>
-      </View>
     </View>
   )
 }
@@ -401,10 +404,10 @@ const styles = StyleSheet.create({
   itemRemoveMark: { fontSize: 11, color: colors.brand, fontWeight: '700' },
   addSection: {
     gap: 8,
-    marginTop: 4,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: colors.borderSubtle,
+    marginBottom: 4,
+    paddingBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.borderSubtle,
   },
   editor: { gap: 8 },
   row: {

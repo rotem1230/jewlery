@@ -7,6 +7,7 @@ import { StudioSettingPanel } from '../src/components/studio/StudioSettingPanel'
 import { StudioStonePanel } from '../src/components/studio/StudioStonePanel'
 import { placementFromMessage, StudioViewer } from '../src/components/studio/StudioViewer'
 import { StudioSizePanel } from '../src/components/studio/StudioSizePanel'
+import { StudioSlider } from '../src/components/studio/StudioSlider'
 import { ELEMENTS, ELEMENT_CATEGORIES } from '../src/lib/jewelryCatalog.generated'
 import {
   addElement,
@@ -242,7 +243,7 @@ describe('the elements tab', () => {
     expect(elements[1].variant).toBe('SINGLE')
   })
 
-  it('clear sections: the elements on the piece (each with its own remove), then adding one; plain slider names', async () => {
+  it('clear sections: adding one, the elements on the piece (each with its own remove); plain slider names', async () => {
     let elements: StudioElement[] = addElement('RING', addElement('RING', [], { elementCode: 'HEART' }, 3), { elementCode: 'STAR' }, 3)
     const onChange = jest.fn((next: StudioElement[]) => {
       elements = next
@@ -541,6 +542,35 @@ describe('drag & drop and duplicate in the elements tab (1.12)', () => {
   const tap = (code: string) => fireGestureHandler(getByGestureTestId(`studio-add-tap-${code}`))
   const drag = (code: string, events: Array<Record<string, number>>) => fireGestureHandler(getByGestureTestId(`studio-add-drag-${code}`), events)
 
+  it('the add section comes before the list and the editor (notes 2, 9 of 7.12)', async () => {
+    const tree = await render(<StudioElementPanel {...panelProps()} itemType="NECKLACE" elements={[heart]} selected={0} />)
+    const all = tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join(''))
+    const add = all.indexOf('הוספת אלמנט')
+    expect(add).toBeGreaterThanOrEqual(0)
+    // Before the list of the piece's elements and the chosen one's editor (its duplicate button).
+    expect(add).toBeLessThan(all.indexOf('האלמנטים בתכשיט'))
+    expect(add).toBeLessThan(all.indexOf('שכפול'))
+  })
+
+  it('with one element on any piece, another can be added, the same or a different one (notes 2, 9 of 7.12)', async () => {
+    const other = ELEMENTS.find((def) => def.category === ELEMENT_CATEGORIES[0].code && def.code !== first.code)!
+    for (const itemType of ['RING', 'NECKLACE', 'EARRINGS', 'BRACELET'] as const) {
+      let elements: StudioElement[] = addElement(itemType, [], { elementCode: first.code }, 3)
+      const props = panelProps()
+      // What the screen does with an added element.
+      const onAdd = jest.fn((elementCode: string) => {
+        elements = addElement(itemType, elements, { elementCode }, 3)
+      })
+      const tree = await render(<StudioElementPanel {...props} itemType={itemType} onAdd={onAdd} elements={elements} selected={0} />)
+      act(() => tap(first.code))
+      await act(async () => {
+        tree.update(rooted(<StudioElementPanel {...props} itemType={itemType} onAdd={onAdd} elements={elements} selected={1} />))
+      })
+      act(() => tap(other.code))
+      expect([itemType, elements.map((element) => element.elementCode)]).toEqual([itemType, [first.code, first.code, other.code]])
+    }
+  })
+
   it('the chosen element has a duplicate button beside remove, off at the most elements', async () => {
     const props = panelProps()
     const tree = await render(<StudioElementPanel {...props} elements={[heart]} selected={0} />)
@@ -679,5 +709,39 @@ describe("an earring's further stone moves up / down and left / right (the clien
     const at = earringXY({ angleDeg: moved.angleDeg!, offsetMm: moved.offsetMm })
     expect(at.yMm).toBeCloseTo(4, 0)
     expect(Math.abs(at.xMm + 2.1)).toBeLessThan(0.15)
+  })
+})
+
+describe('a slider in the scrolling panel (notes 2, 9 of 7.12)', () => {
+  const track = (tree: ReactTestRenderer) => tree.root.find((node) => node.props.accessibilityRole === 'adjustable' && node.props.onResponderGrant)
+  const at = (pageX: number, pageY: number) => ({ nativeEvent: { pageX, pageY } })
+  const sliderOf = (onChange: (value: number) => void) => (
+    <StudioSlider label="גודל" valueLabel="5" value={5} min={0} max={10} step={1} onChange={onChange} />
+  )
+
+  it('a vertical swipe that starts on a slider lets the panel scroll, without moving the slider', async () => {
+    const onChange = jest.fn()
+    const tree = await render(sliderOf(onChange))
+    act(() => track(tree).props.onResponderGrant(at(100, 100)))
+    act(() => track(tree).props.onResponderMove(at(103, 140)))
+    expect(onChange).not.toHaveBeenCalled()
+    expect(track(tree).props.onResponderTerminationRequest()).toBe(true)
+  })
+
+  it('a sideways drag moves the slider and keeps it: the panel does not take it (the notes of 23.11)', async () => {
+    const onChange = jest.fn()
+    const tree = await render(sliderOf(onChange))
+    act(() => track(tree).props.onResponderGrant(at(100, 100)))
+    act(() => track(tree).props.onResponderMove(at(60, 104)))
+    expect(onChange).toHaveBeenCalled()
+    expect(track(tree).props.onResponderTerminationRequest()).toBe(false)
+  })
+
+  it('a tap on the track sets the value where it lands', async () => {
+    const onChange = jest.fn()
+    const tree = await render(sliderOf(onChange))
+    act(() => track(tree).props.onResponderGrant(at(100, 100)))
+    act(() => track(tree).props.onResponderRelease(at(100, 100)))
+    expect(onChange).toHaveBeenCalledTimes(1)
   })
 })
