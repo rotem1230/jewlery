@@ -49,6 +49,16 @@ export async function pickTryOnPhoto(): Promise<LocalFile | null> {
   )
 }
 
+/**
+ * A try-on photo taken there and then with the system camera (the notes of 7.12, note 4), scaled
+ * like a picked one. Not saved to the gallery: it is for the try-on only. Null when cancelled.
+ */
+export async function takeTryOnPhoto(): Promise<LocalFile | null> {
+  return firstAsset(
+    await launchCamera({ ...PICKER_OPTIONS, maxWidth: TRY_ON_PHOTO_SIDE, maxHeight: TRY_ON_PHOTO_SIDE, saveToPhotos: false }),
+  )
+}
+
 /** System camera; null when cancelled, throws on real errors. */
 export async function takeChatPhoto(): Promise<LocalFile | null> {
   return firstAsset(await launchCamera({ ...PICKER_OPTIONS, saveToPhotos: true }))

@@ -96,7 +96,7 @@ jest.mock('../src/lib/pendingAiJobs', () => ({
   rememberPendingAiJob: jest.fn(),
   takeFinishedAiJob: jest.fn(async () => null),
 }))
-jest.mock('../src/lib/chatAttachments', () => ({ pickChatPhoto: jest.fn(), pickTryOnPhoto: jest.fn() }))
+jest.mock('../src/lib/chatAttachments', () => ({ pickChatPhoto: jest.fn(), pickTryOnPhoto: jest.fn(), takeTryOnPhoto: jest.fn() }))
 jest.mock('../src/store/hooks', () => ({
   useAppSelector: (select: (state: unknown) => unknown) => select({ auth: { accessToken: 'token-1' } }),
 }))
@@ -491,10 +491,28 @@ describe('the try-on and the export say what they do (notes of 24.11)', () => {
     // Again, and on: now the photo is asked for.
     await press(tree, 'הדמיה')
     await act(async () => {
-      alertButtons(1).find((b) => b.text === 'לצילום / בחירת תמונה')!.onPress!()
+      alertButtons(1).find((b) => b.text === 'בחירה מהגלריה')!.onPress!()
       await settle()
     })
     expect(pickTryOnPhoto).toHaveBeenCalledTimes(1)
+  })
+
+  it('the try-on intro offers the camera, the gallery and cancel (note 4 of 7.12)', async () => {
+    const { getFeatureFlags } = jest.requireMock('../src/api/visualization') as { getFeatureFlags: jest.Mock }
+    const { getMyEntitlements } = jest.requireMock('../src/api/subscriptions') as { getMyEntitlements: jest.Mock }
+    const { pickTryOnPhoto, takeTryOnPhoto } = jest.requireMock('../src/lib/chatAttachments') as { pickTryOnPhoto: jest.Mock; takeTryOnPhoto: jest.Mock }
+    getFeatureFlags.mockResolvedValue({ phase2_visualization: true })
+    getMyEntitlements.mockResolvedValue(['personal_visualization'])
+    takeTryOnPhoto.mockResolvedValue(null)
+    const tree = await renderStudio()
+    await press(tree, 'הדמיה')
+    expect(alertButtons(0).map((b) => b.text)).toEqual(['ביטול', 'צילום במצלמה', 'בחירה מהגלריה'])
+    await act(async () => {
+      alertButtons(0).find((b) => b.text === 'צילום במצלמה')!.onPress!()
+      await settle()
+    })
+    expect(takeTryOnPhoto).toHaveBeenCalledTimes(1)
+    expect(pickTryOnPhoto).not.toHaveBeenCalled()
   })
 
   it('the export says what an STL and an HD image are', async () => {

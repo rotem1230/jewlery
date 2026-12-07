@@ -40,7 +40,7 @@ import {
 import { deleteUpload, uploadChatFile } from '@/src/api/uploads'
 import { linkForUpload, mediaUrl } from '@/src/lib/media'
 import { attachedAiJob, rememberPendingAiJob, takeFinishedAiJob } from '@/src/lib/pendingAiJobs'
-import { pickChatPhoto, pickTryOnPhoto } from '@/src/lib/chatAttachments'
+import { pickChatPhoto, pickTryOnPhoto, takeTryOnPhoto } from '@/src/lib/chatAttachments'
 import { apiErrorCode, parseApiError } from '@/src/lib/api'
 import { aiQuotaMessage } from '@/src/lib/plans'
 import { isDesignReadOnly } from '@/src/lib/designActions'
@@ -815,21 +815,23 @@ export function DesignStudioScreen() {
       return
     }
     // First say what the photo is for: the piece is shown on the designer's own hand / ear / neck
-    // (the client's notes of 24.11: a request for a photo came with no explanation).
-    const proceed = await new Promise<boolean>((resolve) =>
+    // (the client's notes of 24.11: a request for a photo came with no explanation), and let them
+    // take it there and then or pick one (the notes of 7.12, note 4).
+    const source = await new Promise<'camera' | 'gallery' | null>((resolve) =>
       Alert.alert(
         t('studioTryOnIntroTitle'),
         t(TRY_ON_INTRO[itemType]),
         [
-          { text: t('cancel'), style: 'cancel', onPress: () => resolve(false) },
-          { text: t('studioTryOnIntroCta'), onPress: () => resolve(true) },
+          { text: t('cancel'), style: 'cancel', onPress: () => resolve(null) },
+          { text: t('studioTryOnCamera'), onPress: () => resolve('camera') },
+          { text: t('studioTryOnGallery'), onPress: () => resolve('gallery') },
         ],
-        { cancelable: true, onDismiss: () => resolve(false) },
+        { cancelable: true, onDismiss: () => resolve(null) },
       ),
     )
-    if (!proceed) return
+    if (!source) return
     try {
-      const file = await pickTryOnPhoto()
+      const file = source === 'camera' ? await takeTryOnPhoto() : await pickTryOnPhoto()
       if (!file) return
       setBusy(true)
       const upload = await uploadChatFile(file)
