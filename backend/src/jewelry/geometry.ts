@@ -638,6 +638,93 @@ function onShank(spec: JewelrySpec, angle: number, z: number, halfMm: number): n
   return best.c + clamp(z - best.c, -room, room);
 }
 
+/** The lowest a half-round band's edge comes, a part of its thickness (the client's notes of 7.12, note 3). */
+const HALF_ROUND_EDGE = 0.3;
+/** How far along the ring a half-round band takes to rise from its curve to the flat seat under a head. */
+const SEAT_BLEND_RAD = 35 * DEG;
+/** How much of a band's width the flat seat under a head takes (its edges stay rounded). */
+const SEAT_FLAT = 0.85;
+
+/**
+ * A band of the shank at some angle: its middle across the ring (`c`) and half width; and the curve
+ * a half-round band's top follows there: its middle, half width, and `flat` mm each side of the
+ * middle that stay flat.
+ */
+interface BandStrip {
+  c: number;
+  half: number;
+  domeC: number;
+  domeHalf: number;
+  flat: number;
+}
+
+/** A half-round band's outer radius `dz` mm across from its curve's middle. */
+function domeRadius(ri: number, t: number, dz: number, half: number, flat: number): number {
+  const room = half - flat;
+  const u = room > 1e-6 ? Math.max(0, Math.abs(dz) - flat) / room : Math.abs(dz) > half ? Infinity : 0;
+  return ri + t * Math.max(HALF_ROUND_EDGE, Math.sqrt(Math.max(0, 1 - u * u)));
+}
+
+/**
+ * The bands of a half-round shank at each angle (one, two / three side by side, a split shank's two
+ * arms). The top is flat under a band setting's stones (the whole width under a scalloped edge), and
+ * rises to a flat seat under the head, so the head stands as on a flat band. A split shank's arms,
+ * while they overlap, are one band under one curve; as they part each takes its own.
+ */
+function bandCurve(spec: JewelrySpec): (angle: number) => BandStrip[] {
+  const w = spec.ring.bandWidthMm;
+  const ro = spec.ring.innerDiameterMm / 2 + spec.ring.bandThicknessMm;
+  const layout = spec.setting ? ringLayout(spec) : null;
+  const head = layout ? layout.headAngle : null;
+  const full = layout ? (layout.headHalfMm + 0.8) / ro : 0;
+  const seat = (angle: number) => {
+    if (head == null) return 0;
+    const d = Math.abs(Math.atan2(Math.sin(angle - head), Math.cos(angle - head)));
+    const x = clamp(1 - (d - full) / SEAT_BLEND_RAD, 0, 1);
+    return x * x * (3 - 2 * x);
+  };
+  let underStones = 0;
+  const band = spec.band;
+  if (band) {
+    const wall = bandWallMm(band.stoneMm);
+    const rowsWidth = band.rows * band.stoneMm + (band.rows - 1) * wall;
+    underStones = band.code === 'BAND_SCALLOP' ? w / 2 : Math.min(w / 2, rowsWidth / 2 + wall + 0.1);
+  }
+  if (spec.ring.shankStyle === 'SPLIT') {
+    const s = splitShank(spec);
+    const top = headAngleOf(spec);
+    const half = s.armWidth / 2;
+    return (angle) => {
+      const c = s.base + s.spread * splitAmount(angle, top, s.spanRad);
+      const k = clamp((c - half) / half, 0, 1);
+      const domeHalf = (1 - k) * (c + half) + k * half;
+      const flat = seat(angle) * domeHalf * SEAT_FLAT;
+      return [-1, 1].map((side) => ({ c: side * c, half, domeC: side * k * c, domeHalf, flat }));
+    };
+  }
+  const centres = shankCentresMm(spec);
+  return (angle) => {
+    const flat = Math.max(underStones, seat(angle) * (w / 2) * SEAT_FLAT);
+    return centres.map((c) => ({ c, half: w / 2, domeC: c, domeHalf: w / 2, flat }));
+  };
+}
+
+/**
+ * The ring's outer radius `z` mm across it at `angle` round it: the top of the band there. A flat
+ * band's is the same everywhere; a half-round band's curves down toward its edges.
+ */
+export function outerRadiusAt(spec: JewelrySpec, z: number, angle: number): number {
+  const ri = spec.ring.innerDiameterMm / 2;
+  const t = spec.ring.bandThicknessMm;
+  if (spec.ring.profile !== 'HALF_ROUND') return ri + t;
+  const strips = bandCurve(spec)(angle);
+  let best = strips[0];
+  strips.forEach((strip) => {
+    if (Math.abs(z - strip.c) < Math.abs(z - best.c)) best = strip;
+  });
+  return domeRadius(ri, t, z - best.domeC, best.domeHalf, best.flat);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Vector helpers
 // ---------------------------------------------------------------------------------------------
@@ -861,6 +948,31 @@ function roundedRect(r0: number, r1: number, h0: number, h1: number, corner: num
   corners.forEach(([cx, cy, start]) => {
     for (let k = 0; k <= steps; k++) {
       const a = start + (k / steps) * (Math.PI / 2);
+      points.push([cx + Math.cos(a) * c, cy + Math.sin(a) * c]);
+    }
+  });
+  return points;
+}
+
+/**
+ * A half-round band's section from h0 to h1 across the ring, in the order `roundedRect` gives: its
+ * top on the strip's curve (points closer near the edges, where it bends most), the inside flat with
+ * a small round on its corners.
+ */
+function halfRoundSection(ri: number, t: number, h0: number, h1: number, strip: BandStrip, steps: number): P2[] {
+  const points: P2[] = [];
+  for (let k = 0; k <= steps; k++) {
+    const z = (h0 + h1) / 2 - ((h1 - h0) / 2) * Math.cos((k / steps) * Math.PI);
+    points.push([domeRadius(ri, t, z - strip.domeC, strip.domeHalf, strip.flat), z]);
+  }
+  const c = Math.min(t * 0.12, (h1 - h0) / 4);
+  const corners: Array<[number, number, number]> = [
+    [ri + c, h1 - c, Math.PI / 2],
+    [ri + c, h0 + c, Math.PI],
+  ];
+  corners.forEach(([cx, cy, start]) => {
+    for (let k = 0; k <= 3; k++) {
+      const a = start + (k / 3) * (Math.PI / 2);
       points.push([cx + Math.cos(a) * c, cy + Math.sin(a) * c]);
     }
   });
@@ -2282,6 +2394,20 @@ function sweepBand(mesh: MeshBuilder, segments: number, sectionAt: (angle: numbe
 function buildShank(spec: JewelrySpec, set: PartSet, ri: number, ro: number): void {
   const w = spec.ring.bandWidthMm;
   const t = spec.ring.bandThicknessMm;
+  if (spec.ring.profile === 'HALF_ROUND') {
+    // Swept round the finger: the section changes where the band rises to the head's seat.
+    const strips = bandCurve(spec);
+    const count = strips(0).length;
+    // A split shank's arms are narrow: fewer steps over their tops keep the ring as light as a flat one.
+    const steps = spec.ring.shankStyle === 'SPLIT' ? 12 : 16;
+    for (let i = 0; i < count; i++) {
+      sweepBand(set.metal, 160, (a) => {
+        const strip = strips(a)[i];
+        return halfRoundSection(ri, t, strip.c - strip.half, strip.c + strip.half, strip, steps);
+      });
+    }
+    return;
+  }
   if (spec.ring.shankStyle === 'SPLIT') {
     const s = splitShank(spec);
     const top = headAngleOf(spec);
@@ -2361,20 +2487,23 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
   layout.accents.forEach(({ stone, size, angle: a }) => {
     const radial: Vec3 = [Math.cos(a), Math.sin(a), 0];
     const z = shank === 'SINGLE' ? clamp(stone.offsetMm, -Math.max(0, w / 2 - size / 2 - 0.2), Math.max(0, w / 2 - size / 2 - 0.2)) : onShank(spec, a, stone.offsetMm, size / 2 + 0.2);
-    const origin = add(scale(radial, ro - size * 0.1), [0, 0, z]);
+    // On the band's top where it is (a half-round band's curves down toward its edges).
+    const top = outerRadiusAt(spec, z, a);
+    const origin = add(scale(radial, top - size * 0.1), [0, 0, z]);
     const frame = turnFrame(frameFromUp(origin, radial, [0, 0, 1]), stone.rotationDeg);
     gem(set.stone(stone.color, stone.opaque), frame, stone.shape, size);
     // A thin bezel rim holds the flush-set stone.
-    torus(set.metal, add(scale(radial, ro + 0.02), [0, 0, z]), [0, 0, 1], norm(cross(radial, [0, 0, 1])), size / 2 + 0.16, 0.22, 24);
+    torus(set.metal, add(scale(radial, top + 0.02), [0, 0, z]), [0, 0, 1], norm(cross(radial, [0, 0, 1])), size / 2 + 0.16, 0.22, 24);
   });
 
   layout.elements.forEach(({ element, size, angle: a }, index) => {
     // An element put on another is drawn on it, below.
     if (!standsAlone(element)) return;
     const z = shank === 'SINGLE' ? clamp(element.offsetMm, -w / 2, w / 2) : onShank(spec, a, element.offsetMm, 0);
+    const top = outerRadiusAt(spec, z, a);
     set.element(index, () => {
-      bandElement(set.metal, element, size, ro, a, z);
-      nestOnBand(set, spec, index, size, ro, a, z);
+      bandElement(set.metal, element, size, top, a, z);
+      nestOnBand(set, spec, index, size, top, a, z);
     });
   });
 }

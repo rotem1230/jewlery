@@ -1,5 +1,5 @@
-import { SETTINGS } from './catalog';
-import { buildJewelry, earringItemOffset, ringLayout, specFromParameters, JewelryModel, Vec3 } from './geometry';
+import { RING_TOP_DEG, SETTINGS } from './catalog';
+import { buildJewelry, earringItemOffset, outerRadiusAt, ringLayout, specFromParameters, JewelryModel, Vec3 } from './geometry';
 
 /** The client's notes of 7.12.2026. */
 
@@ -375,5 +375,145 @@ describe('the spec reads the new choices in "gold" (notes 3, 6, 11)', () => {
     expect(specFromParameters('EARRINGS', { size: { earringStyleCode: 'drop' }, metal: { claspCode: 'BUTTERFLY' } }).clasp).toBeNull();
     expect(specFromParameters('EARRINGS', { metal: { claspCode: 'LOBSTER' } }).clasp).toBeNull();
     expect(specFromParameters('RING', { metal: { claspCode: 'LOBSTER' } }).clasp).toBeNull();
+  });
+});
+
+describe('a half-round shank (note 3)', () => {
+  const ring = (profile: string | undefined, shankStyle = 'SINGLE', more: Record<string, unknown> = {}) => ({
+    size: { standard: 'IL', sizeCode: '54', bandWidthMm: 4, shankStyle },
+    metal: profile ? { metalCode: 'YELLOW_GOLD', shankProfile: profile } : { metalCode: 'YELLOW_GOLD' },
+    ...more,
+  });
+  const radius = (p: ArrayLike<number>, i: number) => Math.hypot(p[i], p[i + 1]);
+  const angleOf = (p: ArrayLike<number>, i: number) => Math.atan2(p[i + 1], p[i]);
+  const same = (a: ArrayLike<number>, b: ArrayLike<number>) => a.length === b.length && Array.from(a).every((v, i) => v === b[i]);
+  const headed = { stones: [{ stoneCode: 'DIAMOND', sizeMm: 6 }], setting: { headCode: 'BEZEL' } };
+  const paved = { setting: { band: { settingCode: 'PAVE', stoneCode: 'DIAMOND', stoneSizeMm: 1, rows: 2 } } };
+  /** Where the stones (or one element's metal) are: the middle of their vertices. */
+  const middle = (p: ArrayLike<number>, idx: ArrayLike<number>, from = 0, count = idx.length / 3) => {
+    const m = [0, 0, 0];
+    for (let i = from * 3; i < (from + count) * 3; i++) for (let k = 0; k < 3; k++) m[k] += p[idx[i] * 3 + k] / (count * 3);
+    return m;
+  };
+
+  it("a flat band is today's, to the vertex", () => {
+    for (const more of [{}, headed, paved]) {
+      for (const shank of ['SINGLE', 'SPLIT', 'TRIPLE']) {
+        const today = metalOf(build('RING', ring(undefined, shank, more))).mesh.positions;
+        const flat = metalOf(build('RING', ring('FLAT', shank, more))).mesh.positions;
+        expect([shank, Object.keys(more), same(flat, today)]).toEqual([shank, Object.keys(more), true]);
+      }
+    }
+    const spec = specFromParameters('RING', ring('FLAT'));
+    expect(outerRadiusAt(spec, 1.9, 0)).toBe(spec.ring.innerDiameterMm / 2 + spec.ring.bandThicknessMm);
+  });
+
+  it("a half-round band's top curves down to its edges; inside it stays flat", () => {
+    const spec = specFromParameters('RING', ring('HALF_ROUND'));
+    const ri = spec.ring.innerDiameterMm / 2;
+    const t = spec.ring.bandThicknessMm;
+    const w = spec.ring.bandWidthMm;
+    const p = metalOf(buildJewelry(spec)).mesh.positions;
+    let edge = 0;
+    let top = 0;
+    let lowest = Infinity;
+    let inside = 0;
+    for (let i = 0; i < p.length; i += 3) {
+      const r = radius(p, i);
+      const z = p[i + 2];
+      lowest = Math.min(lowest, r);
+      if (Math.abs(z) >= w / 2 - 1e-6) edge = Math.max(edge, r);
+      if (Math.abs(z) < 0.15) top = Math.max(top, r);
+      if (r < ri + 1e-6) inside = Math.max(inside, Math.abs(z));
+    }
+    expect(edge).toBeLessThanOrEqual(ri + 0.35 * t);
+    expect(top).toBeCloseTo(ri + t, 2);
+    expect(lowest).toBeGreaterThanOrEqual(ri - 1e-6);
+    // The inside is flat almost to the edges (a small round on its corners).
+    expect(inside).toBeGreaterThan(w / 2 - 0.15 * t);
+  });
+
+  it('every shank style curves the same way: no metal over the curve, the edges low', () => {
+    for (const shank of ['SINGLE', 'SPLIT', 'DOUBLE', 'TRIPLE']) {
+      const spec = specFromParameters('RING', ring('HALF_ROUND', shank));
+      const ri = spec.ring.innerDiameterMm / 2;
+      const t = spec.ring.bandThicknessMm;
+      const p = metalOf(buildJewelry(spec)).mesh.positions;
+      let over = 0;
+      let low = 0;
+      for (let i = 0; i < p.length; i += 3) {
+        const a = angleOf(p, i);
+        // The plate joining two / three bands on the top is flat, over them all.
+        if (Math.abs(Math.atan2(Math.sin(a - RING_TOP_DEG * (Math.PI / 180)), Math.cos(a - RING_TOP_DEG * (Math.PI / 180)))) < 0.5) continue;
+        const r = radius(p, i);
+        if (r > outerRadiusAt(spec, p[i + 2], a) + 1e-6) over++;
+        if (r > ri + 0.2 * t && r < ri + 0.5 * t) low++;
+      }
+      expect([shank, over]).toEqual([shank, 0]);
+      expect([shank, low > 100]).toEqual([shank, true]);
+    }
+  });
+
+  it('under the head the band rises to a flat seat: the head stands as on a flat band', () => {
+    const spec = specFromParameters('RING', ring('HALF_ROUND', 'SINGLE', headed));
+    const ro = spec.ring.innerDiameterMm / 2 + spec.ring.bandThicknessMm;
+    const head = ringLayout(spec).headAngle!;
+    for (const z of [0, 1, 1.6]) expect(outerRadiusAt(spec, z, head)).toBeCloseTo(ro, 9);
+    // Round the back of the ring it curves.
+    expect(outerRadiusAt(spec, 1.9, head + Math.PI)).toBeLessThan(ro - 0.4 * spec.ring.bandThicknessMm);
+    // The head's metal (after the band's) is the very same.
+    const bandOnly = (profile: string) => metalOf(build('RING', ring(profile))).mesh.positions.length;
+    const flat = metalOf(build('RING', ring('FLAT', 'SINGLE', headed))).mesh.positions;
+    const round = metalOf(build('RING', ring('HALF_ROUND', 'SINGLE', headed))).mesh.positions;
+    expect(same(Array.from(round).slice(bandOnly('HALF_ROUND')), Array.from(flat).slice(bandOnly('FLAT')))).toBe(true);
+  });
+
+  it('a half-round ring weighs about what a flat one does: under the cap, at most 5% more', () => {
+    const triangles = (m: JewelryModel) => m.parts.reduce((n, part) => n + part.mesh.indices.length / 3, 0);
+    const many = { stones: Array.from({ length: 12 }, () => ({ stoneCode: 'DIAMOND' })), elements: Array.from({ length: 6 }, () => ({ elementCode: 'STAR' })) };
+    expect(triangles(build('RING', { ...many, metal: { shankProfile: 'HALF_ROUND' } }))).toBeLessThan(60_000);
+    for (const shank of ['SINGLE', 'SPLIT', 'DOUBLE', 'TRIPLE']) {
+      const flat = triangles(build('RING', ring('FLAT', shank, many)));
+      const round = triangles(build('RING', ring('HALF_ROUND', shank, many)));
+      expect([shank, round <= flat * 1.05]).toEqual([shank, true]);
+    }
+  });
+
+  it("a band setting's stones keep a flat top under them; the band curves beyond", () => {
+    const spec = specFromParameters('RING', ring('HALF_ROUND', 'SINGLE', paved));
+    const ro = spec.ring.innerDiameterMm / 2 + spec.ring.bandThicknessMm;
+    // Two rows of 1 mm stones: 2.x mm across the middle stay flat.
+    expect(outerRadiusAt(spec, 1.1, Math.PI)).toBeCloseTo(ro, 9);
+    expect(outerRadiusAt(spec, 1.95, Math.PI)).toBeLessThan(ro - 0.3);
+  });
+
+  it('stones and elements on the band sit down on its curve', () => {
+    // No head: the stone is set in the band.
+    const more = {
+      setting: { headCode: 'NONE' },
+      stones: [{ stoneCode: 'RUBY', sizeMm: 1.5, placement: { angleDeg: 270, offsetMm: 0.8 } }],
+      elements: [{ elementCode: 'HEART', placement: { angleDeg: 230, offsetMm: -0.6 } }],
+    };
+    const flat = build('RING', ring('FLAT', 'SINGLE', more));
+    const round = build('RING', ring('HALF_ROUND', 'SINGLE', more));
+    const spec = specFromParameters('RING', ring('HALF_ROUND', 'SINGLE', more));
+    const ro = spec.ring.innerDiameterMm / 2 + spec.ring.bandThicknessMm;
+    // Moved straight in toward the finger by the curve's drop there (an element is bent round the
+    // band, a little tighter on a smaller radius: to a hundredth of a mm).
+    const moved = (a: number[], b: number[], angle: number, z: number, digits: number) => {
+      const drop = ro - outerRadiusAt(spec, z, angle);
+      expect(drop).toBeGreaterThan(0.05);
+      expect(a[0] - b[0]).toBeCloseTo(drop * Math.cos(angle), digits);
+      expect(a[1] - b[1]).toBeCloseTo(drop * Math.sin(angle), digits);
+      expect(a[2] - b[2]).toBeCloseTo(0, digits);
+    };
+    const stoneOf = (m: JewelryModel) => m.parts.find((part) => part.material === 'stone')!.mesh;
+    moved(middle(stoneOf(flat).positions, stoneOf(flat).indices), middle(stoneOf(round).positions, stoneOf(round).indices), 270 * (Math.PI / 180), 0.8, 6);
+    const element = (m: JewelryModel) => {
+      const metal = metalOf(m);
+      const range = metal.elementRanges!.find((r) => r.index === 0)!;
+      return middle(metal.mesh.positions, metal.mesh.indices, range.start, range.count);
+    };
+    moved(element(flat), element(round), 230 * (Math.PI / 180), -0.6, 2);
   });
 });
