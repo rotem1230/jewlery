@@ -24,6 +24,7 @@
     "@reduxjs/toolkit": "^2.12.0",
     "clsx": "^2.1.1",
     "expo": "~57.0.0",
+    "expo-asset": "57.0.22",
     "expo-updates": "~57.0.29",
     "lucide-react-native": "^1.28.0",
     "nativewind": "^4.2.6",
