@@ -12,9 +12,11 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('lucide-react-native', () => new Proxy({}, { get: (_target, key) => (key === '__esModule' ? false : () => null) }))
 
 const mockNavigation = { navigate: jest.fn(), goBack: jest.fn() }
+/** The piece the wizard is choosing a size for (a ring unless a test says otherwise). */
+const mockRoute = { params: { category: 'ring' } }
 jest.mock('@react-navigation/native', () => ({
   useNavigation: () => mockNavigation,
-  useRoute: () => ({ key: 'SizeSelect', name: 'SizeSelect', params: { category: 'ring' } }),
+  useRoute: () => ({ key: 'SizeSelect', name: 'SizeSelect', params: mockRoute.params }),
 }))
 jest.mock('../src/api/masterData', () => ({
   CATEGORY_CODE: { ring: 'RING', necklace: 'NECKLACE', bracelet: 'BRACELET', earrings: 'EARRINGS' },
@@ -102,5 +104,34 @@ describe('choosing a ring size (notes of 23.11)', () => {
   it('the metal is chosen in the design studio, right after the band width', async () => {
     const tree = await render()
     expect(texts(tree)).not.toContain(t('designMetalLabel'))
+  })
+})
+
+describe('choosing a bracelet size (the meeting of 7.12, note 15)', () => {
+  beforeEach(() => {
+    mockRoute.params = { category: 'bracelet' }
+  })
+  afterEach(() => {
+    mockRoute.params = { category: 'ring' }
+  })
+
+  it('offers ready sizes, like the ring and the necklace; one fills in the wrist', async () => {
+    const tree = await render()
+    for (const cm of ['15', '16', '17', '18', '19']) expect(() => pressable(tree, `${cm} ${t('sizeCm')}`)).not.toThrow()
+    await act(async () => pressable(tree, `18 ${t('sizeCm')}`).props.onPress())
+    const input = tree.root.find((node) => node.type === TextInput && node.props.keyboardType === 'decimal-pad')
+    expect(input.props.value).toBe('18')
+    expect(pressable(tree, `18 ${t('sizeCm')}`).props.accessibilityState).toEqual({ selected: true })
+    await continueToStudio(tree)
+    expect(createWizardDesign).toHaveBeenCalledWith('bracelet', t('categoryBracelet'), { size: { wristCircumferenceCm: 18 } })
+  })
+
+  it('a wrist of one\'s own can still be typed in', async () => {
+    const tree = await render()
+    const input = tree.root.find((node) => node.type === TextInput && node.props.keyboardType === 'decimal-pad')
+    await act(async () => input.props.onChangeText('17.5'))
+    expect(pressable(tree, `17 ${t('sizeCm')}`).props.accessibilityState).toEqual({ selected: false })
+    await continueToStudio(tree)
+    expect(createWizardDesign).toHaveBeenCalledWith('bracelet', t('categoryBracelet'), { size: { wristCircumferenceCm: 17.5 } })
   })
 })

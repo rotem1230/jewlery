@@ -15,6 +15,7 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { HomeHeader } from '@/src/components/home/HomeHeader'
 import { CheckerBackdrop } from '@/src/components/home/CheckerBackdrop'
 import { Button } from '@/src/components/ui/Button'
+import { FilterChip } from '@/src/components/designs/FilterChip'
 import { colors } from '@/src/theme/tokens'
 import { useTranslation, type TranslationKey } from '@/src/i18n'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
@@ -46,6 +47,9 @@ type Route = RouteProp<HomeStackParamList, 'SizeSelect'>
 /** PRD necklace styles (Choker / Princess / Matinee / Opera), one length each. */
 const NECKLACE_LENGTHS = NECKLACE_STYLES.map((style) => String(style.lengthCm))
 const DEFAULT_NECKLACE_LENGTH = String(NECKLACE_STYLES.find((style) => style.code === 'PRINCESS')?.lengthCm ?? 45)
+
+/** Ready wrist sizes (cm), like the ring's and the necklace's (the meeting of 7.12); one fills the field. */
+const BRACELET_WRIST_PRESETS = ['15', '16', '17', '18', '19'] as const
 
 const CATEGORY_TITLE_KEY: Record<'ring' | 'necklace' | 'bracelet', TranslationKey> = {
   ring: 'categoryRing',
@@ -170,6 +174,16 @@ export function SizeSelectScreen() {
             <View style={styles.braceletCard}>
               <Text style={styles.braceletTitle}>{t('sizeBraceletTitle')}</Text>
               <Text style={styles.braceletSubtitle}>{t('sizeBraceletSubtitle')}</Text>
+              <View style={styles.braceletPresets}>
+                {BRACELET_WRIST_PRESETS.map((cm) => (
+                  <FilterChip
+                    key={cm}
+                    label={`${cm} ${t('sizeCm')}`}
+                    selected={parseFloat(wristCm.replace(',', '.')) === Number(cm)}
+                    onPress={() => setWristCm(cm)}
+                  />
+                ))}
+              </View>
               <View style={styles.braceletInputRow}>
                 <Text style={styles.braceletUnit}>{t('sizeCm')}</Text>
                 <TextInput
@@ -483,6 +497,14 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: 'center',
     writingDirection: 'rtl',
+  },
+  // Laid out by hand from the right (layout RTL is off), like the other chip rows.
+  braceletPresets: {
+    width: '100%',
+    flexDirection: 'row-reverse',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
   },
   braceletInputRow: {
     width: '100%',
