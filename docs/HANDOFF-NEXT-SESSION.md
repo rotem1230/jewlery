@@ -145,6 +145,8 @@ EAS_NO_VCS=1 eas build:view <build-id> --json
 | **Android APK (11.11)** — אותו קוד | https://expo.dev/artifacts/eas/Wmfp-VHYSXUbsthu9szYfGhSTv3PUykiCptgnhl2ViU.apk (build `4c3fde67`) |
 | **iOS #15 (23.11)** — הערות הלקוחה | נבנה (build `ae818ccf`), **לא הועלה ל-TestFlight**. להעלאה: `EAS_NO_VCS=1 eas submit -p ios --id ae818ccf-1077-4fc4-9df1-b24c4f33d4f4 --non-interactive` |
 | **Android APK (23.11)** — אותו קוד | https://expo.dev/artifacts/eas/re0kJK8ZLIgVt2FWCNdoqopIAb-UGE7dpXyn9XIq28k.apk (build `b4bf7111`) |
+| **Android APK (7.12)** — הקוד שב-OTA (`fae846d`: גרירת אלמנטים ושכפול), בלי הערות הלקוחה של 7.12 | https://expo.dev/artifacts/eas/kkRD9kZ4lSaqFFhtm-UfkP-PkbmheZaQIIWkCqr5_78.apk (build `968c46f5`, ערוץ preview) |
+| TestFlight (7.12) | הוזמנו ל-Users and Access (Marketing, רק MalinvoskyApp): `Hilushukrun@gmail.com`, `lipaz1105avivi@gmail.com`. אחרי שהן מאשרות את המייל — להוסיף לקבוצה "Team (Expo)" (משתמש שלא אישר לא מופיע שם) |
 
 הקרדיטים החינמיים של EAS לחודש נוצלו — כל בנייה עולה כסף, רק באישור המשתמש. iOS בלי יכולת (capability) חדשה רץ לא-אינטראקטיבית (מפתח ASC שמור ב-EAS).
 
