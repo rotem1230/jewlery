@@ -45,6 +45,6 @@ describe('the atelier card (the meeting of 7.12, note 3)', () => {
     const tree = await render()
     const cta = tree.root.find((node) => typeof node.props.onPress === 'function' && node.findAll((n) => n.props.children === t('viewCollection')).length > 0)
     await act(async () => cta.props.onPress())
-    expect(mockTabNavigate).toHaveBeenCalledWith('Atelier', { screen: 'AtelierList' })
+    expect(mockTabNavigate).toHaveBeenCalledWith('Atelier')
   })
 })

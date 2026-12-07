@@ -51,11 +51,13 @@ export function DesignerTabs() {
           ),
         }}
       />
+      {/* Not in the bar (the meeting of 7.12): the home's atelier card opens it. */}
       <Tab.Screen
         name="Atelier"
         component={AtelierStack}
         options={{
           title: t('atelier'),
+          tabBarItemStyle: { display: 'none' },
           tabBarIcon: ({ color, size }) => <Gem color={color} size={size} strokeWidth={1.75} />,
         }}
       />

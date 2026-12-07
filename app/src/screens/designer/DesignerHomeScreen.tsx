@@ -73,8 +73,8 @@ export function DesignerHomeScreen() {
       >
         <View style={styles.column}>
           <HeroDesignCard onPress={() => navigation.navigate('CategorySelect')} />
-          {/* The atelier is no longer a tab in the bar (the meeting of 7.12): this card opens it. */}
-          <GalleryCard onPress={() => tabNavigation.navigate('Atelier', { screen: 'AtelierList' })} />
+          {/* The atelier is no longer a tab in the bar (the meeting of 7.12): this card opens it, as its tab did. */}
+          <GalleryCard onPress={() => tabNavigation.navigate('Atelier')} />
         </View>
       </ScrollView>
     </View>

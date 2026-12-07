@@ -4,7 +4,10 @@ import type { BottomTabBarProps } from '@react-navigation/bottom-tabs'
 import { useTranslation } from '@/src/i18n'
 import { navRowDirection } from '@/src/lib/rtl'
 
-/** Figma buttom nav — 375×81, pt 13 / px 16, active #5957BF. In Hebrew the first tab (Home) is on the right. */
+/**
+ * Figma buttom nav — 375×81, pt 13 / px 16, active #5957BF. In Hebrew the first tab (Home) is on the right.
+ * A tab whose `tabBarItemStyle` is `display: 'none'` has no button: its route stays (navigate to it).
+ */
 export function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets()
   const { locale } = useTranslation()
@@ -19,6 +22,8 @@ export function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
       <View style={[styles.row, { flexDirection: navRowDirection(locale) }]}>
         {state.routes.map((route, index) => {
           const { options } = descriptors[route.key]
+          const itemStyle = StyleSheet.flatten(options.tabBarItemStyle)
+          if (itemStyle != null && 'display' in itemStyle && itemStyle.display === 'none') return null
           const label =
             typeof options.tabBarLabel === 'string'
               ? options.tabBarLabel
