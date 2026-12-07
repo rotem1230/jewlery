@@ -744,8 +744,18 @@ export function hasCentreHead(itemType: StudioItemType, parameters: Record<strin
   if (asked === 'NONE') return false
   if (LEGACY_SETTINGS[asked] || settingDef(asked)?.kind === 'HEAD') return true
   if (itemType !== 'RING') return false
-  const olderPave = !recordOf(setting?.band) && settingDef(asked)?.kind === 'BAND'
-  return !olderPave
+  return !olderPaveRing(itemType, parameters)
+}
+
+/**
+ * An older pavé ring: its setting itself was the band, made of its first stone, so the geometry
+ * draws the stones after it as the ring's stones, one place on from the saved list.
+ */
+function olderPaveRing(itemType: StudioItemType, parameters: Record<string, unknown> | undefined): boolean {
+  if (itemType !== 'RING') return false
+  const setting = recordOf(parameters?.setting)
+  const raw = typeof setting?.headCode === 'string' ? setting.headCode : typeof setting?.settingCode === 'string' ? setting.settingCode : ''
+  return !recordOf(setting?.band) && settingDef(raw.toUpperCase())?.kind === 'BAND'
 }
 
 /**
@@ -821,12 +831,14 @@ export function grabbableElements(
 /**
  * The stones a touch on the 3D model can pick up and move, each with its head (the meeting of
  * 7.12, note 17): those not in a fixed place (an earring's centre stone stays at its middle).
+ * Null: a touch picks up no stone (an older pavé ring, whose drawn stones are numbered one off).
  */
 export function grabbableStones(
   itemType: StudioItemType,
   stones: StudioStone[],
   parameters: Record<string, unknown> | undefined,
-): number[] {
+): number[] | null {
+  if (olderPaveRing(itemType, parameters)) return null
   return stones.flatMap((_stone, index) => (itemControls(itemType, 'STONE', index, parameters).angle ? [index] : []))
 }
 

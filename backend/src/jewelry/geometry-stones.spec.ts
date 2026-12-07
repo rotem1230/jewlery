@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { buildJewelry, elementOfTriangle, specFromParameters, ElementRange, JewelryModel, JewelryPart } from './geometry';
 
 /**
@@ -57,13 +58,18 @@ describe('stone ranges: which stone (with its head) a touch on the model is on (
     expect(stonesDrawn(model)).toEqual({ inStones: [0, 1, 2], onMetal: [0, 1, 2] });
   });
 
-  it('the same ring drawn with or without the ranges is the same mesh', () => {
-    const params = { size: { standard: 'IL', sizeCode: '54', bandWidthMm: 6 }, setting: { headCode: 'BEZEL' }, stones: [DIAMOND, SAPPHIRE(200)] };
-    const a = build('RING', params);
-    const b = build('RING', params);
-    expect(a.parts.map((p) => p.mesh)).toEqual(b.parts.map((p) => p.mesh));
+  it('the meshes are the ones drawn before the ranges were noted', () => {
+    const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+    const size = { standard: 'IL', sizeCode: '54', bandWidthMm: 6 };
+    const model = build('RING', { size, setting: { headCode: 'BEZEL' }, stones: [DIAMOND, SAPPHIRE(200), { stoneCode: 'RUBY', sizeMm: 4, placement: { angleDeg: 320, offsetMm: 0 }, headCode: 'BEZEL' }] });
+    const parts = model.parts.map(
+      (p) => `${p.material}|${p.code}|${p.stone ?? ''}|${p.opaque ? 1 : 0}|${sha(`${Array.from(p.mesh.positions).join(',')}|${Array.from(p.mesh.indices).join(',')}`)}`,
+    );
+    // Every part of this ring as the geometry drew it before (3af05e4); 648 designs of every kind
+    // were compared the same way when the ranges came in, none different.
+    expect(sha(parts.join('\n'))).toBe('3806ab398722a7a8e564a923d27e93385fb7c9bcb10acd95be7d0c106e54a5ff');
     // The band is no stone: a ring without stones has none.
-    expect(stonesDrawn(build('RING', { size: params.size }))).toEqual({ inStones: [], onMetal: [] });
+    expect(stonesDrawn(build('RING', { size }))).toEqual({ inStones: [], onMetal: [] });
   });
 
   it.each(['NECKLACE', 'BRACELET'])('a %s: the pendant in its head, and a stone on the chain', (itemType) => {

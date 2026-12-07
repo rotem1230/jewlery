@@ -830,6 +830,39 @@ describe('stones move with their heads, on the model and with sliders (the meeti
     expect(stones[0].placement).toMatchObject({ angleDeg: 75 })
   })
 
+  it('drag mode ends when the centre head is taken away (choosing one again does not move the stone by itself)', async () => {
+    withHeadAndStones()
+    const tree = await renderStudio()
+    await openTab(tree, 'setting')
+    const chosen = tree.root.findByType(StudioSettingPanel).props.value
+    await act(async () => tree.root.findByType(StudioPlacementControls).props.onToggleMove())
+    expect(mockViewer.props.editTarget).toEqual({ kind: 'stone', index: 0 })
+    await act(async () => tree.root.findByType(StudioSettingPanel).props.onChange({ ...chosen, headCode: 'NONE' }))
+    expect(mockViewer.props.editTarget ?? null).toBeNull()
+    await act(async () => tree.root.findByType(StudioSettingPanel).props.onChange(chosen))
+    expect(tree.root.findByType(StudioPlacementControls).props.moving).toBe(false)
+    expect(mockViewer.props.editTarget ?? null).toBeNull()
+  })
+
+  it('an older pavé ring (its first stone is the band): a touch on the model picks up no stone', async () => {
+    const base = ring()
+    saved = {
+      ...base,
+      parameters: {
+        ...base.parameters,
+        setting: { settingCode: 'PAVE' },
+        stones: [
+          { stoneCode: 'RUBY', cutCode: 'ROUND', colorCode: 'RED' },
+          { stoneCode: 'SAPPHIRE', cutCode: 'ROUND', colorCode: 'BLUE', sizeMm: 2, placement: { angleDeg: 200, offsetMm: 0 } },
+        ],
+      },
+    }
+    const tree = await renderStudio()
+    await openTab(tree, 'stone')
+    // The geometry draws the second stone as its first: a touch would pick the wrong one.
+    expect(mockViewer.props.grabStones ?? null).toBeNull()
+  })
+
   it('without a centre stone in a head, the setting tab has no stone to move', async () => {
     const tree = await renderStudio()
     await openTab(tree, 'setting')

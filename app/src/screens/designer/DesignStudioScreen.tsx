@@ -290,6 +290,11 @@ export function DesignStudioScreen() {
     () => (tab === 'stone' && stonesDraft ? grabbableStones(itemType, stonesDraft, previewParameters) : headStone ? [0] : null),
     [tab, stonesDraft, itemType, previewParameters, headStone],
   )
+  // The centre head taken away in the setting tab ends dragging it: choosing a head again does not
+  // move the stone by itself.
+  useEffect(() => {
+    if (tab === 'setting' && !headStone && moving) setMoving(false)
+  }, [tab, headStone, moving])
   const onSelectStone = (index: number) => {
     if (tab !== 'stone') return
     setStoneIndex(index)
