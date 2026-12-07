@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { useTranslation } from '@/src/i18n'
 import { paletteColor } from '@/src/lib/jewelryCatalog.generated'
 import { colors as theme } from '@/src/theme/tokens'
 
@@ -11,15 +12,19 @@ type StudioColorGridProps = {
 
 /**
  * The stone's colours from the client's chart: only those it comes in, no effects (the client's
- * notes of 23.11). A colour saved before that is no longer offered still shows by name.
+ * notes of 23.11). A colour saved before that is no longer offered still shows by name, with a
+ * word that the stone does not come in it; the design keeps it until another is picked (note 10
+ * of 7.12).
  */
 export function StudioColorGrid({ value, onChange, colors }: StudioColorGridProps) {
+  const { t } = useTranslation()
   const chosen = paletteColor(value)
   const swatches = colors.map((code) => paletteColor(code)).filter((color): color is NonNullable<typeof color> => color != null)
 
   return (
     <View style={styles.root}>
       <Text style={styles.name}>{chosen?.name ?? value}</Text>
+      {colors.includes(value) ? null : <Text style={styles.notice}>{t('studioStoneColorNotOffered')}</Text>}
       <View style={styles.grid}>
         {swatches.map((color) => {
           const selected = color.code === value
@@ -45,6 +50,7 @@ export function StudioColorGrid({ value, onChange, colors }: StudioColorGridProp
 const styles = StyleSheet.create({
   root: { gap: 8 },
   name: { fontFamily: 'Heebo', fontSize: 13, color: theme.textSecondary, textAlign: 'right' },
+  notice: { fontFamily: 'Heebo', fontSize: 13, color: theme.brand, fontWeight: '600', textAlign: 'right' },
   grid: {
     flexDirection: 'row-reverse',
     flexWrap: 'wrap',

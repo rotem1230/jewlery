@@ -1,6 +1,8 @@
 /** The client's notes of 7.12.2026: the studio's pure helpers. */
+import { allowedColors } from '../src/lib/jewelryCatalog.generated'
 import { JEWELRY_GEOMETRY_JS } from '../src/lib/jewelryGeometry.generated'
 import {
+  addStone,
   AUTO_PLACEMENT,
   autoAngleDeg,
   earringDrawnPlace,
@@ -9,6 +11,8 @@ import {
   itemControls,
   placementFromEarringXY,
   shownAngleDeg,
+  stonesFromParameters,
+  viewerParameters,
 } from '../src/lib/studioParams'
 
 type Geometry = {
@@ -103,5 +107,31 @@ describe("an earring's stone or element moves up / down and left / right (note 8
       }
     }
     expect(compared).toBeGreaterThan(100)
+  })
+})
+
+describe("a stone's colour on a chain, an earring or a bracelet (note 10)", () => {
+  // What was found: the editor offers the stone's own chart colours, a new stone starts in one of
+  // them and the model draws the colour saved, on every piece alike. A colour that does not match
+  // the stone comes only from a design saved before 23.11 (any colour went with any stone then).
+  it('a new stone is in a colour it comes in, and the model draws that colour', () => {
+    const geo = geometry()
+    for (const itemType of ['NECKLACE', 'EARRINGS', 'BRACELET'] as const) {
+      for (const stoneCode of ['RUBY', 'AMETHYST', 'DIAMOND']) {
+        const stones = addStone(itemType, [], stoneCode)
+        expect([itemType, stoneCode, allowedColors(stoneCode)]).toEqual([itemType, stoneCode, expect.arrayContaining([stones[0].colorCode])])
+        const spec = geo.specFromParameters(itemType, viewerParameters(itemType, {}, { stones })) as { stones: Array<{ color: string }> }
+        expect([itemType, stoneCode, spec.stones[0].color]).toEqual([itemType, stoneCode, stones[0].colorCode])
+      }
+    }
+  })
+
+  it('a colour saved before 23.11 is drawn and kept as saved until another is picked', () => {
+    const geo = geometry()
+    const saved = { stones: [{ stoneCode: 'RUBY', colorCode: 'CRYSTAL' }] }
+    const stones = stonesFromParameters(saved)
+    expect(stones[0].colorCode).toBe('CRYSTAL')
+    const spec = geo.specFromParameters('NECKLACE', viewerParameters('NECKLACE', saved, { stones })) as { stones: Array<{ color: string }> }
+    expect(spec.stones[0].color).toBe('CRYSTAL')
   })
 })

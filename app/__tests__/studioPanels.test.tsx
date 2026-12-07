@@ -127,6 +127,51 @@ describe('the stone tab', () => {
     expect(swatches(sapphire)).not.toContain('color-RUBY')
   })
 
+  it('a saved colour the stone does not come in shows a notice and no colour selected (note 10)', async () => {
+    const texts = (tree: ReactTestRenderer) => tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join(''))
+    const selectedSwatches = (tree: ReactTestRenderer) =>
+      tree.root.findAll(
+        (node) =>
+          typeof node.props.testID === 'string' &&
+          node.props.testID.startsWith('color-') &&
+          node.props.onPress &&
+          node.props.accessibilityState?.selected,
+      )
+    // Saved before 23.11, when any chart colour went with any stone: a ruby saved as clear.
+    const saved = { stones: [{ stoneCode: 'RUBY', colorCode: 'CRYSTAL' }] }
+    const stones = stonesFromParameters(saved)
+    // Kept as saved: nothing changes the design until a colour is picked.
+    expect(stones[0].colorCode).toBe('CRYSTAL')
+    for (const itemType of ['NECKLACE', 'EARRINGS', 'BRACELET', 'RING'] as const) {
+      const onChange = jest.fn()
+      const tree = await render(
+        <StudioStonePanel
+          itemType={itemType}
+          stones={stones}
+          onChange={onChange}
+          offered={[]}
+          parameters={saved}
+          bandWidthMm={3}
+          selected={0}
+          onSelect={() => undefined}
+          moving={false}
+          onToggleMove={() => undefined}
+        />,
+      )
+      expect([itemType, texts(tree)]).toEqual([itemType, expect.arrayContaining(['הצבע הזה לא קיים לאבן — בחרו צבע'])])
+      expect(selectedSwatches(tree)).toHaveLength(0)
+      expect(onChange).not.toHaveBeenCalled()
+      await act(async () => {
+        tree.root.find((node) => node.props.testID === 'color-RUBY' && node.props.onPress).props.onPress()
+      })
+      expect(onChange).toHaveBeenLastCalledWith([expect.objectContaining({ colorCode: 'RUBY' })])
+    }
+    // In a colour it comes in: no notice, that colour selected.
+    const own = await render(panel(addStone('RING', [], 'RUBY'), jest.fn()))
+    expect(texts(own)).not.toContain('הצבע הזה לא קיים לאבן — בחרו צבע')
+    expect(selectedSwatches(own).map((node) => node.props.testID)).toEqual(['color-RUBY'])
+  })
+
   it('the fancy shapes are offered, not only round and oval', async () => {
     const tree = await render(panel(addStone('RING', [], 'SAPPHIRE'), jest.fn()))
     for (const label of ['פרינסס (ריבוע)', 'טיפה (Pear)', 'מרקיזה (Marquise)', 'לב (Heart)', 'באגט (Baguette)']) {
