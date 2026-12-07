@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
 import { useFocusEffect } from '@react-navigation/native'
 import { listConversations } from '@/src/api/chat'
+import { refreshUnreadChats } from '@/src/hooks/useUnreadChats'
 import { useAppSelector } from '@/src/store/hooks'
 import {
   conversationRow,
@@ -99,6 +100,8 @@ export function useConversations(filters: Omit<InboxFilters, 'q'> = {}) {
   const firstFocusRef = useRef(true)
   useFocusEffect(
     useCallback(() => {
+      // Back from reading a chat: the number on the chats tab is counted again too.
+      refreshUnreadChats()
       if (firstFocusRef.current) {
         firstFocusRef.current = false
         return

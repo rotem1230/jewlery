@@ -40,11 +40,19 @@ export function TabBar({ state, descriptors, navigation }: BottomTabBarProps) {
             <Pressable
               key={route.key}
               accessibilityRole="button"
+              accessibilityLabel={options.tabBarAccessibilityLabel}
               accessibilityState={focused ? { selected: true } : {}}
               onPress={onPress}
               style={styles.item}
             >
-              {options.tabBarIcon?.({ focused, color, size: 20 })}
+              <View>
+                {options.tabBarIcon?.({ focused, color, size: 20 })}
+                {options.tabBarBadge != null && options.tabBarBadge !== '' ? (
+                  <View style={styles.badge} pointerEvents="none">
+                    <Text style={styles.badgeText}>{options.tabBarBadge}</Text>
+                  </View>
+                ) : null}
+              </View>
               <Text style={[styles.label, { color }]} numberOfLines={1}>
                 {label}
               </Text>
@@ -85,6 +93,29 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 8,
+  },
+  // The number of chats not read, on the corner of the chats icon.
+  badge: {
+    position: 'absolute',
+    top: -6,
+    right: -10,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
+    backgroundColor: '#E5484D',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    fontFamily: 'Heebo',
+    fontSize: 10,
+    lineHeight: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    textAlign: 'center',
   },
   label: {
     fontFamily: 'Heebo',

@@ -7,6 +7,8 @@ import { MyDesignsStack } from './MyDesignsStack'
 import { ChatsStack } from './ChatsStack'
 import { AtelierStack } from './AtelierStack'
 import { ProfileStack } from './ProfileStack'
+import { refreshUnreadChats, useUnreadChats, useUnreadChatsRefresh } from '@/src/hooks/useUnreadChats'
+import { unreadChatsBadge } from '@/src/lib/unreadChats'
 import { useTranslation } from '@/src/i18n'
 import type { DesignerTabParamList } from './types'
 
@@ -14,8 +16,19 @@ const Tab = createBottomTabNavigator<DesignerTabParamList>()
 
 export function DesignerTabs() {
   const { t } = useTranslation()
+  // The number of chats not read yet, on the chats tab; counted again on every tab change.
+  const unread = unreadChatsBadge(useUnreadChats())
+  useUnreadChatsRefresh()
   return (
-    <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
+    <Tab.Navigator
+      tabBar={(props) => <TabBar {...props} />}
+      screenOptions={{ headerShown: false }}
+      screenListeners={{
+        focus: () => {
+          refreshUnreadChats()
+        },
+      }}
+    >
       <Tab.Screen
         name="Home"
         component={HomeStack}
@@ -55,6 +68,10 @@ export function DesignerTabs() {
           return {
             title: t('chats'),
             tabBarStyle: hideTab ? { display: 'none' } : undefined,
+            tabBarBadge: unread,
+            tabBarAccessibilityLabel: unread
+              ? `${t('chats')}, ${t('chatsUnreadA11y').replace('{{count}}', unread)}`
+              : undefined,
             tabBarIcon: ({ color, size }) => (
               <MessageCircle color={color} size={size} strokeWidth={1.75} />
             ),

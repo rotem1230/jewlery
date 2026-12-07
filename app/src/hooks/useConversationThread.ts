@@ -24,6 +24,7 @@ import { avatarProps, personName } from '@/src/lib/people'
 import { useAppSelector } from '@/src/store/hooks'
 import { useTranslation } from '@/src/i18n'
 import { useVoicePlayback } from '@/src/hooks/useVoicePlayback'
+import { refreshUnreadChats } from '@/src/hooks/useUnreadChats'
 import type { ChatMessage, ChatPeerUser, QuoteSummary } from '@/src/types/api'
 
 export type ThreadBubble = {
@@ -187,6 +188,8 @@ export function useConversationThread(conversationId: string, initialPeerReadAt?
   const markRead = useCallback(async () => {
     try {
       await markConversationRead(conversationId)
+      // The number of unread chats on the chats tab drops at once.
+      refreshUnreadChats()
     } catch {
       // Badge sync is best-effort; the list refetches on focus anyway.
     }

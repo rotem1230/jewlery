@@ -6,6 +6,8 @@ import { MyOrdersStack } from './MyOrdersStack'
 import { AtelierStack } from './AtelierStack'
 import { ChatsStack } from './ChatsStack'
 import { ProfileStack } from './ProfileStack'
+import { refreshUnreadChats, useUnreadChats, useUnreadChatsRefresh } from '@/src/hooks/useUnreadChats'
+import { unreadChatsBadge } from '@/src/lib/unreadChats'
 import { useTranslation } from '@/src/i18n'
 import type { JewelerTabParamList } from './types'
 
@@ -13,8 +15,19 @@ const Tab = createBottomTabNavigator<JewelerTabParamList>()
 
 export function JewelerTabs() {
   const { t } = useTranslation()
+  // The number of chats not read yet, on the chats tab; counted again on every tab change.
+  const unread = unreadChatsBadge(useUnreadChats())
+  useUnreadChatsRefresh()
   return (
-    <Tab.Navigator tabBar={(props) => <TabBar {...props} />} screenOptions={{ headerShown: false }}>
+    <Tab.Navigator
+      tabBar={(props) => <TabBar {...props} />}
+      screenOptions={{ headerShown: false }}
+      screenListeners={{
+        focus: () => {
+          refreshUnreadChats()
+        },
+      }}
+    >
       <Tab.Screen
         name="MyOrders"
         component={MyOrdersStack}
@@ -40,6 +53,10 @@ export function JewelerTabs() {
           return {
             title: t('chats'),
             tabBarStyle: hideTab ? { display: 'none' } : undefined,
+            tabBarBadge: unread,
+            tabBarAccessibilityLabel: unread
+              ? `${t('chats')}, ${t('chatsUnreadA11y').replace('{{count}}', unread)}`
+              : undefined,
             tabBarIcon: ({ color, size }) => <MessageCircle color={color} size={size} />,
           }
         }}
