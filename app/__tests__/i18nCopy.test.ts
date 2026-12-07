@@ -48,3 +48,15 @@ describe('help on the home screen (note 12 of 7.12)', () => {
     expect(key('helpHomeBody')).toContain('Scroll down')
   })
 })
+
+describe('the collection card on the home screen is the atelier (7.12, in the meeting)', () => {
+  it('the card and the home help call it the atelier, in Hebrew and English', () => {
+    expect(t('fullGallery')).toBe('אטליה תכשיטים מלאה')
+    expect(t('helpHomeBody')).toContain('גוללים למטה לאטליה התכשיטים')
+    expect(t('helpHomeBody')).not.toContain('גלריית')
+    setLocale('en')
+    expect(t('fullGallery')).toBe('Full jewelry atelier')
+    expect(t('helpHomeBody')).toContain('Scroll down for the jewelry atelier')
+    expect(t('helpHomeBody')).not.toContain('gallery')
+  })
+})
