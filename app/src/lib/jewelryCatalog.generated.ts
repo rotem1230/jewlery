@@ -905,6 +905,59 @@ export function shankStyleOf(value: unknown): ShankStyle {
   return SHANK_STYLES.some((s) => s.code === code) ? (code as ShankStyle) : 'SINGLE';
 }
 
+/** The profile of a ring's band across it (the client's notes of 7.12.2026, note 3). */
+export type ShankProfile = 'FLAT' | 'HALF_ROUND';
+
+export const SHANK_PROFILES: ReadonlyArray<{ code: ShankProfile; labelHe: string; labelEn: string }> = [
+  { code: 'FLAT', labelHe: 'שטוח', labelEn: 'Flat' },
+  { code: 'HALF_ROUND', labelHe: 'חצי עגול', labelEn: 'Half round' },
+];
+
+/** A saved shank profile, or FLAT (none saved, or one the catalogue does not know): today's band. */
+export function shankProfileOf(value: unknown): ShankProfile {
+  const code = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  return SHANK_PROFILES.some((p) => p.code === code) ? (code as ShankProfile) : 'FLAT';
+}
+
+/**
+ * A chain's clasps and a stud's backs (the client's notes of 7.12.2026, note 6). A drop earring
+ * hangs on its hook and a ring has none.
+ */
+export const CLASPS: ReadonlyArray<{ code: string; labelHe: string; labelEn: string; itemTypes: readonly string[]; earringStyle?: 'stud' }> = [
+  { code: 'SPRING_RING', labelHe: 'טבעת קפיץ', labelEn: 'Spring ring', itemTypes: ['NECKLACE', 'BRACELET'] },
+  { code: 'LOBSTER', labelHe: 'לובסטר', labelEn: 'Lobster', itemTypes: ['NECKLACE', 'BRACELET'] },
+  { code: 'TOGGLE', labelHe: 'סוגר T', labelEn: 'Toggle', itemTypes: ['NECKLACE', 'BRACELET'] },
+  { code: 'BUTTERFLY', labelHe: 'פרפר', labelEn: 'Butterfly back', itemTypes: ['EARRINGS'], earringStyle: 'stud' },
+  { code: 'SCREW_BACK', labelHe: 'הברגה', labelEn: 'Screw back', itemTypes: ['EARRINGS'], earringStyle: 'stud' },
+];
+
+/** The clasps a piece can take; earrings with no style saved are studs (as the geometry draws them). */
+export function claspsFor(itemType: string, earringStyle?: string): string[] {
+  const style = typeof earringStyle === 'string' && earringStyle.toLowerCase() === 'drop' ? 'drop' : 'stud';
+  return CLASPS.filter((c) => c.itemTypes.includes(itemType) && (!c.earringStyle || c.earringStyle === style)).map((c) => c.code);
+}
+
+type MmRange = { min: number; max: number; default: number };
+
+/**
+ * The chains of the catalogue (the client's notes of 7.12.2026, note 11): the wire's thickness and
+ * the link's width, in mm. A solid chain (snake, balls) has no wire, only its width.
+ */
+export const CHAIN_STYLES: ReadonlyArray<{ code: string; labelHe: string; labelEn: string; wireMm: MmRange | null; linkWidthMm: MmRange; solid: boolean }> = [
+  { code: 'CABLE', labelHe: 'רולו', labelEn: 'Cable', wireMm: { min: 0.5, max: 2, default: 0.8 }, linkWidthMm: { min: 2, max: 6, default: 3.1 }, solid: false },
+  { code: 'CURB', labelHe: 'גורמט', labelEn: 'Curb', wireMm: { min: 0.5, max: 2, default: 0.8 }, linkWidthMm: { min: 2.5, max: 8, default: 3.6 }, solid: false },
+  { code: 'BOX', labelHe: 'ונציה', labelEn: 'Box', wireMm: { min: 0.5, max: 1.5, default: 0.6 }, linkWidthMm: { min: 1.5, max: 4, default: 2 }, solid: false },
+  { code: 'ROPE', labelHe: 'חבל', labelEn: 'Rope', wireMm: { min: 0.5, max: 2, default: 0.7 }, linkWidthMm: { min: 1.5, max: 5, default: 2.5 }, solid: false },
+  { code: 'SNAKE', labelHe: 'נחש', labelEn: 'Snake', wireMm: null, linkWidthMm: { min: 1, max: 4, default: 1.6 }, solid: true },
+  { code: 'BALL', labelHe: 'כדורים', labelEn: 'Ball', wireMm: null, linkWidthMm: { min: 1.5, max: 4, default: 2 }, solid: true },
+];
+
+/** A chain style of the catalogue by its code (any case), or null. */
+export function chainStyleDef(code: unknown): (typeof CHAIN_STYLES)[number] | null {
+  const key = typeof code === 'string' ? code.trim().toUpperCase() : '';
+  return CHAIN_STYLES.find((c) => c.code === key) ?? null;
+}
+
 /** The PRD's ring sizes (5.4) as the PRD gives them: IL size → US size and inner diameter (mm). */
 const PRD_RING_SIZES: Readonly<Record<string, { us: string; minMm: number; maxMm: number }>> = {
   '52': { us: '6.00', minMm: 16.55, maxMm: 16.95 },

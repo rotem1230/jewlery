@@ -1,4 +1,21 @@
-import { CHAIN_BOTTOM_DEG, CUTS, STONES, STONE_MIN_MM, allowedColors, allowedCuts, caratEstimate, chainAutoAngleDeg, paletteColor, stoneMaxMm } from './catalog';
+import {
+  CHAIN_BOTTOM_DEG,
+  CHAIN_STYLES,
+  CLASPS,
+  CUTS,
+  SHANK_PROFILES,
+  STONES,
+  STONE_MIN_MM,
+  allowedColors,
+  allowedCuts,
+  caratEstimate,
+  chainAutoAngleDeg,
+  chainStyleDef,
+  claspsFor,
+  paletteColor,
+  shankProfileOf,
+  stoneMaxMm,
+} from './catalog';
 
 /** The client's notes of 23.11.2026 on the stone tab: colours per stone, more shapes. */
 describe('stone colours (each stone in its own market colours)', () => {
@@ -68,5 +85,67 @@ describe('where a chain hangs its automatic items', () => {
     // 15° apart on a necklace, 25° on a bracelet (a smaller circle).
     expect([1, 2, 3, 4].map((slot) => chainAutoAngleDeg('NECKLACE', slot))).toEqual([255, 285, 240, 300]);
     expect([1, 2].map((slot) => chainAutoAngleDeg('BRACELET', slot))).toEqual([245, 295]);
+  });
+});
+
+/** The client's notes of 7.12.2026: new choices in the "gold" tab. */
+describe('a ring shank flat or half round (note 3)', () => {
+  it('two profiles, flat first; anything else reads as flat', () => {
+    expect(SHANK_PROFILES.map((p) => [p.code, p.labelHe])).toEqual([
+      ['FLAT', 'שטוח'],
+      ['HALF_ROUND', 'חצי עגול'],
+    ]);
+    expect(shankProfileOf('HALF_ROUND')).toBe('HALF_ROUND');
+    expect(shankProfileOf(' half_round ')).toBe('HALF_ROUND');
+    expect(shankProfileOf('ROUND')).toBe('FLAT');
+    expect(shankProfileOf(undefined)).toBe('FLAT');
+  });
+});
+
+describe('clasps and earring backs (note 6)', () => {
+  it("a chain's clasps, a stud's backs; a drop earring and a ring take none", () => {
+    expect(CLASPS.map((c) => [c.code, c.labelHe])).toEqual([
+      ['SPRING_RING', 'טבעת קפיץ'],
+      ['LOBSTER', 'לובסטר'],
+      ['TOGGLE', 'סוגר T'],
+      ['BUTTERFLY', 'פרפר'],
+      ['SCREW_BACK', 'הברגה'],
+    ]);
+    expect(claspsFor('NECKLACE')).toEqual(['SPRING_RING', 'LOBSTER', 'TOGGLE']);
+    expect(claspsFor('BRACELET')).toEqual(['SPRING_RING', 'LOBSTER', 'TOGGLE']);
+    expect(claspsFor('EARRINGS', 'stud')).toEqual(['BUTTERFLY', 'SCREW_BACK']);
+    // No style saved is a stud (as the geometry draws it).
+    expect(claspsFor('EARRINGS')).toEqual(['BUTTERFLY', 'SCREW_BACK']);
+    expect(claspsFor('EARRINGS', 'drop')).toEqual([]);
+    expect(claspsFor('RING')).toEqual([]);
+  });
+});
+
+describe('chain styles, wire and link width (note 11)', () => {
+  it('six styles with their ranges; solid ones have no wire', () => {
+    expect(CHAIN_STYLES.map((c) => [c.code, c.labelHe, c.solid])).toEqual([
+      ['CABLE', 'רולו', false],
+      ['CURB', 'גורמט', false],
+      ['BOX', 'ונציה', false],
+      ['ROPE', 'חבל', false],
+      ['SNAKE', 'נחש', true],
+      ['BALL', 'כדורים', true],
+    ]);
+    expect(chainStyleDef('CABLE')).toMatchObject({ wireMm: { min: 0.5, max: 2, default: 0.8 }, linkWidthMm: { min: 2, max: 6, default: 3.1 } });
+    expect(chainStyleDef('curb')?.linkWidthMm).toEqual({ min: 2.5, max: 8, default: 3.6 });
+    expect(chainStyleDef('SNAKE')).toMatchObject({ wireMm: null, linkWidthMm: { min: 1, max: 4, default: 1.6 } });
+    expect(chainStyleDef('BALL')?.linkWidthMm).toEqual({ min: 1.5, max: 4, default: 2 });
+    expect(chainStyleDef('FIGARO')).toBeNull();
+  });
+
+  it("every style's defaults are inside its ranges, the wire at most half the link", () => {
+    for (const style of CHAIN_STYLES) {
+      const { linkWidthMm: w, wireMm } = style;
+      expect([style.code, w.min <= w.default && w.default <= w.max]).toEqual([style.code, true]);
+      if (wireMm) {
+        expect([style.code, wireMm.min <= wireMm.default && wireMm.default <= wireMm.max]).toEqual([style.code, true]);
+        expect([style.code, wireMm.default <= w.default / 2]).toEqual([style.code, true]);
+      }
+    }
   });
 });

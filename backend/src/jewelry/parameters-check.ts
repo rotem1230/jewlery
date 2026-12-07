@@ -6,11 +6,14 @@ import {
   EARRING_ORBIT_MAX_MM,
   MAX_ELEMENT_TEXT,
   MAX_ROTATION_DEG,
+  SHANK_PROFILES,
   SHANK_STYLES,
   STONE_MIN_MM,
   allowedColors,
   allowedCuts,
   bandWidthForStonesMm,
+  chainStyleDef,
+  claspsFor,
   elementDef,
   elementText,
   paletteColor,
@@ -51,6 +54,70 @@ export function catalogErrors(itemType: string, parameters: unknown, previous?: 
   if (size) sizeErrors(itemType, size, record(before?.size), errors);
   const setting = record(params.setting);
   if (setting) settingErrors(itemType, setting, size, record(record(before?.setting)?.band), errors);
+  const metal = record(params.metal);
+  if (metal) errors.push(...metalErrors(itemType, metal, size?.earringStyleCode, record(before?.metal)));
+  return errors;
+}
+
+/** The same value as saved (a plain JSON value). */
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/**
+ * The new choices in "gold" (the client's notes of 7.12.2026, notes 3, 6, 11): a ring's shank
+ * profile, the clasp of a chain or the back of a stud, and a necklace's or a bracelet's chain: its
+ * style, wire and link width within the style's ranges, the wire at most half the link. Each is
+ * optional (none is today's piece); a value the same as saved passes as it is.
+ */
+export function metalErrors(itemType: string, metal: Record<string, unknown>, earringStyle: unknown, previousMetal: Record<string, unknown> | null): string[] {
+  const errors: string[] = [];
+  const saved = (key: string) => previousMetal != null && sameValue(previousMetal[key], metal[key]);
+  const given = (value: unknown) => value !== undefined && value !== null;
+
+  const profile = metal.shankProfile;
+  if (given(profile) && !saved('shankProfile')) {
+    if (itemType !== 'RING') errors.push('/metal/shankProfile is for rings only');
+    else if (typeof profile !== 'string' || !SHANK_PROFILES.some((p) => p.code === profile)) {
+      errors.push(`/metal/shankProfile must be ${SHANK_PROFILES.map((p) => p.code).join(' or ')}`);
+    }
+  }
+
+  const clasp = metal.claspCode;
+  if (given(clasp) && !saved('claspCode')) {
+    const style = typeof earringStyle === 'string' ? earringStyle : undefined;
+    if (typeof clasp !== 'string' || !claspsFor(itemType, style).includes(clasp)) errors.push('/metal/claspCode is not a clasp for this piece');
+  }
+
+  if (!given(metal.chain) || saved('chain')) return errors;
+  if (itemType !== 'NECKLACE' && itemType !== 'BRACELET') {
+    errors.push('/metal/chain is for necklaces and bracelets only');
+    return errors;
+  }
+  const chain = record(metal.chain);
+  if (!chain) {
+    errors.push('/metal/chain must be an object');
+    return errors;
+  }
+  const savedChain = record(previousMetal?.chain);
+  const chainSaved = (...keys: string[]) => savedChain != null && keys.every((key) => sameValue(savedChain[key], chain[key]));
+  // No style is the cable chain, as the geometry draws it; an unknown one is measured as that too.
+  const known = given(chain.styleCode) ? chainStyleDef(chain.styleCode) : chainStyleDef('CABLE');
+  if (!known && !chainSaved('styleCode')) errors.push('/metal/chain/styleCode is not a chain of the catalogue');
+  const style = known ?? chainStyleDef('CABLE')!;
+  const before = errors.length;
+  const range = (r: { min: number; max: number }) => `${mm(r.min)}–${mm(r.max)}`;
+  if (style.wireMm && !chainSaved('styleCode', 'wireMm')) {
+    numberErrors(chain.wireMm, '/metal/chain/wireMm', style.wireMm.min, style.wireMm.max, range(style.wireMm), errors);
+  }
+  if (!chainSaved('styleCode', 'linkWidthMm')) {
+    numberErrors(chain.linkWidthMm, '/metal/chain/linkWidthMm', style.linkWidthMm.min, style.linkWidthMm.max, range(style.linkWidthMm), errors);
+  }
+  // A wire thicker than half the link leaves no hole for the next link (a solid chain has none).
+  if (style.wireMm && errors.length === before && typeof chain.wireMm === 'number' && !chainSaved('styleCode', 'wireMm', 'linkWidthMm')) {
+    const width = typeof chain.linkWidthMm === 'number' ? chain.linkWidthMm : style.linkWidthMm.default;
+    if (chain.wireMm > width / 2 + 1e-9) errors.push('/metal/chain/wireMm must be at most half the link width');
+  }
   return errors;
 }
 
