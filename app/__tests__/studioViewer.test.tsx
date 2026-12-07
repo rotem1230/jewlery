@@ -342,3 +342,64 @@ describe('stones that let light through and sparkle (the client notes of 7.12, n
     expect(html).toContain('stoneMaterial(part.code, part.opaque, part.stone)')
   })
 })
+
+describe('the studio draws only while something changes (clear stones make each frame dear on a phone; review of 7.12)', () => {
+  type Loop = { tick: () => void; wake: () => void; WAKE_FRAMES: number }
+  /** The page's own drawing loop, taken out of the page and run with a stand-in clock and renderer. */
+  function loop(): { run: Loop; frames: Array<() => void>; drawn: () => number } {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    const waking = html.match(/const WAKE_FRAMES = [\s\S]*?\nfunction wake\(\) \{[\s\S]*?\n\}/)
+    const ticking = html.match(/function tick\(\) \{[\s\S]*?\n\}/)
+    expect(waking).not.toBeNull()
+    expect(ticking).not.toBeNull()
+    const frames: Array<() => void> = []
+    let drawn = 0
+    // Our own page's text (the viewer runs the same).
+    // eslint-disable-next-line no-new-func
+    const run = new Function('requestAnimationFrame', 'renderer', 'scene', 'camera', `${waking![0]}\n${ticking![0]}\nreturn { tick, wake, WAKE_FRAMES };`)(
+      (f: () => void) => frames.push(f),
+      { render: () => (drawn += 1) },
+      {},
+      {},
+    ) as Loop
+    return { run, frames, drawn: () => drawn }
+  }
+  const step = (frames: Array<() => void>, n: number) => {
+    for (let i = 0; i < n; i++) frames.shift()!()
+  }
+
+  it('after the page opens it draws for a moment, then stops; a wake draws again, and stops again', () => {
+    const { run, frames, drawn } = loop()
+    // A moment: about a second and a half at 60 frames a second, no longer than two.
+    expect(run.WAKE_FRAMES).toBeGreaterThanOrEqual(30)
+    expect(run.WAKE_FRAMES).toBeLessThanOrEqual(120)
+    run.tick()
+    step(frames, 600)
+    expect(drawn()).toBe(run.WAKE_FRAMES)
+    run.wake()
+    step(frames, 600)
+    expect(drawn()).toBe(2 * run.WAKE_FRAMES)
+    // Still asking for frames, so the next wake draws at once.
+    expect(frames.length).toBe(1)
+  })
+
+  it('every touch, message, resize, return to the page and restored context wakes it', () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    // Every kind of touch the page listens to on the model.
+    const listened = [...html.matchAll(/el\.addEventListener\('([a-z]+)'/g)].map((m) => m[1])
+    expect(listened.length).toBeGreaterThan(0)
+    const wakers = html.match(/const WAKERS = \[([^\]]*)\]/)
+    expect(wakers).not.toBeNull()
+    const waking = [...wakers![1].matchAll(/'([a-z]+)'/g)].map((m) => m[1])
+    for (const type of listened) expect(waking).toContain(type)
+    expect(html).toMatch(/WAKERS\.forEach\(function \(type\) \{\s*el\.addEventListener\(type, wake/)
+    // A message from the app (a design, a zoom, a view, the panel's resize…).
+    expect(html).toMatch(/window\.__studioSet = function \(msg\) \{\s*wake\(\);/)
+    expect(html).toMatch(/function resize\(nextW, nextH\) \{\s*wake\(\);/)
+    expect(html).toMatch(/addEventListener\('visibilitychange', wake\)/)
+    expect(html).toMatch(/addEventListener\('webglcontextrestored', wake\)/)
+    // Declared before the page's first resize, which wakes it.
+    expect(html.indexOf('function wake()')).toBeGreaterThan(0)
+    expect(html.indexOf('let awake')).toBeLessThan(html.indexOf('\nresize();'))
+  })
+})

@@ -86,6 +86,20 @@ renderer.domElement.style.inset = '0';
 renderer.domElement.style.width = '100%';
 renderer.domElement.style.height = '100%';
 document.body.appendChild(renderer.domElement);
+
+/**
+ * The picture is drawn only while something changes: clear stones send the light through them,
+ * which makes each frame dear on a phone. Every touch, message from the app, resize and return to
+ * the page wakes the drawing for WAKE_FRAMES frames; then the last picture stays on screen.
+ */
+const WAKE_FRAMES = 90;
+let awake = WAKE_FRAMES;
+function wake() {
+  awake = WAKE_FRAMES;
+}
+document.addEventListener('visibilitychange', wake);
+renderer.domElement.addEventListener('webglcontextrestored', wake);
+
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 if ('environmentIntensity' in scene) scene.environmentIntensity = 1.15;
@@ -438,6 +452,11 @@ el.addEventListener('wheel', function (e) {
   spherical.radius *= e.deltaY > 0 ? 1.08 : 0.92;
   applyCamera();
 }, { passive: false });
+// Every touch wakes the drawing (WAKE_FRAMES).
+const WAKERS = ['touchstart', 'touchmove', 'touchend', 'touchcancel', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'wheel'];
+WAKERS.forEach(function (type) {
+  el.addEventListener(type, wake, { passive: true });
+});
 
 let viewW = 0;
 let viewH = 0;
@@ -448,6 +467,7 @@ function viewportSize() {
   return { w: Math.max(1, w), h: Math.max(1, h) };
 }
 function resize(nextW, nextH) {
+  wake();
   var size = viewportSize();
   var w = nextW > 0 ? nextW : (viewW || size.w);
   var h = nextH > 0 ? nextH : (viewH || size.h);
@@ -686,6 +706,7 @@ function fail(err) {
 }
 
 window.__studioSet = function (msg) {
+  wake();
   if (!msg || typeof msg !== 'object') return;
   try {
     if (msg.type === 'zoom') zoomBy(msg.factor);
@@ -728,6 +749,8 @@ if (!GEO) {
 
 function tick() {
   requestAnimationFrame(tick);
+  if (awake <= 0) return;
+  awake -= 1;
   renderer.render(scene, camera);
 }
 tick();
