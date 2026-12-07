@@ -1,7 +1,7 @@
 import { Alert, Text, type AlertButton } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { getDesign, lockDesign, unlockDesign, updateDesign } from '../src/api/designs'
+import { finishDesign, getDesign, lockDesign, unlockDesign, updateDesign } from '../src/api/designs'
 import { DesignStudioScreen } from '../src/screens/designer/DesignStudioScreen'
 import { StudioTabBar, type StudioTabId } from '../src/components/studio/StudioTabBar'
 import { StudioSettingPanel } from '../src/components/studio/StudioSettingPanel'
@@ -9,6 +9,7 @@ import { StudioStonePanel } from '../src/components/studio/StudioStonePanel'
 import { StudioSizePanel } from '../src/components/studio/StudioSizePanel'
 import { StudioMetalPanel } from '../src/components/studio/StudioMetalPanel'
 import { StudioElementPanel } from '../src/components/studio/StudioElementPanel'
+import { StudioPlacementControls } from '../src/components/studio/StudioPlacementControls'
 import { BrandButton } from '../src/components/ui/BrandButton'
 import {
   addElement,
@@ -78,7 +79,7 @@ jest.mock('@react-navigation/native', () => {
     },
   }
 })
-jest.mock('../src/api/designs', () => ({ getDesign: jest.fn(), lockDesign: jest.fn(), unlockDesign: jest.fn(), updateDesign: jest.fn() }))
+jest.mock('../src/api/designs', () => ({ finishDesign: jest.fn(), getDesign: jest.fn(), lockDesign: jest.fn(), unlockDesign: jest.fn(), updateDesign: jest.fn() }))
 jest.mock('../src/api/ai', () => ({ createInspiration: jest.fn(), waitForAiJob: jest.fn() }))
 jest.mock('../src/api/renderJobs', () => ({ createRenderJob: jest.fn(), waitForRenderJob: jest.fn() }))
 jest.mock('../src/api/visualization', () => ({ createVisualizationJob: jest.fn(), getFeatureFlags: jest.fn(), getTryOnOverlay: jest.fn() }))
@@ -142,6 +143,7 @@ beforeEach(() => {
     saved = { ...saved, version: body.version + 1, parameters: body.parameters }
     return saved
   })
+  ;(finishDesign as jest.Mock).mockImplementation(async () => ({ ...saved, finishedAt: '2026-12-07T18:00:00.000Z' }))
   alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
   mockLeave.prevent = false
   mockLeave.onPrevent = null
@@ -470,6 +472,33 @@ describe('leaving the studio with changes not saved', () => {
     expect(alert).not.toHaveBeenCalled()
   })
 
+  it('"המשך לפרטי עיצוב" marks the draft finished, after saving it (the meeting of 7.12, note 8)', async () => {
+    const tree = await renderStudio()
+    await openTab(tree, 'setting')
+    await act(async () => tree.root.findByType(StudioSettingPanel).props.onChange(PAVE))
+    await openTab(tree, 'setting')
+    await press(tree, 'המשך לפרטי עיצוב')
+    expect(finishDesign).toHaveBeenCalledWith('design-1')
+    expect((updateDesign as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan((finishDesign as jest.Mock).mock.invocationCallOrder[0])
+    expect(navigation.reset).toHaveBeenCalledTimes(1)
+  })
+
+  it('a design already finished, or not a draft, is not marked again', async () => {
+    saved = { ...ring(), finishedAt: '2026-12-01T10:00:00.000Z' }
+    const tree = await renderStudio()
+    await press(tree, 'המשך לפרטי עיצוב')
+    expect(finishDesign).not.toHaveBeenCalled()
+    expect(navigation.reset).toHaveBeenCalledTimes(1)
+  })
+
+  it('a mark that fails still goes on to the details, and says the design was saved but not marked', async () => {
+    ;(finishDesign as jest.Mock).mockRejectedValueOnce(new Error('offline'))
+    const tree = await renderStudio()
+    await press(tree, 'המשך לפרטי עיצוב')
+    expect(navigation.reset).toHaveBeenCalledTimes(1)
+    expect(alert).toHaveBeenCalledWith(t('authErrorTitle'), t('studioFinishFailed'))
+  })
+
   it('a band profile chosen in the gold tab is saved, the rest of the saved metal kept (notes of 7.12)', async () => {
     const base = ring()
     saved = { ...base, parameters: { ...base.parameters, metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K', kept: 'as saved' } } }
@@ -737,5 +766,74 @@ describe('a ring stone duplicated with its head (notes of 7.12, note 15)', () =>
     await press(tree, 'סיימתי')
     expect(updateDesign).not.toHaveBeenCalled()
     expect(alert).toHaveBeenCalledWith(t('authErrorTitle'), expect.stringContaining('ברייט-קאט'))
+  })
+})
+
+describe('stones move with their heads, on the model and with sliders (the meeting of 7.12, note 17)', () => {
+  /** A ring with its centre stone in a head, and a sapphire on the band. */
+  const withHeadAndStones = () => {
+    const base = ring()
+    saved = {
+      ...base,
+      parameters: {
+        ...base.parameters,
+        setting: { settingCode: 'SOLITAIRE' },
+        stones: [
+          { stoneCode: 'DIAMOND', cutCode: 'ROUND', colorCode: 'CRYSTAL', sizeMm: 6 },
+          { stoneCode: 'SAPPHIRE', cutCode: 'ROUND', colorCode: 'BLUE', sizeMm: 2, placement: { angleDeg: 200, offsetMm: 0 } },
+        ],
+      },
+    }
+  }
+  const shownStones = () => (mockViewer.props.parameters as { stones: Array<{ placement?: { angleDeg?: number } }> }).stones
+
+  it('on the stone tab a touch on the model selects a stone, and a drag moves it (its head with it)', async () => {
+    withHeadAndStones()
+    const tree = await renderStudio()
+    expect(mockViewer.props.grabStones ?? null).toBeNull()
+    await openTab(tree, 'stone')
+    expect(mockViewer.props.grabStones).toEqual([0, 1])
+    expect(mockViewer.props.grabElements ?? null).toBeNull()
+    await act(async () => mockViewer.props.onSelectStone(1))
+    expect(tree.root.findByType(StudioStonePanel).props.selected).toBe(1)
+    await act(async () => mockViewer.props.onPlacement({ kind: 'stone', index: 1, angleDeg: 120, offsetMm: 0.5 }))
+    await press(tree, 'סיימתי')
+    const stones = savedParameters().stones as Array<{ placement: Record<string, unknown> }>
+    expect(stones[1].placement).toMatchObject({ angleDeg: 120 })
+    await openTab(tree, 'metal')
+    expect(mockViewer.props.grabStones ?? null).toBeNull()
+  })
+
+  it('the setting tab moves the centre stone with its head: sliders and the model; "ביטול" puts it back', async () => {
+    withHeadAndStones()
+    const tree = await renderStudio()
+    await openTab(tree, 'setting')
+    expect(mockViewer.props.grabStones).toEqual([0])
+    const controls = tree.root.findByType(StudioPlacementControls)
+    await act(async () => controls.props.onChange({ ...controls.props.placement, angleDeg: 80 }))
+    expect(shownStones()[0].placement?.angleDeg).toBe(80)
+    // "גרירה על הדגם" there moves the centre stone.
+    await act(async () => tree.root.findByType(StudioPlacementControls).props.onToggleMove())
+    expect(mockViewer.props.editTarget).toEqual({ kind: 'stone', index: 0 })
+    await press(tree, 'ביטול')
+    expect(shownStones()[0].placement?.angleDeg).not.toBe(80)
+    expect(updateDesign).not.toHaveBeenCalled()
+  })
+
+  it('the centre stone moved in the setting tab is saved with "סיימתי"', async () => {
+    withHeadAndStones()
+    const tree = await renderStudio()
+    await openTab(tree, 'setting')
+    await act(async () => mockViewer.props.onPlacement({ kind: 'stone', index: 0, angleDeg: 75, offsetMm: 0 }))
+    await press(tree, 'סיימתי')
+    const stones = savedParameters().stones as Array<{ placement: Record<string, unknown> }>
+    expect(stones[0].placement).toMatchObject({ angleDeg: 75 })
+  })
+
+  it('without a centre stone in a head, the setting tab has no stone to move', async () => {
+    const tree = await renderStudio()
+    await openTab(tree, 'setting')
+    expect(tree.root.findAllByType(StudioPlacementControls)).toEqual([])
+    expect(mockViewer.props.grabStones ?? null).toBeNull()
   })
 })

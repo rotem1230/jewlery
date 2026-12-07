@@ -166,6 +166,13 @@ export interface JewelryPart {
    * earring). The studio uses them to know which element a touch is on; the mesh is the same.
    */
   elementRanges?: ElementRange[];
+  /**
+   * The triangles each of the design's stones (`index` into its stones) was drawn with in this
+   * mesh: on a stone part the stone itself, on the metal its head, rim or halo setting (the client
+   * meeting of 7.12, note 17: a touch on the model picks a stone up with its head). A band's small
+   * stones belong to no stone. The mesh is the same.
+   */
+  stoneRanges?: ElementRange[];
 }
 
 /** Triangles `start` .. `start + count - 1` of the metal mesh are the `index`th element's. */
@@ -2336,6 +2343,31 @@ class PartSet {
   metal = new MeshBuilder();
   private stones = new Map<string, { mesh: MeshBuilder; color: string; opaque: boolean; kind: string }>();
   private ranges: ElementRange[] = [];
+  private metalStoneRanges: ElementRange[] = [];
+  private stoneRanges = new Map<string, ElementRange[]>();
+
+  /**
+   * Draws the `index`th stone of the design (and its head, rim or halo setting) with `build`,
+   * noting the triangles it adds to the metal and to each stone mesh.
+   */
+  stoneOf<T>(index: number, build: () => T): T {
+    if (index < 0) return build();
+    const metalStart = this.metal.indices.length / 3;
+    const before = new Map<string, number>();
+    this.stones.forEach((entry, key) => before.set(key, entry.mesh.indices.length / 3));
+    const out = build();
+    const metalCount = this.metal.indices.length / 3 - metalStart;
+    if (metalCount > 0) this.metalStoneRanges.push({ index, start: metalStart, count: metalCount });
+    this.stones.forEach((entry, key) => {
+      const start = before.get(key) ?? 0;
+      const count = entry.mesh.indices.length / 3 - start;
+      if (count <= 0) return;
+      const list = this.stoneRanges.get(key) ?? [];
+      list.push({ index, start, count });
+      this.stoneRanges.set(key, list);
+    });
+    return out;
+  }
 
   /** Draws the `index`th element (and what is put on it) with `build`, noting its metal triangles. */
   element<T>(index: number, build: () => T): T {
@@ -2360,9 +2392,19 @@ class PartSet {
   parts(metalCode: string): JewelryPart[] {
     const metal: JewelryPart = { material: 'metal', code: metalCode, mesh: this.metal.data() };
     if (this.ranges.length) metal.elementRanges = this.ranges.map((r) => ({ ...r }));
+    if (this.metalStoneRanges.length) metal.stoneRanges = this.metalStoneRanges.map((r) => ({ ...r }));
     const out: JewelryPart[] = [metal];
-    this.stones.forEach((entry) => {
-      if (entry.mesh.indices.length) out.push({ material: 'stone', code: entry.color, ...(entry.opaque ? { opaque: true } : {}), stone: entry.kind, mesh: entry.mesh.data() });
+    this.stones.forEach((entry, key) => {
+      if (!entry.mesh.indices.length) return;
+      const ranges = this.stoneRanges.get(key);
+      out.push({
+        material: 'stone',
+        code: entry.color,
+        ...(entry.opaque ? { opaque: true } : {}),
+        stone: entry.kind,
+        mesh: entry.mesh.data(),
+        ...(ranges ? { stoneRanges: ranges.map((r) => ({ ...r })) } : {}),
+      });
     });
     return out;
   }
@@ -2829,10 +2871,12 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
   if (head && headAngle != null) {
     // Chosen before its stone: the head alone, shown where the stone will sit.
     const onBand = { halfWidth: ringHalfWidthMm(spec), gapHalf: splitGapHalfMm(spec), radiusMm: ro };
-    headOnBand(spec, set, headAngle, centre, centre?.shape ?? 'ROUND', centreSize, head, spec.prongs, onBand);
+    const drawHead = () => headOnBand(spec, set, headAngle, centre, centre?.shape ?? 'ROUND', centreSize, head, spec.prongs, onBand);
+    if (centre) set.stoneOf(0, drawHead);
+    else drawHead();
   }
 
-  layout.accents.forEach(({ stone, size, angle: a, head: own }) => {
+  layout.accents.forEach(({ stone, size, angle: a, head: own }) => set.stoneOf(spec.stones.indexOf(stone), () => {
     if (own) {
       // A head of its own (four prongs: an older six-prong head was the centre's only).
       headOnBand(spec, set, a, stone, stone.shape, size, own, 4, { ...shankAt(spec, a), radiusMm: ro });
@@ -2847,7 +2891,7 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
     gem(set.stone(stone.color, stone.opaque, stone.code), frame, stone.shape, size);
     // A thin bezel rim holds the flush-set stone.
     torus(set.metal, add(scale(radial, top + 0.02), [0, 0, z]), [0, 0, 1], norm(cross(radial, [0, 0, 1])), size / 2 + 0.16, 0.22, 24);
-  });
+  }));
 
   layout.elements.forEach(({ element, size, angle: a }, index) => {
     // An element put on another is drawn on it, below.
@@ -3101,16 +3145,16 @@ function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3,
     const down = norm(sub(p, centre));
     torus(set.metal, add(p, scale(down, 1.6)), down, [0, 0, 1], 1.6, 0.5, 20);
     const at = add(p, scale(down, 3.2 + size / 2 + 0.6));
-    if (main) stoneStation(set, main, at, size, spec.setting, spec.prongs);
+    if (main) set.stoneOf(0, () => stoneStation(set, main, at, size, spec.setting, spec.prongs));
     else headStation(set, at, size, spec.setting!, spec.prongs);
   } else if (elements.length) {
     const first = elements[0];
     hang(first, first.placed ? pointAt(first.angle) : bottom, elementSize(first, spec.itemType === 'NECKLACE' ? 11 : 8));
     elements = elements.slice(1);
   }
-  others.forEach((stone) => {
+  others.forEach((stone, i) => {
     const p = pointAt(stone.angle);
-    stoneStation(set, { ...stone }, add(p, [0, 0, 1.2]), stoneSize(stone, 3), 'BEZEL', 4);
+    set.stoneOf(i + 1, () => stoneStation(set, { ...stone }, add(p, [0, 0, 1.2]), stoneSize(stone, 3), 'BEZEL', 4));
   });
   // The ones not placed hang beside the pendant, one side then the other (the client's notes of
   // 7.12); placed ones, and those an older studio placed (x / y), keep their place.
@@ -3246,7 +3290,7 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
     const reach = earringReachMm(spec);
     extraStones.forEach((stone) => {
       const size = stoneSize(stone, 2);
-      stoneStation(set, stone, orbit(stone.angle, stone.offsetMm, reach, size), size, 'BEZEL', 4);
+      set.stoneOf(spec.stones.indexOf(stone), () => stoneStation(set, stone, orbit(stone.angle, stone.offsetMm, reach, size), size, 'BEZEL', 4));
     });
     extraElements.forEach((el) => {
       const size = elementSize(el, 5);
@@ -3265,7 +3309,7 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
       const { pavilion } = cutProfile(shape, size);
       const lift = Math.max(pavilion, size * 0.2) + 0.8;
       const frame = frameFromUp(add(base, [0, 0, lift]), [0, 0, 1], [0, 1, 0]);
-      if (main) setStone(set, set.metal, frame, main, size, spec.setting ?? 'BASKET', spec.prongs, lift + 0.4, size * 0.3);
+      if (main) set.stoneOf(0, () => setStone(set, set.metal, frame, main, size, spec.setting ?? 'BASKET', spec.prongs, lift + 0.4, size * 0.3));
       else setHead(set, set.metal, frame, shape, size, spec.setting!, spec.prongs, lift + 0.4, size * 0.3);
       let reach = size / 2;
       // The second stone rings the centre stone, until the user moves it somewhere else.
@@ -3274,13 +3318,16 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
         // A halo of the second stone around the centre stone.
         const melee = clamp(second.sizeMm ?? size * 0.22, 0.9, 1.6);
         reach = size / 2 + melee / 2 + 0.35;
-        const count = Math.max(8, Math.floor((2 * Math.PI * reach) / (melee + 0.25)));
-        for (let i = 0; i < count; i++) {
-          const a = (i / count) * Math.PI * 2;
-          const origin = add(base, [Math.cos(a) * reach, Math.sin(a) * reach, 0.6]);
-          gem(set.stone(second.color, second.opaque, second.code), frameFromUp(origin, [0, 0, 1], [0, 1, 0]), 'ROUND', melee);
-        }
-        torus(set.metal, add(base, [0, 0, 0.3]), [1, 0, 0], [0, 1, 0], reach, melee * 0.5, 48);
+        const halo = reach;
+        set.stoneOf(1, () => {
+          const count = Math.max(8, Math.floor((2 * Math.PI * halo) / (melee + 0.25)));
+          for (let i = 0; i < count; i++) {
+            const a = (i / count) * Math.PI * 2;
+            const origin = add(base, [Math.cos(a) * halo, Math.sin(a) * halo, 0.6]);
+            gem(set.stone(second.color, second.opaque, second.code), frameFromUp(origin, [0, 0, 1], [0, 1, 0]), 'ROUND', melee);
+          }
+          torus(set.metal, add(base, [0, 0, 0.3]), [1, 0, 0], [0, 1, 0], halo, melee * 0.5, 48);
+        });
         reach += melee / 2;
       }
       if (element) extraElements.unshift(element);
@@ -3310,7 +3357,7 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
   if (hanging) {
     const size = stoneSize(main, 6);
     const at = add(base, [0, -(size / 2 + 1.4), 0]);
-    if (main) stoneStation(set, main, at, size, spec.setting, spec.prongs);
+    if (main) set.stoneOf(0, () => stoneStation(set, main, at, size, spec.setting, spec.prongs));
     else headStation(set, at, size, spec.setting!, spec.prongs);
     y = -(size + 2.2);
   }

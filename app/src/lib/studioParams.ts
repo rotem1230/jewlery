@@ -819,6 +819,18 @@ export function grabbableElements(
 }
 
 /**
+ * The stones a touch on the 3D model can pick up and move, each with its head (the meeting of
+ * 7.12, note 17): those not in a fixed place (an earring's centre stone stays at its middle).
+ */
+export function grabbableStones(
+  itemType: StudioItemType,
+  stones: StudioStone[],
+  parameters: Record<string, unknown> | undefined,
+): number[] {
+  return stones.flatMap((_stone, index) => (itemControls(itemType, 'STONE', index, parameters).angle ? [index] : []))
+}
+
+/**
  * The angle the geometry gives an item the user has not placed. A necklace's / bracelet's element
  * goes by its slot (`index`): 0 the pendant, at the bottom; the next ones beside it, one side then
  * the other (the client's notes of 7.12) — `shownAngleDeg` finds an element's slot.

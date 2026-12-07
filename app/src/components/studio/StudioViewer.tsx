@@ -35,14 +35,15 @@ export function placementFromMessage(data: string): StudioPlacementEvent | null 
   }
 }
 
-/** An element touched on the model (its index), posted by the page; null for any other message. */
-export function selectFromMessage(data: string): number | null {
+/** An element or a stone touched on the model, posted by the page; null for any other message. */
+export function selectFromMessage(data: string): StudioEditTarget | null {
   if (!data.startsWith('select:')) return null
   try {
     const value = JSON.parse(data.slice('select:'.length)) as Record<string, unknown>
+    const kind = value?.kind
     const index = value?.index
-    if (value?.kind !== 'element' || typeof index !== 'number' || !Number.isInteger(index) || index < 0) return null
-    return index
+    if ((kind !== 'element' && kind !== 'stone') || typeof index !== 'number' || !Number.isInteger(index) || index < 0) return null
+    return { kind, index }
   } catch {
     return null
   }
@@ -95,6 +96,12 @@ type StudioViewerProps = {
    */
   grabElements?: number[] | null
   onSelectElement?: (index: number) => void
+  /**
+   * The stone or setting tab is open (the meeting of 7.12, note 17): a touch on a stone (or its
+   * head) selects it, and a drag moves the ones listed here, their heads with them. Null: off.
+   */
+  grabStones?: number[] | null
+  onSelectStone?: (index: number) => void
   onDrop?: (result: StudioDropResult) => void
   ref?: Ref<StudioViewerHandle>
 }
@@ -146,6 +153,8 @@ export function StudioViewer({
   onPlacement,
   grabElements = null,
   onSelectElement,
+  grabStones = null,
+  onSelectStone,
   onDrop,
   ref: handleRef,
 }: StudioViewerProps) {
@@ -168,10 +177,12 @@ export function StudioViewer({
   onPlacementRef.current = onPlacement
   const onSelectRef = useRef(onSelectElement)
   onSelectRef.current = onSelectElement
+  const onSelectStoneRef = useRef(onSelectStone)
+  onSelectStoneRef.current = onSelectStone
   const onDropRef = useRef(onDrop)
   onDropRef.current = onDrop
 
-  const grab = useMemo(() => ({ type: 'grab', elements: grabElements }), [grabElements])
+  const grab = useMemo(() => ({ type: 'grab', elements: grabElements, stones: grabStones }), [grabElements, grabStones])
   const grabRef = useRef(grab)
   grabRef.current = grab
   const grabJson = JSON.stringify(grab)
@@ -253,8 +264,9 @@ export function StudioViewer({
             return
           }
           if (typeof data === 'string' && data.startsWith('select:')) {
-            const index = selectFromMessage(data)
-            if (index != null) onSelectRef.current?.(index)
+            const item = selectFromMessage(data)
+            if (item?.kind === 'element') onSelectRef.current?.(item.index)
+            else if (item?.kind === 'stone') onSelectStoneRef.current?.(item.index)
             return
           }
           if (typeof data === 'string' && data.startsWith('drop:')) {

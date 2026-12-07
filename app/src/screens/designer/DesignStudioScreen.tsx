@@ -20,11 +20,12 @@ import { StudioSettingPanel, offeredSettingCodes } from '@/src/components/studio
 import { StudioStonePanel } from '@/src/components/studio/StudioStonePanel'
 import { StudioElementPanel } from '@/src/components/studio/StudioElementPanel'
 import { StudioInspirationPanel } from '@/src/components/studio/StudioInspirationPanel'
+import { StudioPlacementControls } from '@/src/components/studio/StudioPlacementControls'
 import { TryOnPlacement } from '@/src/components/studio/TryOnPlacement'
 import { BrandButton } from '@/src/components/ui/BrandButton'
 import { ErrorState } from '@/src/components/ui/ErrorState'
 import { ChatImageViewer } from '@/src/components/chats/ChatImageViewer'
-import { getDesign, unlockDesign, updateDesign } from '@/src/api/designs'
+import { finishDesign, getDesign, unlockDesign, updateDesign } from '@/src/api/designs'
 import { createInspiration, waitForAiJob } from '@/src/api/ai'
 import { createRenderJob, waitForRenderJob, type RenderExportFormat } from '@/src/api/renderJobs'
 import { createVisualizationJob, getFeatureFlags, getTryOnOverlay } from '@/src/api/visualization'
@@ -61,6 +62,8 @@ import {
   elementPayload,
   elementsFromParameters,
   grabbableElements,
+  grabbableStones,
+  hasCentreHead,
   inspirationUploadFromParameters,
   isNecklaceLength,
   itemControls,
@@ -165,6 +168,9 @@ export function DesignStudioScreen() {
   // The setting as it was when the stone tab opened: the band's stones are changed there, so
   // "ביטול" in that tab puts the setting back too.
   const settingAtStoneTab = useRef<StudioSetting | null>(null)
+  // The stones as they were when the setting tab opened: the centre stone is moved there with its
+  // head (the meeting of 7.12), so "ביטול" in that tab puts the stones back too.
+  const stonesAtSettingTab = useRef<StudioStone[] | null>(null)
   // A ring size typed in the size tab that is not one: "סיימתי" waits for a size that is.
   const [customSizeInvalid, setCustomSizeInvalid] = useState(false)
   const [stonesDraft, setStonesDraft] = useState<StudioStone[] | null>(null)
@@ -274,6 +280,21 @@ export function DesignStudioScreen() {
     () => (tab === 'elements' && elementsDraft ? grabbableElements(itemType, elementsDraft, previewParameters) : null),
     [tab, elementsDraft, itemType, previewParameters],
   )
+  // The stone tab, and the setting tab for the centre stone in its head (the meeting of 7.12, note
+  // 17): a touch on a stone selects it, and a drag moves it with its head.
+  const headStone =
+    tab === 'setting' && stonesDraft?.[0] && hasCentreHead(itemType, previewParameters) && itemControls(itemType, 'STONE', 0, previewParameters).angle
+      ? stonesDraft[0]
+      : null
+  const grabStones = useMemo(
+    () => (tab === 'stone' && stonesDraft ? grabbableStones(itemType, stonesDraft, previewParameters) : headStone ? [0] : null),
+    [tab, stonesDraft, itemType, previewParameters, headStone],
+  )
+  const onSelectStone = (index: number) => {
+    if (tab !== 'stone') return
+    setStoneIndex(index)
+    setMoving(false)
+  }
 
   // An element dragged from the list onto the model: where the screen and the model are in the
   // window (measured when the drag starts), whether the finger is over the model, and the element
@@ -398,6 +419,8 @@ export function DesignStudioScreen() {
   const editTarget =
     moving && tab === 'stone' && stonesDraft?.[stoneIndex]
       ? { kind: 'stone' as const, index: stoneIndex }
+      : moving && headStone
+        ? { kind: 'stone' as const, index: 0 }
       : // An element put on another one moves with it: a drag does not take it out of it.
         moving && tab === 'elements' && elementsDraft?.[elementIndex] && elementsDraft[elementIndex].placement.onElement == null
         ? { kind: 'element' as const, index: elementIndex }
@@ -605,6 +628,7 @@ export function DesignStudioScreen() {
   /** "ביטול": the open tab's changes are dropped; in the stone tab, the band's stones changed there too. */
   const cancelPanel = () => {
     if (tab === 'stone') setSettingDraft(settingAtStoneTab.current)
+    if (tab === 'setting') setStonesDraft(stonesAtSettingTab.current)
     closePanel()
   }
 
@@ -617,6 +641,13 @@ export function DesignStudioScreen() {
     if (id === 'metal' && metalDraft == null) setMetalDraft(metalFromParameters(parameters))
     setMoving(false)
     if (id === 'setting' && settingDraft == null) setSettingDraft(settingFromParameters(itemType, parameters))
+    if (id === 'setting') {
+      stonesAtSettingTab.current = stonesDraft
+      if (stonesDraft == null) {
+        setStonesDraft(stonesFromParameters(parameters))
+        setStoneIndex(0)
+      }
+    }
     if (id === 'stone') settingAtStoneTab.current = settingDraft
     if (id === 'stone' && stonesDraft == null) {
       setStonesDraft(stonesFromParameters(parameters))
@@ -801,6 +832,15 @@ export function DesignStudioScreen() {
   const onContinue = async () => {
     if (!design) return
     if (!(await flushDrafts())) return
+    // The designer finished the design: it moves to "jewelry I finished" (the meeting of 7.12).
+    // Saved already, so a mark that fails does not hold them here; they are told.
+    if (design.status === 'DRAFT' && !design.finishedAt) {
+      try {
+        await finishDesign(design.id)
+      } catch {
+        Alert.alert(t('authErrorTitle'), t('studioFinishFailed'))
+      }
+    }
     navigation.reset({ index: 0, routes: [{ name: 'HomeMain' }] })
     tabNavigation?.navigate('MyDesigns', { screen: 'DesignDetails', params: { designId: design.id }, initial: false })
   }
@@ -988,6 +1028,8 @@ export function DesignStudioScreen() {
               onPlacement={onPlacement}
               grabElements={grabElements}
               onSelectElement={setElementIndex}
+              grabStones={grabStones}
+              onSelectStone={onSelectStone}
               onDrop={onDrop}
             />
             {!tab ? (
@@ -1055,6 +1097,20 @@ export function DesignStudioScreen() {
                   onChange={setSettingDraft}
                   offeredStones={offeredStones}
                   shankStyle={previewSize.shankStyle}
+                />
+              ) : null}
+              {tab === 'setting' && settingDraft && headStone ? (
+                <StudioPlacementControls
+                  ring={itemType === 'RING'}
+                  controls={itemControls(itemType, 'STONE', 0, previewParameters)}
+                  placement={headStone.placement}
+                  shownAngleDeg={shownAngleDeg(itemType, 'STONE', 0, headStone.placement, previewParameters)}
+                  bandWidthMm={previewSize.bandWidthMm}
+                  onChange={(placement) =>
+                    setStonesDraft((current) => current?.map((stone, index) => (index === 0 ? { ...stone, placement } : stone)) ?? current)
+                  }
+                  moving={moving}
+                  onToggleMove={() => setMoving((on) => !on)}
                 />
               ) : null}
               {tab === 'stone' && stonesDraft ? (

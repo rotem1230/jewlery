@@ -13,10 +13,12 @@ import { JEWELRY_GEOMETRY_JS } from '@/src/lib/jewelryGeometry.generated'
  * 'placement:' + JSON { kind, index, angleDeg, offsetMm } (the angle on the piece and the place
  * across the band, from the shared geometry).
  *
- * The elements tab (1.12): { type: 'grab', elements: number[] | null } - while a list is set, a
- * touch on an element (its triangles, or within GRAB_TOLERANCE points of its middle) posts
- * 'select:' + JSON { kind: 'element', index }, and a drag from one of the listed elements moves it
- * like the edit drag above ('placement:' when let go; an element on another moves its host).
+ * The elements tab (1.12): { type: 'grab', elements: number[] | null, stones: number[] | null } -
+ * while a list is set, a touch on an element (its triangles, or within GRAB_TOLERANCE points of its
+ * middle) posts 'select:' + JSON { kind: 'element', index }, and a drag from one of the listed
+ * elements moves it like the edit drag above ('placement:' when let go; an element on another
+ * moves its host). The stone and setting tabs (the meeting of 7.12, note 17) do the same with the
+ * stones: a stone's triangles and its head's (the shared geometry's stoneRanges), kind 'stone'.
  * An element dragged from the list: { type: 'dropHover', x, y } shows where it would go,
  * { type: 'dropEnd' } stops, and { type: 'drop', x, y, element } posts 'drop:' + JSON
  * { angleDeg, offsetMm, behindHead? } placed on the design with the element added, or
@@ -138,15 +140,20 @@ const GRAB_TOLERANCE = 24;
 const DROP_TOLERANCE = 30;
 /** How far (points) a finger on an element moves before it drags it. */
 const GRAB_SLOP = 6;
-/** The elements tab is open: the elements a drag moves (a touch on any element selects it); null = off. */
+/**
+ * The elements, stone or setting tab is open: { elements, stones }, the ones a drag moves of each
+ * kind (a touch on any of that kind selects it; a kind left null is not touched); null = off.
+ */
 let grabList = null;
-/** A touch that began on an element: { index, movable, start, moved }. */
+/** A touch that began on an element or a stone: { item: { kind, index }, movable, start, moved }. */
 let grab = null;
 /** The metal mesh shown, and its elements' triangles (from the shared geometry). */
 let metalMesh = null;
 let metalRanges = null;
 /** The middle of each element range, in the piece's own frame, and half its size: [{ index, point, radius }]. */
 let anchors = [];
+/** The same for each stone with its head: [{ kind: 'stone', index, point, radius }] (an earring's two). */
+let stoneAnchors = [];
 /** The last design message: a drop is placed on it with the new element added. */
 let lastDesign = null;
 /** The item a drag places ({ kind, index }), or null: a drag turns the view. */
@@ -253,35 +260,55 @@ function screenOf(local) {
 function anchorVisible(a, s) {
   const hit = rayAt(s);
   if (!hit) return true;
-  if (hit.object === metalMesh && metalRanges && GEO.elementOfTriangle && GEO.elementOfTriangle(metalRanges, hit.faceIndex) === a.index) return true;
+  if ((a.kind === 'stone' ? stoneOfHit(hit) : elementOfHit(hit)) === a.index) return true;
   const world = pieceGroup.localToWorld(a.point.clone());
   return hit.distance >= camera.position.distanceTo(world) - a.radius;
 }
+/** The element whose triangles a hit is on, or null. */
+function elementOfHit(hit) {
+  if (!hit || hit.object !== metalMesh || !metalRanges || !GEO.elementOfTriangle) return null;
+  return GEO.elementOfTriangle(metalRanges, hit.faceIndex);
+}
+/** The stone whose triangles (its own, or its head's on the metal) a hit is on, or null. */
+function stoneOfHit(hit) {
+  const ranges = hit && hit.object.userData ? hit.object.userData.stoneRanges : null;
+  if (!ranges || !GEO.elementOfTriangle) return null;
+  return GEO.elementOfTriangle(ranges, hit.faceIndex);
+}
 /**
- * The element under a finger: the one whose triangles it touches, else the one in sight whose
- * middle is nearest within GRAB_TOLERANCE points (one a drag can move first). Null: none.
+ * The item under a finger, of the kinds the open tab touches: the element or stone whose triangles
+ * it is on (a stone's head is the stone's), else the one in sight whose middle is nearest within
+ * GRAB_TOLERANCE points (one a drag can move first). Null: none.
  */
-function elementAt(p) {
+function itemAt(p) {
   const hit = rayAt(p);
-  if (hit && hit.object === metalMesh && metalRanges && GEO.elementOfTriangle) {
-    const index = GEO.elementOfTriangle(metalRanges, hit.faceIndex);
-    if (index != null) return index;
+  if (hit && grabList.elements) {
+    const index = elementOfHit(hit);
+    if (index != null) return { kind: 'element', index: index };
+  }
+  if (hit && grabList.stones) {
+    const index = stoneOfHit(hit);
+    if (index != null) return { kind: 'stone', index: index };
   }
   let best = null;
   let bestMovable = null;
-  anchors.forEach(function (a) {
+  const consider = function (a, kind, movable) {
     const s = screenOf(a.point);
     if (!s.front) return;
     const d = Math.hypot(s.x - p.x, s.y - p.y);
     if (d > GRAB_TOLERANCE) return;
     if (!anchorVisible(a, s)) return;
-    if (!best || d < best.d) best = { index: a.index, d: d };
-    if (grabList && grabList.indexOf(a.index) >= 0 && (!bestMovable || d < bestMovable.d)) bestMovable = { index: a.index, d: d };
-  });
-  return bestMovable ? bestMovable.index : best ? best.index : null;
+    const found = { kind: kind, index: a.index, d: d };
+    if (!best || d < best.d) best = found;
+    if (movable.indexOf(a.index) >= 0 && (!bestMovable || d < bestMovable.d)) bestMovable = found;
+  };
+  if (grabList.elements) anchors.forEach(function (a) { consider(a, 'element', grabList.elements); });
+  if (grabList.stones) stoneAnchors.forEach(function (a) { consider(a, 'stone', grabList.stones); });
+  const pick = bestMovable || best;
+  return pick ? { kind: pick.kind, index: pick.index } : null;
 }
-function postSelect(index) {
-  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('select:' + JSON.stringify({ kind: 'element', index: index }));
+function postSelect(item) {
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage('select:' + JSON.stringify({ kind: item.kind, index: item.index }));
 }
 function showMarker(hit) {
   marker.position.copy(hit);
@@ -383,8 +410,9 @@ function onDown(e) {
     dragFrom = itemAngleDeg(editTarget);
     placeAt(drag);
   } else if (grabList) {
-    const index = elementAt(drag);
-    if (index != null) grab = { index: index, movable: grabList.indexOf(index) >= 0, start: drag, moved: false };
+    const item = itemAt(drag);
+    const movable = item ? (item.kind === 'stone' ? grabList.stones : grabList.elements) : null;
+    if (item) grab = { item: item, movable: movable.indexOf(item.index) >= 0, start: drag, moved: false };
   }
 }
 function onMove(e) {
@@ -408,10 +436,10 @@ function onMove(e) {
   if (grab) {
     if (!grab.moved && Math.hypot(p.x - grab.start.x, p.y - grab.start.y) < GRAB_SLOP) return;
     if (grab.movable) {
-      const item = { kind: 'element', index: grab.index };
+      const item = grab.item;
       if (!grab.moved) {
         grab.moved = true;
-        postSelect(grab.index);
+        postSelect(item);
         placing = null;
         dragFrom = itemAngleDeg(item);
       }
@@ -419,7 +447,7 @@ function onMove(e) {
       placeAt(p, item, true);
       return;
     }
-    // An element in a fixed place is only selected; dragging from it turns the view.
+    // An item in a fixed place is only selected; dragging from it turns the view.
     grab = null;
   }
   spherical.theta -= (p.x - drag.x) * 0.008;
@@ -431,8 +459,8 @@ function onMove(e) {
 }
 function onUp() {
   if (editTarget && drag) finishPlacing();
-  else if (grab && grab.moved) finishPlacing({ kind: 'element', index: grab.index });
-  else if (grab) postSelect(grab.index);
+  else if (grab && grab.moved) finishPlacing(grab.item);
+  else if (grab) postSelect(grab.item);
   grab = null;
   drag = null;
   pinch0 = 0;
@@ -649,9 +677,17 @@ function setDesign(msg) {
   metalMesh = null;
   metalRanges = null;
   anchors = [];
+  stoneAnchors = [];
   model.parts.forEach(function (part) {
     const material = part.material === 'metal' ? metalMaterial(part.code, spec.purityCode, spec.finishCode) : stoneMaterial(part.code, part.opaque, part.stone);
     const mesh = new THREE.Mesh(geometryOf(part.mesh), material);
+    // Which stone (and its head, on the metal) each triangle was drawn for: a touch picks it.
+    mesh.userData.stoneRanges = part.stoneRanges || null;
+    (part.stoneRanges || []).forEach(function (r) {
+      const a = rangeAnchor(part.mesh, r);
+      a.kind = 'stone';
+      stoneAnchors.push(a);
+    });
     pieceGroup.add(mesh);
     if (part.material === 'metal' && !metalMesh) {
       metalMesh = mesh;
@@ -726,7 +762,10 @@ window.__studioSet = function (msg) {
       marker.visible = false;
     }
     else if (msg.type === 'grab') {
-      grabList = Array.isArray(msg.elements) ? msg.elements.filter(function (i) { return Number.isInteger(i); }) : null;
+      const ints = function (list) { return Array.isArray(list) ? list.filter(function (i) { return Number.isInteger(i); }) : null; };
+      const elements = ints(msg.elements);
+      const stones = ints(msg.stones);
+      grabList = elements || stones ? { elements: elements, stones: stones } : null;
       grab = null;
     }
     else if (msg.type === 'dropHover') {

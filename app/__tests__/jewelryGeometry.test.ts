@@ -43,6 +43,22 @@ describe('3D studio geometry', () => {
     expect(copy.endsWith(readFileSync(source, 'utf8').replace(/\r\n/g, '\n'))).toBe(true)
   })
 
+  it('tells the studio which stone (and its head) each triangle is, to pick it up with a finger (the meeting of 7.12)', () => {
+    const geometry = loadGeometry() as Geometry & {
+      elementOfTriangle: (ranges: Array<{ index: number; start: number; count: number }>, triangle: number) => number | null
+    }
+    const spec = geometry.specFromParameters('RING', {
+      size: { standard: 'IL', sizeCode: '54', bandWidthMm: 6 },
+      setting: { headCode: 'BEZEL' },
+      stones: [{ stoneCode: 'DIAMOND', sizeMm: 6 }, { stoneCode: 'SAPPHIRE', sizeMm: 2, placement: { angleDeg: 200, offsetMm: 0 } }],
+    })
+    const parts = geometry.buildJewelry(spec).parts as Array<{ material: string; stoneRanges?: Array<{ index: number; start: number; count: number }> }>
+    const inStones = new Set(parts.filter((p) => p.material === 'stone').flatMap((p) => (p.stoneRanges ?? []).map((r) => r.index)))
+    expect([...inStones].sort()).toEqual([0, 1])
+    const head = parts.find((p) => p.material === 'metal')!.stoneRanges!.find((r) => r.index === 0)!
+    expect(geometry.elementOfTriangle(parts.find((p) => p.material === 'metal')!.stoneRanges!, head.start)).toBe(0)
+  })
+
   it('builds the configured ring the same way the server does', () => {
     const geometry = loadGeometry()
     const spec = geometry.specFromParameters('RING', {

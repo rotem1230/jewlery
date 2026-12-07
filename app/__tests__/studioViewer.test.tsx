@@ -47,10 +47,11 @@ async function mount(props: Partial<React.ComponentProps<typeof StudioViewer>> =
 }
 
 describe('the 3D model in the elements tab: touching and dropping elements (1.12)', () => {
-  it('reads an element touched on the model; anything else is ignored', () => {
-    expect(selectFromMessage('select:{"kind":"element","index":1}')).toBe(1)
-    expect(selectFromMessage('select:{"kind":"element","index":0}')).toBe(0)
-    expect(selectFromMessage('select:{"kind":"stone","index":1}')).toBeNull()
+  it('reads an element or a stone touched on the model; anything else is ignored', () => {
+    expect(selectFromMessage('select:{"kind":"element","index":1}')).toEqual({ kind: 'element', index: 1 })
+    expect(selectFromMessage('select:{"kind":"element","index":0}')).toEqual({ kind: 'element', index: 0 })
+    expect(selectFromMessage('select:{"kind":"stone","index":1}')).toEqual({ kind: 'stone', index: 1 })
+    expect(selectFromMessage('select:{"kind":"head","index":1}')).toBeNull()
     expect(selectFromMessage('select:{"kind":"element","index":1.5}')).toBeNull()
     expect(selectFromMessage('select:{"kind":"element","index":-1}')).toBeNull()
     expect(selectFromMessage('select:{"kind":"element","index":"1"}')).toBeNull()
@@ -71,20 +72,20 @@ describe('the 3D model in the elements tab: touching and dropping elements (1.12
     expect(dropFromMessage('select:{"miss":true}')).toBeNull()
   })
 
-  it('tells the page which elements a touch can move (none while off), after the design', async () => {
+  it('tells the page which elements and stones a touch can move (none while off), after the design', async () => {
     const on = await mount({ grabElements: [0, 2] })
     const messages = sent(on.inject)
     const design = messages.findIndex((m) => m.type === 'setDesign')
     const grab = messages.findIndex((m) => m.type === 'grab')
-    expect(messages[grab]).toEqual({ type: 'grab', elements: [0, 2] })
+    expect(messages[grab]).toEqual({ type: 'grab', elements: [0, 2], stones: null })
     expect(grab).toBeGreaterThan(design)
     const off = await mount()
-    expect(sent(off.inject).find((m) => m.type === 'grab')).toEqual({ type: 'grab', elements: null })
+    expect(sent(off.inject).find((m) => m.type === 'grab')).toEqual({ type: 'grab', elements: null, stones: null })
     // A new list is sent again.
     await act(async () => {
-      on.tree.update(<StudioViewer parameters={{}} grabElements={[1]} ref={on.handle} />)
+      on.tree.update(<StudioViewer parameters={{}} grabStones={[0, 1]} ref={on.handle} />)
     })
-    expect(sent(on.inject).at(-1)).toEqual({ type: 'grab', elements: [1] })
+    expect(sent(on.inject).at(-1)).toEqual({ type: 'grab', elements: null, stones: [0, 1] })
   })
 
   it('an element touched on the model is selected; a drop result reaches the screen', async () => {
@@ -98,6 +99,66 @@ describe('the 3D model in the elements tab: touching and dropping elements (1.12
     expect(onDrop.mock.calls).toEqual([[{ angleDeg: 200, offsetMm: 0 }], [{ miss: true }]])
     await viewer.message('select:{"kind":"stone","index":0}')
     expect(onSelectElement).toHaveBeenCalledTimes(1)
+  })
+
+  it('a stone touched on the model is selected (the meeting of 7.12, note 17)', async () => {
+    const onSelectElement = jest.fn()
+    const onSelectStone = jest.fn()
+    const viewer = await mount({ grabStones: [0, 1], onSelectElement, onSelectStone })
+    await viewer.message('select:{"kind":"stone","index":1}')
+    expect(onSelectStone).toHaveBeenCalledWith(1)
+    expect(onSelectElement).not.toHaveBeenCalled()
+  })
+
+  it('the page picks the stone under the finger (its own triangles, its head\'s, or near its middle), movable ones first', () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    const itemAt = html.match(/function itemAt\(p\) \{[\s\S]*?\n\}/)
+    expect(itemAt).toBeTruthy()
+    type Item = { kind: string; index: number } | null
+    type Hit = { stone?: number; element?: number } | null
+    type Anchor = { index: number; x: number; y: number; kind?: string }
+    // Our own page's text (the viewer runs the same), with stand-ins for the scene.
+    // eslint-disable-next-line no-new-func
+    const make = new Function(
+      'state',
+      `const GRAB_TOLERANCE = 24;
+      function rayAt() { return state.hit; }
+      function elementOfHit(hit) { return hit && hit.element != null ? hit.element : null; }
+      function stoneOfHit(hit) { return hit && hit.stone != null ? hit.stone : null; }
+      function screenOf(point) { return { x: point.x, y: point.y, front: true }; }
+      function anchorVisible() { return true; }
+      ${itemAt![0].replace(/grabList/g, 'state.grabList').replace(/stoneAnchors/g, 'state.stoneAnchors').replace(/\banchors\b/g, 'state.anchors')}
+      return itemAt;`,
+    ) as (state: unknown) => (p: { x: number; y: number }) => Item
+    const at = (anchor: Anchor) => ({ index: anchor.index, kind: anchor.kind, point: { x: anchor.x, y: anchor.y }, radius: 1 })
+    const state = {
+      hit: null as Hit,
+      grabList: { elements: null as number[] | null, stones: [1, 2] as number[] | null },
+      anchors: [at({ index: 0, x: 0, y: 0 })],
+      stoneAnchors: [at({ index: 0, x: 100, y: 100, kind: 'stone' }), at({ index: 2, x: 110, y: 100, kind: 'stone' })],
+    }
+    const itemAtFn = make(state)
+    // On a stone's (or its head's) triangles.
+    state.hit = { stone: 2 }
+    expect(itemAtFn({ x: 500, y: 500 })).toEqual({ kind: 'stone', index: 2 })
+    // The stone tab: an element's triangles are no item, nor are elements near the finger.
+    state.hit = { element: 0 }
+    expect(itemAtFn({ x: 0, y: 0 })).toBeNull()
+    // Near two stones: the movable one, though the other is nearer.
+    state.hit = null
+    expect(itemAtFn({ x: 101, y: 100 })).toEqual({ kind: 'stone', index: 2 })
+    // The elements tab is as it was.
+    state.grabList = { elements: [0], stones: null }
+    state.hit = { element: 0 }
+    expect(itemAtFn({ x: 0, y: 0 })).toEqual({ kind: 'element', index: 0 })
+    state.hit = { stone: 2 }
+    expect(itemAtFn({ x: 500, y: 500 })).toBeNull()
+  })
+
+  it('the page notes which stone (and head) each triangle was drawn for, from the shared geometry', () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    expect(html).toContain('mesh.userData.stoneRanges = part.stoneRanges || null;')
+    expect(html).toContain("postMessage('select:' + JSON.stringify({ kind: item.kind, index: item.index }))")
   })
 
   it('the screen drives a drag from the list through the handle: hover, drop, end', async () => {
@@ -222,6 +283,8 @@ describe('two fingers move the piece; the view stays when the panel opens (the c
     expect(views && set).toBeTruthy()
     type State = { framed: boolean; target: string }
     type Spherical = { radius: number; theta: number; phi: number }
+    // Our own page's text (the viewer runs the same), with stand-ins for the camera.
+    // eslint-disable-next-line no-new-func
     const make = new Function(
       'spherical',
       'state',
