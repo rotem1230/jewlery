@@ -468,6 +468,20 @@ describe('leaving the studio with changes not saved', () => {
     // The navigator asked before removing the screen (the drafts were still in state): the studio let it go.
     expect(alert).not.toHaveBeenCalled()
   })
+
+  it('a band profile chosen in the gold tab is saved, the rest of the saved metal kept (notes of 7.12)', async () => {
+    const base = ring()
+    saved = { ...base, parameters: { ...base.parameters, metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K', kept: 'as saved' } } }
+    const tree = await renderStudio()
+    await openTab(tree, 'metal')
+    const panel = tree.root.findByType(StudioMetalPanel)
+    expect(panel.props.itemType).toBe('RING')
+    await act(async () => panel.props.onChange({ ...panel.props.value, shankProfile: 'HALF_ROUND' }))
+    // Folded, as above: the change stays on the model.
+    await openTab(tree, 'metal')
+    await press(tree, 'המשך לפרטי עיצוב')
+    expect(savedParameters().metal).toEqual({ metalCode: 'YELLOW_GOLD', purityCode: '14K', kept: 'as saved', shankProfile: 'HALF_ROUND' })
+  })
 })
 
 describe('the try-on and the export say what they do (notes of 24.11)', () => {

@@ -3,6 +3,8 @@ import { NECKLACE_STYLES, necklaceStyleForLength } from '@/src/lib/necklaceLengt
 import {
   BAND_STONE_SIZES_MM,
   CHAIN_BOTTOM_DEG,
+  CLASPS,
+  SHANK_PROFILES,
   chainAutoAngleDeg,
   EARRING_ORBIT_MAX_MM,
   LEGACY_SETTINGS,
@@ -12,6 +14,7 @@ import {
   allowedCuts,
   bandWidthForStonesMm,
   caratEstimate,
+  chainStyleDef,
   elementDef,
   elementText,
   paletteColor,
@@ -21,6 +24,7 @@ import {
   stoneMaxMm,
   type CutCode,
   type PlacementControls,
+  type ShankProfile,
 } from '@/src/lib/jewelryCatalog.generated'
 
 /** Reads and writes the studio's parts of design.parameters (size, metal, stones, elements…). */
@@ -119,14 +123,67 @@ export function metalHexFromCode(code: string | undefined): string {
   return METAL_HEX[code ?? ''] ?? METAL_HEX.YELLOW_GOLD
 }
 
-export type StudioMetal = { metalCode: string; purityCode: string }
+/** A necklace's or a bracelet's chain: its style and sizes in mm (a solid chain has no wire). */
+export type StudioChain = { styleCode: string; wireMm?: number; linkWidthMm: number }
+
+/**
+ * The "gold" tab: the metal and its karat, and the client's notes of 7.12: a ring band's profile
+ * (note 3), a chain's clasp or a stud's back (note 6) and the chain (note 11), each only once saved
+ * or chosen (none is today's piece).
+ */
+export type StudioMetal = {
+  metalCode: string
+  purityCode: string
+  shankProfile?: ShankProfile
+  claspCode?: string
+  chain?: StudioChain
+}
+
+/**
+ * A chain of a style of the catalogue (CABLE for one it does not know) at `sizes`, kept to the
+ * style's ranges and the wire to half the link; the style's own sizes where none are given.
+ */
+export function chainForStyle(styleCode: string, sizes: { wireMm?: unknown; linkWidthMm?: unknown } = {}): StudioChain {
+  const style = chainStyleDef(styleCode) ?? chainStyleDef('CABLE')!
+  const within = (value: unknown, range: { min: number; max: number; default: number }) =>
+    Math.min(range.max, Math.max(range.min, finiteNumber(value) ?? range.default))
+  const linkWidthMm = within(sizes.linkWidthMm, style.linkWidthMm)
+  if (!style.wireMm) return { styleCode: style.code, linkWidthMm }
+  return { styleCode: style.code, wireMm: Math.min(within(sizes.wireMm, style.wireMm), linkWidthMm / 2), linkWidthMm }
+}
 
 export function metalFromParameters(parameters: Record<string, unknown> | undefined): StudioMetal {
   const metal = recordOf(parameters?.metal)
-  return {
+  const read: StudioMetal = {
     metalCode: typeof metal?.metalCode === 'string' ? metal.metalCode : 'YELLOW_GOLD',
     purityCode: typeof metal?.purityCode === 'string' ? metal.purityCode : '14K',
   }
+  // The options of the notes of 7.12, as the catalogue names them; a code it does not know is
+  // not read (the piece is not drawn with it either).
+  const code = (value: unknown) => (typeof value === 'string' ? value.trim().toUpperCase() : null)
+  const profile = SHANK_PROFILES.find((p) => p.code === code(metal?.shankProfile))
+  if (profile) read.shankProfile = profile.code
+  const clasp = CLASPS.find((c) => c.code === code(metal?.claspCode))
+  if (clasp) read.claspCode = clasp.code
+  const chain = recordOf(metal?.chain)
+  if (chain && typeof chain.styleCode === 'string' && chainStyleDef(chain.styleCode)) read.chain = chainForStyle(chain.styleCode, chain)
+  return read
+}
+
+/**
+ * The metal to save, or to draw: the saved metal object with the studio's choices written over it.
+ * An option of the notes of 7.12 is written only on a piece that takes it, and only when it is not
+ * what is saved: an older design re-saved keeps its metal as it was.
+ */
+export function metalPayload(itemType: StudioItemType, metal: StudioMetal, saved: unknown): Record<string, unknown> {
+  const before = recordOf(saved) ?? {}
+  const read = metalFromParameters({ metal: before })
+  const next: Record<string, unknown> = { ...before, metalCode: metal.metalCode, purityCode: metal.purityCode }
+  const chosen = (value: unknown, savedValue: unknown) => value !== undefined && stableJson(value) !== stableJson(savedValue)
+  if (itemType === 'RING' && chosen(metal.shankProfile, read.shankProfile)) next.shankProfile = metal.shankProfile
+  if (itemType !== 'RING' && chosen(metal.claspCode, read.claspCode)) next.claspCode = metal.claspCode
+  if ((itemType === 'NECKLACE' || itemType === 'BRACELET') && metal.chain && chosen(metal.chain, read.chain)) next.chain = { ...metal.chain }
+  return next
 }
 
 export const FALLBACK_METALS: Metal[] = [
@@ -1010,7 +1067,7 @@ export function viewerParameters(
   const saved = parameters ?? {}
   const next: Record<string, unknown> = { ...saved }
   if (drafts.size) next.size = { ...(recordOf(saved.size) ?? {}), ...sizePayload(itemType, drafts.size) }
-  if (drafts.metal) next.metal = { metalCode: drafts.metal.metalCode, purityCode: drafts.metal.purityCode }
+  if (drafts.metal) next.metal = metalPayload(itemType, drafts.metal, saved.metal)
   if (drafts.setting) next.setting = settingPayload(drafts.setting, saved, itemType)
   if (drafts.stones) next.stones = drafts.stones.map(stonePayload)
   if (drafts.elements) next.elements = drafts.elements.map(elementPayload)

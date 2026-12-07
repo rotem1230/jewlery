@@ -1,4 +1,4 @@
-import { ringChartDiameterMm, viewerParameters } from '../src/lib/studioParams'
+import { changedDrafts, chainForStyle, metalFromParameters, metalPayload, ringChartDiameterMm, viewerParameters } from '../src/lib/studioParams'
 import { clampPlacement, placementInPhoto } from '../src/lib/tryOnPlacement'
 
 describe('studio preview parameters', () => {
@@ -57,5 +57,53 @@ describe('try-on placement', () => {
       height: 225,
     })
     expect(placementInPhoto({ width: 300, height: 600 }, null).width).toBe(0)
+  })
+})
+
+describe("the gold tab's options of the client notes of 7.12 (notes 3, 6, 11)", () => {
+  const old = { metalCode: 'YELLOW_GOLD', purityCode: '14K' }
+  const chained = { ...old, claspCode: 'LOBSTER', chain: { styleCode: 'CURB', wireMm: 1, linkWidthMm: 4 } }
+
+  it('an old design re-saved without touching the new options keeps its metal object equal', () => {
+    for (const itemType of ['RING', 'NECKLACE', 'BRACELET', 'EARRINGS'] as const) {
+      for (const saved of [old, { purityCode: '18K', metalCode: 'ROSE_GOLD', kept: 'as saved' }, chained]) {
+        const draft = metalFromParameters({ metal: saved })
+        expect(JSON.stringify(metalPayload(itemType, draft, saved))).toBe(JSON.stringify(saved))
+        expect(changedDrafts(itemType, { metal: saved }, { metal: draft }).metal).toBe(false)
+      }
+    }
+    // Another colour keeps the rest of the saved metal, the chain chosen before included.
+    const draft = { ...metalFromParameters({ metal: chained }), metalCode: 'WHITE_GOLD' }
+    expect(metalPayload('NECKLACE', draft, chained)).toEqual({ ...chained, metalCode: 'WHITE_GOLD' })
+  })
+
+  it('a chosen option is written, and only on a piece that takes it', () => {
+    expect(metalPayload('RING', { ...old, shankProfile: 'HALF_ROUND' }, old)).toEqual({ ...old, shankProfile: 'HALF_ROUND' })
+    const necklace = { ...old, claspCode: 'TOGGLE', chain: { styleCode: 'ROPE', wireMm: 1, linkWidthMm: 3 } }
+    expect(metalPayload('NECKLACE', necklace, old)).toEqual(necklace)
+    expect(metalPayload('EARRINGS', { ...old, claspCode: 'BUTTERFLY' }, old)).toEqual({ ...old, claspCode: 'BUTTERFLY' })
+    // A ring takes no clasp or chain; a necklace no band profile.
+    expect(metalPayload('RING', { ...necklace, shankProfile: 'HALF_ROUND' }, old)).toEqual({ ...old, shankProfile: 'HALF_ROUND' })
+    expect(metalPayload('NECKLACE', { ...necklace, shankProfile: 'HALF_ROUND' }, old)).toEqual(necklace)
+    // The viewer draws the choice before it is saved.
+    expect(viewerParameters('NECKLACE', { metal: old }, { metal: necklace }).metal).toEqual(necklace)
+    expect(changedDrafts('NECKLACE', { metal: old }, { metal: necklace }).metal).toBe(true)
+  })
+
+  it('reads the options saved, only those the catalogue knows', () => {
+    expect(metalFromParameters({ metal: old })).toEqual(old)
+    expect(metalFromParameters({ metal: { ...chained, shankProfile: 'HALF_ROUND' } })).toEqual({ ...chained, shankProfile: 'HALF_ROUND' })
+    expect(metalFromParameters({ metal: { ...old, shankProfile: 'OVAL', claspCode: 'MAGNET', chain: { styleCode: 'FIGARO' } } })).toEqual(old)
+    // A chain saved without its sizes reads its style's; a solid chain has no wire.
+    expect(metalFromParameters({ metal: { ...old, chain: { styleCode: 'BOX' } } }).chain).toEqual({ styleCode: 'BOX', wireMm: 0.6, linkWidthMm: 2 })
+    expect(metalFromParameters({ metal: { ...old, chain: { styleCode: 'SNAKE', wireMm: 1, linkWidthMm: 3 } } }).chain).toEqual({ styleCode: 'SNAKE', linkWidthMm: 3 })
+  })
+
+  it('a chain of another style starts at its own sizes; the wire stays within half the link', () => {
+    expect(chainForStyle('BOX')).toEqual({ styleCode: 'BOX', wireMm: 0.6, linkWidthMm: 2 })
+    expect(chainForStyle('BALL')).toEqual({ styleCode: 'BALL', linkWidthMm: 2 })
+    // New sizes are kept to the style's ranges, the wire to half the link.
+    expect(chainForStyle('CURB', { wireMm: 1.8, linkWidthMm: 2.5 })).toEqual({ styleCode: 'CURB', wireMm: 1.25, linkWidthMm: 2.5 })
+    expect(chainForStyle('CABLE', { wireMm: 0.1, linkWidthMm: 99 })).toEqual({ styleCode: 'CABLE', wireMm: 0.5, linkWidthMm: 6 })
   })
 })

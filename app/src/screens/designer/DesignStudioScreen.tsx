@@ -63,6 +63,7 @@ import {
   isNecklaceLength,
   itemControls,
   metalFromParameters,
+  metalPayload,
   noteFromParameters,
   pieceRadiusMm,
   ringChartDiameterMm,
@@ -478,7 +479,7 @@ export function DesignStudioScreen() {
       dirty = true
     }
     if (changes.metal && metalDraft) {
-      next.metal = metalDraft
+      next.metal = metalPayload(itemType, metalDraft, parameters.metal)
       dirty = true
     }
     if (changes.setting && settingDraft) {
@@ -1009,6 +1010,8 @@ export function DesignStudioScreen() {
               {tab === 'metal' && metalDraft ? (
                 <StudioMetalPanel
                   metals={metals}
+                  itemType={itemType}
+                  earringStyle={previewSize.earringStyleCode}
                   value={metalDraft}
                   onChange={setMetalDraft}
                 />

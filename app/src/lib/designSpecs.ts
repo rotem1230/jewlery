@@ -106,7 +106,9 @@ function metalPartRows(params: Record<string, unknown>): SpecRow[] {
   const code = (value: unknown) => (typeof value === 'string' ? value.trim().toUpperCase() : null)
   const profile = SHANK_PROFILES.find((p) => p.code === code(metal.shankProfile))
   if (profile) rows.push({ label: 'פרופיל', value: profile.labelHe })
-  const clasp = CLASPS.find((c) => c.code === code(metal.claspCode))
+  // A stud's back left from before the earrings became drops is not drawn: not listed either.
+  const drop = code(asRecord(params.size)?.earringStyleCode) === 'DROP'
+  const clasp = CLASPS.find((c) => c.code === code(metal.claspCode) && !(drop && c.earringStyle === 'stud'))
   if (clasp) rows.push({ label: 'סוגר', value: `${clasp.labelHe} — רכיב מוכן` })
   const chain = asRecord(metal.chain)
   const style = chain ? chainStyleDef(chain.styleCode) : null

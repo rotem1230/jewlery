@@ -3,6 +3,7 @@ import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'r
 import { GestureHandlerRootView, State } from 'react-native-gesture-handler'
 import { fireGestureHandler, getByGestureTestId } from 'react-native-gesture-handler/jest-utils'
 import { StudioElementPanel } from '../src/components/studio/StudioElementPanel'
+import { StudioMetalPanel } from '../src/components/studio/StudioMetalPanel'
 import { StudioSettingPanel } from '../src/components/studio/StudioSettingPanel'
 import { StudioStonePanel } from '../src/components/studio/StudioStonePanel'
 import { placementFromMessage, StudioViewer } from '../src/components/studio/StudioViewer'
@@ -13,10 +14,12 @@ import {
   addElement,
   addStone,
   earringXY,
+  FALLBACK_METALS,
   newBand,
   stonesFromParameters,
   STUDIO_MAX_ELEMENTS,
   type StudioElement,
+  type StudioMetal,
   type StudioSetting,
   type StudioSize,
   type StudioStone,
@@ -743,5 +746,81 @@ describe('a slider in the scrolling panel (notes 2, 9 of 7.12)', () => {
     act(() => track(tree).props.onResponderGrant(at(100, 100)))
     act(() => track(tree).props.onResponderRelease(at(100, 100)))
     expect(onChange).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the gold tab (notes of 7.12: 3, 6, 11)', () => {
+  const metal: StudioMetal = { metalCode: 'YELLOW_GOLD', purityCode: '14K' }
+  const goldPanel = (props: Partial<React.ComponentProps<typeof StudioMetalPanel>> = {}) => (
+    <StudioMetalPanel metals={FALLBACK_METALS} itemType="RING" value={metal} onChange={jest.fn()} {...props} />
+  )
+  const has = (tree: ReactTestRenderer, label: string) => tree.root.findAll((node) => node.type === Text && node.props.children === label).length > 0
+  /** A slider's props (its range and value). */
+  const sliderProps = (tree: ReactTestRenderer, label: string) => {
+    const found = tree.root.findAll((node) => node.type === StudioSlider && node.props.label === label)
+    if (!found.length) throw new Error(`no slider "${label}"`)
+    return found[0].props as React.ComponentProps<typeof StudioSlider>
+  }
+
+  it('a ring: its band flat or half round, no clasp or chain', async () => {
+    const onChange = jest.fn()
+    const tree = await render(goldPanel({ onChange }))
+    await press(pressableWithText(tree, 'חצי עגול'))
+    expect(onChange).toHaveBeenLastCalledWith({ ...metal, shankProfile: 'HALF_ROUND' })
+    expect([has(tree, 'שטוח'), has(tree, 'לובסטר'), has(tree, 'גורמט'), has(tree, 'פרפר')]).toEqual([true, false, false, false])
+  })
+
+  it("a necklace or a bracelet: its clasp, its chain, and the chain's two sizes in the style's range", async () => {
+    for (const itemType of ['NECKLACE', 'BRACELET'] as const) {
+      const onChange = jest.fn()
+      const tree = await render(goldPanel({ itemType, onChange }))
+      expect([has(tree, 'חצי עגול'), has(tree, 'פרפר')]).toEqual([false, false])
+      await press(pressableWithText(tree, 'לובסטר'))
+      expect(onChange).toHaveBeenLastCalledWith({ ...metal, claspCode: 'LOBSTER' })
+      await press(pressableWithText(tree, 'גורמט'))
+      expect(onChange).toHaveBeenLastCalledWith({ ...metal, chain: { styleCode: 'CURB', wireMm: 0.8, linkWidthMm: 3.6 } })
+    }
+    // Until another is chosen: today's cable chain, 0.8 / 3.1, the wire at most half the link.
+    const plain = await render(goldPanel({ itemType: 'NECKLACE' }))
+    expect(sliderProps(plain, 'עובי החוט')).toMatchObject({ min: 0.5, max: 1.55, value: 0.8 })
+    expect(sliderProps(plain, 'רוחב החוליה')).toMatchObject({ min: 2, max: 6, value: 3.1 })
+
+    const curb: StudioMetal = { ...metal, chain: { styleCode: 'CURB', wireMm: 1.5, linkWidthMm: 3 } }
+    const onChange = jest.fn()
+    const tree = await render(goldPanel({ itemType: 'BRACELET', value: curb, onChange }))
+    expect(sliderProps(tree, 'רוחב החוליה')).toMatchObject({ min: 2.5, max: 8, value: 3 })
+    // A narrower link takes the wire down with it.
+    await act(async () => {
+      sliderProps(tree, 'רוחב החוליה').onChange(2.6)
+    })
+    expect(onChange).toHaveBeenLastCalledWith({ ...curb, chain: { styleCode: 'CURB', wireMm: 1.3, linkWidthMm: 2.6 } })
+    await act(async () => {
+      sliderProps(tree, 'עובי החוט').onChange(1.1)
+    })
+    expect(onChange).toHaveBeenLastCalledWith({ ...curb, chain: { styleCode: 'CURB', wireMm: 1.1, linkWidthMm: 3 } })
+    // A solid chain has no wire.
+    const snake = await render(goldPanel({ itemType: 'NECKLACE', value: { ...metal, chain: { styleCode: 'SNAKE', linkWidthMm: 2 } } }))
+    expect(() => sliderProps(snake, 'עובי החוט')).toThrow()
+    expect(sliderProps(snake, 'רוחב החוליה')).toMatchObject({ min: 1, max: 4, value: 2 })
+  })
+
+  it('a stud: its back; a drop: none', async () => {
+    const onChange = jest.fn()
+    const stud = await render(goldPanel({ itemType: 'EARRINGS', earringStyle: 'stud', onChange }))
+    await press(pressableWithText(stud, 'פרפר'))
+    expect(onChange).toHaveBeenLastCalledWith({ ...metal, claspCode: 'BUTTERFLY' })
+    expect([has(stud, 'הברגה'), has(stud, 'לובסטר'), has(stud, 'גורמט'), has(stud, 'חצי עגול')]).toEqual([true, false, false, false])
+    // Earrings with no style saved are studs, as the model draws them.
+    expect(has(await render(goldPanel({ itemType: 'EARRINGS' })), 'פרפר')).toBe(true)
+    const drop = await render(goldPanel({ itemType: 'EARRINGS', earringStyle: 'drop' }))
+    expect([has(drop, 'פרפר'), has(drop, 'הברגה')]).toEqual([false, false])
+  })
+
+  it('another metal keeps the options chosen', async () => {
+    const onChange = jest.fn()
+    const value: StudioMetal = { ...metal, claspCode: 'LOBSTER', chain: { styleCode: 'CURB', wireMm: 1, linkWidthMm: 4 } }
+    const tree = await render(goldPanel({ itemType: 'NECKLACE', value, onChange }))
+    await press(pressableWithText(tree, 'כסף'))
+    expect(onChange).toHaveBeenLastCalledWith({ ...value, metalCode: 'SILVER', purityCode: '925' })
   })
 })

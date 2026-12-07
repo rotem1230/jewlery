@@ -731,7 +731,7 @@ const strings = {
     studioHelpSizeBodyOther: 'בוחרים את המידה של התכשיט: אורך השרשרת או היקף פרק היד. "סיימתי" שומר ופותח את הצעד הבא: בחירת המתכת.',
     studioHelpMetalTitle: 'מתכת – מה עושים כאן?',
     studioHelpMetalBody:
-      'בוחרים מתכת וקראטים: זהב צהוב, לבן או ורוד ב-14K או ב-18K, או כסף 925. הצעד הבא: "בית אבן" – הבית שמחזיק את האבן המרכזית.',
+      'בוחרים מתכת וקראטים: זהב צהוב, לבן או ורוד ב-14K או ב-18K, או כסף 925. בטבעת גם פרופיל (שטוח או חצי עגול); בשרשרת ובצמיד סוגר, סוג שרשרת, עובי ורוחב; בעגיל צמוד נעילה. הצעד הבא: "בית אבן" – הבית שמחזיק את האבן המרכזית.',
     studioHelpSettingTitle: 'בית אבן – מה עושים כאן?',
     studioHelpSettingBody:
       'בוחרים את הבית שמחזיק את האבן המרכזית, או "ללא". הבית מופיע מיד על הדגם, גם לפני שבוחרים אבן. בהמשך הלשונית אפשר להוסיף שיבוץ אבנים בצדי הטבעת ולבחור את סגנונו, מספר השורות והמיקום. הצעד הבא: "אבן" – בוחרים את האבן המרכזית ואת אבני השיבוץ.',
@@ -758,6 +758,12 @@ const strings = {
     studioMm: 'מ״מ',
     studioEarringStyleLabel: 'סגנון',
     studioKaratLabel: 'קראט',
+    studioProfileLabel: 'פרופיל הטבעת',
+    studioClaspLabel: 'סוגר',
+    studioBackLabel: 'נעילה לעגיל',
+    studioChainLabel: 'סוג השרשרת',
+    studioChainWireLabel: 'עובי החוט',
+    studioChainWidthLabel: 'רוחב החוליה',
     studioNoSettings: 'אין בתי אבן לסוג פריט זה',
     studioEmptyList: 'עדיין לא נבחרו פריטים',
     studioCatalogLimit: 'ניתן לבחור עד {{count}} פריטים',
@@ -1715,7 +1721,7 @@ const strings = {
     studioHelpSizeBodyOther: 'Choose the size of the piece: the necklace length or the wrist circumference. "Done" saves and opens the metal, which comes after it.',
     studioHelpMetalTitle: 'Metal – what do I do here?',
     studioHelpMetalBody:
-      'Choose the metal and karat: yellow, white or rose gold in 14K or 18K, or 925 silver. Next: "Setting" – the head that holds the centre stone.',
+      'Choose the metal and karat: yellow, white or rose gold in 14K or 18K, or 925 silver. A ring also takes a band profile (flat or half round); a necklace or bracelet a clasp, a chain style, wire and width; a stud a back. Next: "Setting" – the head that holds the centre stone.',
     studioHelpSettingTitle: 'Setting – what do I do here?',
     studioHelpSettingBody:
       'Choose the head that holds the centre stone, or "None". It shows on the model at once, even before a stone is chosen. Further down you can add stones set on the sides of the band and choose their style, rows and place. Next: "Stone" – the centre stone and the side stones.',
@@ -1742,6 +1748,12 @@ const strings = {
     studioMm: 'mm',
     studioEarringStyleLabel: 'Style',
     studioKaratLabel: 'Karat',
+    studioProfileLabel: 'Band profile',
+    studioClaspLabel: 'Clasp',
+    studioBackLabel: 'Earring back',
+    studioChainLabel: 'Chain',
+    studioChainWireLabel: 'Wire',
+    studioChainWidthLabel: 'Link width',
     studioNoSettings: 'No settings for this item type',
     studioEmptyList: 'Nothing added yet',
     studioCatalogLimit: 'You can add up to {{count}} items',

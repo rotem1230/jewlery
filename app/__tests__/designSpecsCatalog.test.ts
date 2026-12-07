@@ -92,6 +92,8 @@ describe('design specification with the client catalogue', () => {
     // A solid chain has no wire; a stud's back is a ready-made part too.
     expect(rows({ metal: { chain: { styleCode: 'snake', wireMm: 1, linkWidthMm: 2 } } })['שרשרת']).toBe('נחש, רוחב 2 מ״מ')
     expect(rows({ metal: { claspCode: 'BUTTERFLY' } })['סוגר']).toBe('פרפר — רכיב מוכן')
+    // A stud's back left from before the earrings became drops is not drawn, nor listed.
+    expect(rows({ size: { earringStyleCode: 'drop' }, metal: { claspCode: 'BUTTERFLY' } })['סוגר']).toBeUndefined()
     expect(rows({ metal: { chain: { styleCode: 'ROPE' } } })['שרשרת']).toBe('חבל')
     // An older design (none saved) and codes the catalogue does not know: no rows.
     for (const metal of [{ metalCode: 'YELLOW_GOLD' }, { shankProfile: 'OVAL', claspCode: 'MAGNET', chain: { styleCode: 'FIGARO', wireMm: 1 } }, { chain: 'CURB' }]) {
