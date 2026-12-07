@@ -99,6 +99,8 @@ rim.position.set(-0.4, 2.2, -3.8);
 scene.add(rim);
 
 const target = new THREE.Vector3();
+/** The piece's middle when it was last framed: two fingers move the view's centre round it. */
+const framedCentre = new THREE.Vector3();
 const spherical = new THREE.Spherical(40, 1.2, 0.4);
 let frameRadius = 20;
 function applyCamera() {
@@ -114,6 +116,8 @@ function applyCamera() {
 
 let drag = null;
 let pinch0 = 0;
+/** The middle between two fingers, last seen (screen points). */
+let mid0 = null;
 /** How near (screen points) a finger must be to an element's middle to pick it up. */
 const GRAB_TOLERANCE = 24;
 /** How far (screen points) a drop, or a finger moving an element, may miss the piece and still land. */
@@ -324,9 +328,40 @@ function pinchDist(e) {
   var a = e.touches[0], b = e.touches[1];
   return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 }
+function pinchMid(e) {
+  var a = e.touches[0], b = e.touches[1];
+  return { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 };
+}
+/**
+ * Where the view's centre goes when two fingers move by (dx, dy) screen points: against the
+ * camera's right and up, perPoint units a point, so the piece goes with the fingers; kept within
+ * limit of centre, so the piece cannot be pushed out of sight.
+ */
+function pannedTarget(t, right, up, dx, dy, perPoint, centre, limit) {
+  var x = t.x - right.x * dx * perPoint + up.x * dy * perPoint;
+  var y = t.y - right.y * dx * perPoint + up.y * dy * perPoint;
+  var z = t.z - right.z * dx * perPoint + up.z * dy * perPoint;
+  var ox = x - centre.x, oy = y - centre.y, oz = z - centre.z;
+  var off = Math.hypot(ox, oy, oz);
+  var k = off > limit ? limit / off : 1;
+  return { x: centre.x + ox * k, y: centre.y + oy * k, z: centre.z + oz * k };
+}
+/** Two fingers moving together move the piece on the screen (the client's notes of 7.12, note 1). */
+function panBy(dx, dy) {
+  if (!framed || !(dx || dy)) return;
+  var h = renderer.domElement.clientHeight || viewportSize().h;
+  // The height the camera sees at the view's centre, a screen point of it.
+  var perPoint = (2 * spherical.radius * Math.tan((camera.fov * Math.PI) / 360)) / h;
+  camera.updateMatrixWorld();
+  var right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+  var up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+  var next = pannedTarget(target, right, up, dx, dy, perPoint, framedCentre, frameRadius);
+  target.set(next.x, next.y, next.z);
+  applyCamera();
+}
 function onDown(e) {
   if (e.type.indexOf('pointer') === 0 && e.pointerType !== 'mouse') return;
-  if (e.touches && e.touches.length === 2) { drag = null; grab = null; placing = null; marker.visible = false; pinch0 = pinchDist(e); return; }
+  if (e.touches && e.touches.length === 2) { drag = null; grab = null; placing = null; marker.visible = false; pinch0 = pinchDist(e); mid0 = pinchMid(e); return; }
   drag = pos(e);
   grab = null;
   if (editTarget) {
@@ -346,6 +381,9 @@ function onMove(e) {
     spherical.radius *= pinch0 / d;
     pinch0 = d;
     applyCamera();
+    var m = pinchMid(e);
+    if (mid0) panBy(m.x - mid0.x, m.y - mid0.y);
+    mid0 = m;
     return;
   }
   if (!drag) return;
@@ -384,6 +422,7 @@ function onUp() {
   grab = null;
   drag = null;
   pinch0 = 0;
+  mid0 = null;
 }
 var el = renderer.domElement;
 el.addEventListener('touchstart', onDown, { passive: true });
@@ -492,7 +531,8 @@ function frame(force) {
   if (box.isEmpty()) return;
   const sphere = box.getBoundingSphere(new THREE.Sphere());
   frameRadius = Math.max(sphere.radius, 1);
-  target.copy(sphere.center);
+  framedCentre.copy(sphere.center);
+  target.copy(framedCentre);
   const view = VIEWS[ITEM] || VIEWS.RING;
   const fov = (camera.fov * Math.PI) / 180;
   const fitV = frameRadius / Math.sin(fov / 2) / view.fill;
@@ -589,7 +629,9 @@ window.__studioSet = function (msg) {
   try {
     if (msg.type === 'zoom') zoomBy(msg.factor);
     else if (msg.type === 'view') setView(msg.view);
-    else if (msg.type === 'resize') { resize(msg.width, msg.height); if (framed) frame(true); }
+    // The panel opening or closing: the zoom, the turn and the pan stay (the client's notes of
+    // 7.12, note 1); front / side / top frame the piece afresh.
+    else if (msg.type === 'resize') resize(msg.width, msg.height);
     else if (msg.type === 'setDesign') setDesign(msg);
     else if (msg.type === 'edit') {
       const target = msg.target;

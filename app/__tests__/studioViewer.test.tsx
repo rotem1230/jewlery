@@ -15,6 +15,13 @@ jest.mock('react-native-webview', () => 'WebView')
 
 jest.setTimeout(60_000)
 
+// The app has no Node typings; only reading a source file is needed.
+type Fs = { readFileSync: (path: string, encoding: 'utf8') => string }
+type PathModule = { join: (...parts: string[]) => string }
+declare const __dirname: string
+const { readFileSync } = require('fs') as Fs
+const { join } = require('path') as PathModule
+
 /** The messages the viewer sent the page (window.__studioSet(...)), parsed. */
 function sent(inject: jest.Mock): Array<Record<string, unknown>> {
   return inject.mock.calls.map(([js]: [string]) => {
@@ -153,5 +160,62 @@ describe('moving a stone or an element on the model (the client notes of 7.12, n
   it('a ring still takes the exact point under the finger for "move on the model"', () => {
     const html = studioViewerHtml({ itemType: 'RING' })
     expect(html).toMatch(/function placeHit\(p, near\) \{[\s\S]*?: pieceHit\(p\);/)
+  })
+})
+
+describe('two fingers move the piece; the view stays when the panel opens (the client notes of 7.12, note 1)', () => {
+  type Vec = { x: number; y: number; z: number }
+  type Panned = (t: Vec, right: Vec, up: Vec, dx: number, dy: number, perPoint: number, centre: Vec, limit: number) => Vec
+  /** The page's own pan step, taken out of the page and run here. */
+  function pannedTarget(): Panned {
+    const html = studioViewerHtml({ itemType: 'NECKLACE' })
+    const source = html.match(/function pannedTarget\([\s\S]*?\n\}/)
+    expect(source).not.toBeNull()
+    // Our own page's text (the viewer runs the same).
+    // eslint-disable-next-line no-new-func
+    return new Function(`${source![0]}; return pannedTarget;`)() as Panned
+  }
+  const right = { x: 1, y: 0, z: 0 }
+  const up = { x: 0, y: 1, z: 0 }
+  const centre = { x: 0, y: 0, z: 0 }
+
+  it('the piece follows the fingers: right moves it right, down moves it down', () => {
+    const pan = pannedTarget()
+    // The view's centre moves the other way, so the piece goes with the fingers.
+    expect(pan(centre, right, up, 100, 0, 0.1, centre, 50)).toEqual({ x: -10, y: 0, z: 0 })
+    expect(pan(centre, right, up, 0, 100, 0.1, centre, 50)).toEqual({ x: 0, y: 10, z: 0 })
+  })
+
+  it('a pinch whose middle stays put does not drift the piece', () => {
+    const pan = pannedTarget()
+    const t = { x: 2, y: -1, z: 0.5 }
+    expect(pan(t, right, up, 0, 0, 0.1, centre, 50)).toEqual(t)
+  })
+
+  it('the piece cannot be pushed out of sight: at most its own size from the middle', () => {
+    const pan = pannedTarget()
+    const far = pan(centre, right, up, -10000, 0, 0.1, centre, 12)
+    expect(Math.hypot(far.x, far.y, far.z)).toBeCloseTo(12, 6)
+    expect(far.x).toBeGreaterThan(0)
+  })
+
+  it('two fingers both zoom and pan by the move of their middle', () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    expect(html).toMatch(/function onMove\(e\) \{[\s\S]*?touches\.length === 2 && pinch0\) \{[\s\S]*?spherical\.radius \*= pinch0 \/ d;[\s\S]*?panBy\(m\.x - mid0\.x, m\.y - mid0\.y\);/)
+    expect(html).toMatch(/touches\.length === 2\) \{[^\n]*mid0 = pinchMid\(e\);/)
+  })
+
+  it('a resize (the panel opening) keeps the zoom, the turn and the pan; the view buttons put it back', () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    expect(html).toContain("else if (msg.type === 'resize') resize(msg.width, msg.height);")
+    expect(html).not.toMatch(/msg\.type === 'resize'\)[^\n]*frame\(/)
+    // Framing (and so front / side / top) sets the view's centre back on the piece.
+    expect(html).toMatch(/function frame\(force\) \{[\s\S]*?framedCentre\.copy\(sphere\.center\);[\s\S]*?target\.copy\(framedCentre\);/)
+    expect(html).toMatch(/function setView\(name\) \{[\s\S]*?frame\(true\);/)
+  })
+
+  it('the page is loaded afresh (its version moved on)', () => {
+    const source = readFileSync(join(__dirname, '..', 'src', 'components', 'studio', 'StudioViewer.tsx'), 'utf8')
+    expect(source).toContain('`studio-${itemType}-parametric-v27`')
   })
 })
