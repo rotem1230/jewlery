@@ -6,6 +6,7 @@ import {
   NotFoundException,
   ConflictException,
 } from '@nestjs/common';
+import { ageStatus } from '../users/age';
 import {
   DesignRequestStatus,
   JewelerOnboardingDraft,
@@ -194,6 +195,11 @@ export class JewelerProfilesService {
   async publish(user: User): Promise<JewelerProfile> {
     if (!user.roles.includes(UserRole.JEWELER)) {
       throw new ForbiddenException({ success: false, message: 'Only jeweler accounts can publish a business profile' });
+    }
+    // A jeweler is an adult (the client's QA 05.01).
+    const age = ageStatus(user);
+    if (age === 'MINOR_PENDING' || age === 'MINOR_APPROVED') {
+      throw new ForbiddenException({ success: false, message: 'A jeweler account is for adults', code: 'JEWELER_MUST_BE_ADULT' });
     }
     const draft = await this.getDraft(user.id);
     const payload = (draft.payload ?? {}) as Record<string, unknown>;

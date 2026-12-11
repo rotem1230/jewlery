@@ -114,6 +114,12 @@ export class TransitionDesignDto {
   @ApiProperty({ enum: DesignStatus })
   @IsEnum(DesignStatus)
   toStatus!: DesignStatus;
+
+  /** Publishing: the gallery licence accepted for this design (the client's QA 03.01, message 09.18). */
+  @ApiPropertyOptional({ description: 'Publishing only: the gallery licence accepted, each time' })
+  @IsOptional()
+  @IsBoolean()
+  acceptGalleryLicense?: boolean;
 }
 
 /** Support unlocking fields a designer locked (PRD 5.3); the reason is kept in the audit log. */

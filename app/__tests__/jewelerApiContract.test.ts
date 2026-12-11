@@ -1,4 +1,4 @@
-import { getAtelierDesign } from '../src/api/atelier'
+import { createAtelierRequest, getAtelierDesign } from '../src/api/atelier'
 import { declineMyOrder, getMyOrders, upsertJewelerDraft } from '../src/api/jewelerProfiles'
 import { updateQuote, withdrawQuote } from '../src/api/quotes'
 import { API_BASE_URL, ApiError, setAuthSessionBridge } from '../src/lib/api'
@@ -30,6 +30,18 @@ beforeEach(() => {
     getRefreshToken: () => 'refresh',
     applyTokens: () => undefined,
     onAuthLost: () => undefined,
+  })
+})
+
+describe('a request to a jeweler', () => {
+  it('carries the approval to hand the design to the jeweler named (the client\'s QA 05.03)', async () => {
+    serve(() => respond(201, { success: true, data: { id: 'r1' } }))
+    await createAtelierRequest({ designId: 'd1', targetJewelerProfileIds: ['j1'] })
+    expect(calls[0]).toMatchObject({
+      url: `${API_BASE_URL}/atelier/requests`,
+      method: 'POST',
+      body: { designId: 'd1', mode: 'TARGETED', targetJewelerProfileIds: ['j1'], handoffConsent: true },
+    })
   })
 })
 

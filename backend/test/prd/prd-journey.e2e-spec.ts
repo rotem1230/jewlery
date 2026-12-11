@@ -53,7 +53,7 @@ describe('PRD journey: design → request → chat → quote → acceptance → 
 
     // 5.5 — published in a region, it is listed in the Atelier for that region.
     await t.http.patch(`${API}/designs/${designId}`).set(designer.auth).send({ version: 1, preferredRegionId: regionId }).expect(200);
-    await t.http.post(`${API}/designs/${designId}/transition`).set(designer.auth).send({ toStatus: 'PUBLISHED' }).expect(201);
+    await t.http.post(`${API}/designs/${designId}/transition`).set(designer.auth).send({ toStatus: 'PUBLISHED', acceptGalleryLicense: true }).expect(201);
     const listed = await t.http.get(`${API}/atelier/designs`).query({ regionId }).expect(200);
     expect((listed.body.data.items as Array<{ id: string }>).map((d) => d.id)).toContain(designId);
     const listing = await t.http.get(`${API}/atelier/designs/${designId}`).expect(200);
@@ -63,7 +63,7 @@ describe('PRD journey: design → request → chat → quote → acceptance → 
     const request = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId, mode: 'TARGETED', targetJewelerProfileIds: [jeweler.profileId] })
+      .send({ designId, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [jeweler.profileId] })
       .expect(201);
     const requestId = request.body.data.id as string;
     const board = async () =>

@@ -33,6 +33,47 @@ export function legalBlocks(body: unknown): LegalBlock[] | null {
 }
 
 /**
+ * The gallery licence (the client's QA 03.01, message 09.18), asked on every publishing. Resolves
+ * true only when the user approves publishing and the licence; "keep private" or closing: false.
+ */
+export function confirmGalleryLicense(t: (key: TranslationKey) => string): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(
+      t('galleryLicenseTitle'),
+      t('galleryLicense'),
+      [
+        { text: t('guardianKeepPrivate'), style: 'cancel', onPress: () => resolve(false) },
+        { text: t('galleryLicenseAccept'), onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    )
+  })
+}
+
+/**
+ * Before a design goes to a jeweler (the client's QA 05.03, message 09.23): who receives what (the
+ * name, the area, the design — never the user's contact details; product decision D1: once a quote
+ * is accepted, the user receives the jeweler's), and that it is not an order. True only on approval.
+ */
+export function confirmJewelerHandoff(
+  t: (key: TranslationKey) => string,
+  details: { jeweler: string; design: string },
+): Promise<boolean> {
+  const body = t('handoffBody').replace('{{jeweler}}', details.jeweler).replace('{{design}}', details.design)
+  return new Promise((resolve) => {
+    Alert.alert(
+      t('handoffTitle'),
+      body,
+      [
+        { text: t('cancel'), style: 'cancel', onPress: () => resolve(false) },
+        { text: t('handoffAccept'), onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    )
+  })
+}
+
+/**
  * Section 5.4 of the terms: before an engagement with a jeweler (a request for a quote, approving
  * one) the user is told it is an independent engagement. Resolves true only when they continue.
  */

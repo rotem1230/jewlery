@@ -32,13 +32,16 @@ export function listAtelierGeoSearch(
   })
 }
 
+/**
+ * A request for a quote to the jewelers named, sent once the user approved handing them the design
+ * and their details (the client's QA 05.03, message 09.23). Only to jewelers the user names.
+ */
 export function createAtelierRequest(payload: {
   designId: string
-  mode: 'TARGETED' | 'BROADCAST'
-  targetJewelerProfileIds?: string[]
+  targetJewelerProfileIds: string[]
   message?: string
 }): Promise<DesignRequest> {
-  return apiPost<DesignRequest>('/atelier/requests', payload)
+  return apiPost<DesignRequest>('/atelier/requests', { ...payload, mode: 'TARGETED', handoffConsent: true })
 }
 
 export function getAtelierRequest(id: string, signal?: AbortSignal): Promise<DesignRequest> {

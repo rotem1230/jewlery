@@ -295,7 +295,7 @@ describe('PRD gaps', () => {
 
       const design = await createDraftDesign(t, owner);
       await t.prisma.design.update({ where: { id: design.id }, data: { parameters: { size: { standard: 'XX' } } } });
-      await t.http.post(`${API}/designs/${design.id}/transition`).set(owner.auth).send({ toStatus: 'PUBLISHED' }).expect(400);
+      await t.http.post(`${API}/designs/${design.id}/transition`).set(owner.auth).send({ toStatus: 'PUBLISHED', acceptGalleryLicense: true }).expect(400);
     });
   });
 
@@ -352,7 +352,7 @@ describe('PRD gaps', () => {
 
       await open(inspiration).expect(404);
       await open(element).expect(404);
-      await t.http.post(`${API}/designs/${design.id}/transition`).set(designer.auth).send({ toStatus: 'PUBLISHED' }).expect(201);
+      await t.http.post(`${API}/designs/${design.id}/transition`).set(designer.auth).send({ toStatus: 'PUBLISHED', acceptGalleryLicense: true }).expect(201);
       await open(inspiration).expect(200);
       await open(element).expect(200);
       // Another user's picture named in a design does not become public through it.

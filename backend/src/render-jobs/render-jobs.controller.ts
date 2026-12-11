@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { assertGuardianScope } from '../users/age';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { Request } from 'express';
@@ -15,6 +16,7 @@ export class RenderJobsController {
 
   @Post()
   create(@Body() dto: CreateRenderJobDto, @Req() req: AuthedRequest) {
+    assertGuardianScope(req.user, 'USE');
     return this.renderJobs.create(req.user, dto);
   }
 

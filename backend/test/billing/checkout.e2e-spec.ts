@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from 'crypto';
 import { lockRow, waitForLockWaiters } from '../utils/db-locks';
 import { API, createTestApp, TestApp } from '../utils/test-app';
-import { registerVerified, TestUser } from '../utils/factories';
+import { registerVerified, TestUser, PURCHASE_DECLARATIONS } from '../utils/factories';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -31,7 +31,7 @@ describe('buying a paid plan', () => {
   });
 
   function startCheckout(user: TestUser, planCode = 'DESIGNER_PREMIUM_QUARTERLY') {
-    return t.http.post(`${API}/subscriptions/checkout`).set(user.auth).send({ planCode });
+    return t.http.post(`${API}/subscriptions/checkout`).set(user.auth).send({ planCode, ...PURCHASE_DECLARATIONS });
   }
 
   /** invoiceId: the provider invoice of the first charge (a fresh one unless given; null = none). */
@@ -385,7 +385,7 @@ describe('buying a paid plan without a payment provider', () => {
 
   it('fails closed', async () => {
     const user = await registerVerified(t);
-    const res = await t.http.post(`${API}/subscriptions/checkout`).set(user.auth).send({ planCode: 'DESIGNER_PREMIUM_QUARTERLY' }).expect(503);
+    const res = await t.http.post(`${API}/subscriptions/checkout`).set(user.auth).send({ planCode: 'DESIGNER_PREMIUM_QUARTERLY', ...PURCHASE_DECLARATIONS }).expect(503);
     expect(res.body.code).toBe('PAYMENT_PROVIDER_NOT_CONFIGURED');
   });
 });

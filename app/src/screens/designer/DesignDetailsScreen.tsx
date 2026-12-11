@@ -43,6 +43,8 @@ import { colors, spacing } from '@/src/theme/tokens'
 import { useTranslation } from '@/src/i18n'
 import { FilterOptionsSheet } from '@/src/components/chats/FilterOptionsSheet'
 import type { DesignerTabParamList, MyDesignsStackParamList } from '@/src/navigation/types'
+import { showMinorBlock } from '@/src/lib/minorBlocks'
+import { confirmGalleryLicense } from '@/src/lib/legal'
 
 type Nav = NativeStackNavigationProp<MyDesignsStackParamList, 'DesignDetails'>
 type TabNav = BottomTabNavigationProp<DesignerTabParamList>
@@ -127,11 +129,13 @@ export function DesignDetailsScreen() {
     try {
       const patch = regionPatchForPublish(design, regionId)
       if (patch) await updateDesign(design.id, patch)
-      await transitionDesign(design.id, 'PUBLISHED')
+      await transitionDesign(design.id, 'PUBLISHED', { acceptGalleryLicense: true })
       await refresh()
       setPublishSuccessOpen(true)
     } catch (err) {
       await refresh()
+      // A minor without the parent's approval for the gallery (09.19).
+      if (showMinorBlock(err, t)) return
       showError(designErrorMessage(err, 'publish', locale))
     } finally {
       setBusy(false)
@@ -481,7 +485,10 @@ export function DesignDetailsScreen() {
         options={regionOptions(regions, locale)}
         onSelect={(option) => {
           setRegionOpen(false)
-          publish(option.id)
+          // The gallery licence, each time (09.18): "keep private" publishes nothing.
+          void confirmGalleryLicense(t).then((accepted) => {
+            if (accepted) void publish(option.id)
+          })
         }}
         onRequestClose={() => setRegionOpen(false)}
       />

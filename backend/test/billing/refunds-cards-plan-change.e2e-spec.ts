@@ -3,7 +3,7 @@ import { CardcomClient } from '../../src/common/payments/cardcom.client';
 import { SubscriptionLifecycleService } from '../../src/subscriptions/subscription-lifecycle.service';
 import { FakeCardcom } from '../utils/fake-cardcom';
 import { API, createTestApp, TestApp } from '../utils/test-app';
-import { createPublishedJeweler, registerVerified, TestUser } from '../utils/factories';
+import { createPublishedJeweler, registerVerified, TestUser, PURCHASE_DECLARATIONS } from '../utils/factories';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const QUARTER_MS = 91 * DAY_MS;
@@ -35,7 +35,7 @@ describe('refunds, card replacement and plan changes (Cardcom)', () => {
   /** A user who bought a plan on the Cardcom page (designer by default). */
   async function buyer(planCode = 'DESIGNER_PREMIUM_QUARTERLY', user?: TestUser) {
     const who = user ?? (await registerVerified(t));
-    const started = (await t.http.post(`${API}/subscriptions/checkout`).set(who.auth).send({ planCode }).expect(201)).body.data;
+    const started = (await t.http.post(`${API}/subscriptions/checkout`).set(who.auth).send({ planCode, ...PURCHASE_DECLARATIONS }).expect(201)).body.data;
     const session = await t.prisma.checkoutSession.findUniqueOrThrow({ where: { id: started.id } });
     cardcom.pay(session.providerRef as string);
     await t.http.post(`${API}/webhooks/cardcom`).send({ LowProfileId: session.providerRef }).expect(200);
@@ -230,7 +230,7 @@ describe('refunds, card replacement and plan changes (Cardcom)', () => {
   });
 
   describe('changing plans at the end of the period', () => {
-    const change = (who: TestUser, planCode: string) => t.http.post(`${API}/subscriptions/change-plan`).set(who.auth).send({ planCode });
+    const change = (who: TestUser, planCode: string) => t.http.post(`${API}/subscriptions/change-plan`).set(who.auth).send({ planCode, ...PURCHASE_DECLARATIONS });
 
     it('the plan chosen starts at the next renewal, charged at its own price and for its own period', async () => {
       const { user, sub } = await buyer();

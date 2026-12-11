@@ -200,6 +200,13 @@ model User {
   activeRole      UserRole     @default(DESIGNER)
   status          UserStatus   @default(PENDING_VERIFICATION)
   emailVerifiedAt DateTime?
+  /// The client's QA 01.05: the birth date given (null: an account from before, or an older app).
+  birthDate         DateTime? @db.Date
+  /// A minor's parent or guardian: where the approval links are mailed.
+  guardianEmail     String?
+  /// When the parent approved the design tools; and every part approved (USE, GALLERY, JEWELERS).
+  guardianConsentAt DateTime?
+  guardianScopes    String[]  @default([])
   loginAttempts   Int          @default(0)
   lockedUntil     DateTime?
   /// Bumped whenever all sessions end (sign out everywhere, password change or reset, deletion):
@@ -213,6 +220,11 @@ model User {
   refreshTokens           RefreshToken[]
   passwordResetTokens     PasswordResetToken[]
   emailVerificationTokens EmailVerificationToken[]
+  guardianConsentTokens GuardianConsentToken[]
+  blocksMade            UserBlock[]  @relation("BlocksMade")
+  blocksReceived        UserBlock[]  @relation("BlocksReceived")
+  chatReportsMade       ChatReport[] @relation("ChatReportsMade")
+  chatReportsAgainst    ChatReport[] @relation("ChatReportsAgainst")
   preference              UserPreference?
   deviceTokens            DeviceToken[]
   uploads                 Upload[]                  @relation("UploadOwner")
@@ -278,6 +290,55 @@ model PasswordResetToken {
   @@map("password_reset_tokens")
 }
 
+/// A participant's report of a conversation (the client's QA 05.08, message 09.44), for support to review.
+model ChatReport {
+  id             String    @id @default(uuid()) @db.Uuid
+  conversationId String    @db.Uuid
+  reporterUserId String    @db.Uuid
+  reportedUserId String    @db.Uuid
+  reason         String?
+  createdAt      DateTime  @default(now())
+  reviewedAt     DateTime?
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  reporter     User         @relation("ChatReportsMade", fields: [reporterUserId], references: [id], onDelete: Cascade)
+  reported     User         @relation("ChatReportsAgainst", fields: [reportedUserId], references: [id], onDelete: Cascade)
+
+  @@index([reviewedAt, createdAt])
+  @@index([reportedUserId])
+  @@map("chat_reports")
+}
+
+/// One user blocked another (the client's QA 05.08, message 09.25): no messages and no new conversation between them.
+model UserBlock {
+  blockerUserId String   @db.Uuid
+  blockedUserId String   @db.Uuid
+  createdAt     DateTime @default(now())
+
+  blocker User @relation("BlocksMade", fields: [blockerUserId], references: [id], onDelete: Cascade)
+  blocked User @relation("BlocksReceived", fields: [blockedUserId], references: [id], onDelete: Cascade)
+
+  @@id([blockerUserId, blockedUserId])
+  @@index([blockedUserId])
+  @@map("user_blocks")
+}
+
+/// A link mailed to a minor's parent to approve a part of the app (USE, GALLERY or JEWELERS).
+model GuardianConsentToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  scope     String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("guardian_consent_tokens")
+}
+
 model EmailVerificationToken {
   id        String    @id @default(uuid()) @db.Uuid
   userId    String    @db.Uuid
@@ -298,10 +359,14 @@ model EmailVerificationToken {
 model UserConsent {
   id              String   @id @default(uuid()) @db.Uuid
   userId          String   @db.Uuid
-  kind            String // TERMS | MARKETING
+  kind            String // TERMS | MARKETING | PURCHASE | GALLERY_LICENSE | JEWELER_HANDOFF
   granted         Boolean
   documentVersion Int? // TERMS: the version of the published "tos" page accepted
-  source          String // signup | signup_older_app | oauth_signup | preferences
+  source          String // signup | signup_older_app | oauth_signup | preferences | checkout | change_plan | publish | jeweler_handoff
+  /// What the decision is about: the plan bought (PURCHASE), the design published (GALLERY), the jeweler (JEWELER_HANDOFF).
+  subject         String?
+  /// The version of that subject (the design's version for GALLERY).
+  subjectVersion  Int?
   ip              String?
   userAgent       String?
   createdAt       DateTime @default(now())
@@ -414,6 +479,10 @@ model ContentPage {
   status      ContentPageStatus @default(DRAFT)
   version     Int               @default(1)
   publishedAt DateTime?
+  /// A new version of the terms (the client's QA 01.04, message 09.46): accepted again by every user, or only told.
+  requiresAcceptance Boolean    @default(false)
+  /// What changed, in short (shown to users with the new version).
+  changeSummary      String?
   createdAt   DateTime          @default(now())
   updatedAt   DateTime          @updatedAt
 
@@ -1137,6 +1206,7 @@ model Conversation {
   design       Design                    @relation(fields: [designId], references: [id], onDelete: Cascade)
   participants ConversationParticipant[]
   messages     Message[]
+  reports      ChatReport[]
   quotes       Quote[]
 
   @@index([designId])

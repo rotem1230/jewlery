@@ -5,6 +5,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { ChatSafetyService } from './chat-safety.service';
+import { assertGuardianScope, isMinorWithout } from '../users/age';
 import { DesignStatus, Prisma, ProfilePublishStatus, User, UserRole, RequestTargetStatus } from '@prisma/client';
 import { PrismaService } from '../database/prisma.service';
 import { withDesignPreview } from '../atelier/design-pictures';
@@ -64,6 +66,7 @@ export class ConversationsService {
     private readonly gateway: ChatGateway,
     private readonly access: UploadAccessService,
     private readonly notifications: NotificationsService,
+    private readonly safety: ChatSafetyService,
   ) {}
 
   /** Attaches a signed, short-lived URL to message media for the participants who receive it. */
@@ -155,7 +158,14 @@ export class ConversationsService {
   /** One conversation as the inbox shows it, with each participant's last read time (read ticks). */
   async findOne(conversationId: string, userId: string) {
     await this.assertParticipant(conversationId, userId);
-    return this.detail(conversationId, userId);
+    const view = await this.detail(conversationId, userId);
+    // Whether I blocked the other side (the chat then offers to unblock).
+    const others = await this.prisma.conversationParticipant.findMany({
+      where: { conversationId, userId: { not: userId } },
+      select: { userId: true },
+    });
+    const blockedByMe = others.length > 0 && (await this.safety.blockedBy(userId, others[0].userId));
+    return { ...view, blockedByMe };
   }
 
   async findMany(userId: string, query: QueryConversationsDto) {
@@ -241,6 +251,8 @@ export class ConversationsService {
    *    PUBLISHED (an existing conversation is still returned after the design moves on).
    */
   async findOrCreate(user: User, dto: CreateConversationDto) {
+    // A minor talks with jewelers once a parent approved it (message 09.24).
+    assertGuardianScope(user, 'JEWELERS');
     const design = await this.prisma.design.findFirst({
       where: { id: dto.designId, deletedAt: null, owner: { deletedAt: null } },
     });
@@ -278,8 +290,23 @@ export class ConversationsService {
           message: 'Publish your jeweler profile before contacting designers',
         });
       }
+      // A minor is reached by a jeweler only once a parent approved contact with jewelers (09.24);
+      // the quote goes through this chat, so it waits too.
+      const owner = await this.prisma.user.findUnique({
+        where: { id: design.ownerUserId },
+        select: { birthDate: true, guardianScopes: true },
+      });
+      if (owner && isMinorWithout(owner, 'JEWELERS')) {
+        throw new ForbiddenException({
+          success: false,
+          message: 'This designer cannot be contacted yet',
+          code: 'MINOR_NOT_REACHABLE',
+        });
+      }
     }
 
+    // Blocked either way (the client's QA 05.08): no conversation between the two.
+    await this.safety.assertNotBlocked(user.id, otherId);
     const participantIds = [user.id, otherId];
     const existing = await this.findExisting(design.id, participantIds);
     if (existing) {
@@ -382,6 +409,10 @@ export class ConversationsService {
         participants: { where: { leftAt: null }, select: { userId: true } },
       },
     });
+    // Blocked either way (the client's QA 05.08): no messages until unblocked.
+    for (const other of conversation.participants.filter((p) => p.userId !== userId)) {
+      await this.safety.assertNotBlocked(userId, other.userId);
+    }
     const created = await this.prisma.$transaction(async (tx) => {
       const row = await tx.message.create({
         data: {

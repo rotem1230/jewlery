@@ -95,7 +95,7 @@ describe('upload content access', () => {
       .expect(200);
     await t.http.get(`${API}/uploads/${thumb.body.data.id}/content`).expect(404);
 
-    await t.http.post(`${API}/designs/${design.id}/transition`).set(owner.auth).send({ toStatus: 'PUBLISHED' }).expect(201);
+    await t.http.post(`${API}/designs/${design.id}/transition`).set(owner.auth).send({ toStatus: 'PUBLISHED', acceptGalleryLicense: true }).expect(201);
     await t.http.get(`${API}/uploads/${thumb.body.data.id}/content`).expect(200);
   });
 
@@ -135,7 +135,7 @@ describe('upload content access', () => {
       .set(owner.auth)
       .send({ version: current.version, thumbnailUploadId: thumb.body.data.id })
       .expect(200);
-    await t.http.post(`${API}/designs/${design.id}/transition`).set(owner.auth).send({ toStatus: 'PUBLISHED' }).expect(201);
+    await t.http.post(`${API}/designs/${design.id}/transition`).set(owner.auth).send({ toStatus: 'PUBLISHED', acceptGalleryLicense: true }).expect(201);
     await t.http.get(`${API}/uploads/${thumb.body.data.id}/content`).expect(200);
 
     await t.prisma.design.update({ where: { id: design.id }, data: { deletedAt: new Date() } });

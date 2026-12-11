@@ -35,8 +35,8 @@ export class TestMailbox {
    * Raw token from the most recent verification / reset link mailed to `email`. Mail is sent in
    * the background, so this waits for it to arrive.
    */
-  async tokenFor(email: string, kind: 'verify' | 'reset', timeoutMs = 5_000): Promise<string> {
-    const marker = kind === 'verify' ? 'verify-email' : 'reset-password';
+  async tokenFor(email: string, kind: 'verify' | 'reset' | 'guardian', timeoutMs = 5_000): Promise<string> {
+    const marker = kind === 'verify' ? 'verify-email' : kind === 'reset' ? 'reset-password' : 'guardian-consent';
     const deadline = Date.now() + timeoutMs;
     for (;;) {
       const mails = this.to(email).filter((m) => m.body.includes(marker));

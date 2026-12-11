@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConsentsService } from '../auth/consents.service';
 import { CardcomClient } from '../common/payments/cardcom.client';
 import { EntitlementsModule } from '../entitlements/entitlements.module';
 import { CardcomPaymentsService } from './cardcom-payments.service';
@@ -20,6 +21,7 @@ import { WebhooksController } from './webhooks.controller';
   imports: [EntitlementsModule],
   controllers: [SubscriptionsController, WebhooksController, CardcomReturnController, AdminPaymentsController, AdminPlansController, AdminSubscriptionsController],
   providers: [
+    ConsentsService,
     SubscriptionsService,
     SubscriptionLifecycleService,
     PaymentWebhookService,

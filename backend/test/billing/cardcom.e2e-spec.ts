@@ -3,7 +3,7 @@ import { CardcomClient } from '../../src/common/payments/cardcom.client';
 import { FakeCardcom } from '../utils/fake-cardcom';
 import { SubscriptionLifecycleService } from '../../src/subscriptions/subscription-lifecycle.service';
 import { API, createTestApp, TestApp } from '../utils/test-app';
-import { registerVerified, TestUser } from '../utils/factories';
+import { registerVerified, TestUser, PURCHASE_DECLARATIONS } from '../utils/factories';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const QUARTER_MS = 91 * DAY_MS;
@@ -25,7 +25,7 @@ describe('card payments through Cardcom', () => {
   });
 
   const checkout = (user: TestUser, planCode = 'DESIGNER_PREMIUM_QUARTERLY') =>
-    t.http.post(`${API}/subscriptions/checkout`).set(user.auth).send({ planCode });
+    t.http.post(`${API}/subscriptions/checkout`).set(user.auth).send({ planCode, ...PURCHASE_DECLARATIONS });
   const webhook = (body: unknown) => t.http.post(`${API}/webhooks/cardcom`).send(body as object);
   const live = (user: TestUser) =>
     t.prisma.subscription.findMany({ where: { userId: user.id, status: { in: ['TRIALING', 'ACTIVE', 'PAST_DUE'] } }, include: { plan: true } });
@@ -241,7 +241,8 @@ describe('card payments through Cardcom', () => {
       await sweep();
       await sweep();
 
-      const charges = cardcom.charges.slice(before);
+      // This subscription's charges: the database is shared, and another suite may leave a plan due too.
+      const charges = cardcom.charges.slice(before).filter((charge) => charge.externalUniqTranId.startsWith(`renewal:${sub.id}:`));
       expect(charges).toHaveLength(1);
       const method = await t.prisma.paymentMethod.findUniqueOrThrow({ where: { id: sub.paymentMethodId as string } });
       expect(charges[0]).toMatchObject({ token: method.token, cardExpiryMMYY: '0329', amount: 45, currency: 'ILS' });

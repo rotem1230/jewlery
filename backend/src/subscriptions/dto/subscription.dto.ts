@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
-import { IsEnum, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
+import { IsBoolean, IsEnum, IsNumber, IsObject, IsOptional, IsString, IsUUID, Matches, Max, MaxLength, Min } from 'class-validator';
 
 /** Largest amount a DECIMAL(12,2) column holds. */
 const MAX_AMOUNT = 9_999_999_999.99;
@@ -17,6 +17,23 @@ export class SubscribeDto {
   @IsString()
   @MaxLength(64)
   planCode!: string;
+
+  // The three declarations of a paid purchase (the client's QA 04.03, message 09.27): each ticked
+  // by the user, none ticked in advance. A free trial or free plan needs none.
+  @ApiPropertyOptional({ description: 'I am 18 or over' })
+  @IsOptional()
+  @IsBoolean()
+  declareAdult?: boolean;
+
+  @ApiPropertyOptional({ description: 'I am allowed to use this means of payment' })
+  @IsOptional()
+  @IsBoolean()
+  declarePaymentAuthorized?: boolean;
+
+  @ApiPropertyOptional({ description: 'I accept the purchase, renewal and cancellation terms' })
+  @IsOptional()
+  @IsBoolean()
+  declarePurchaseTerms?: boolean;
 }
 
 export class PaymentWebhookDto {

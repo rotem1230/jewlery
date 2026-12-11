@@ -11,6 +11,9 @@ export function uniqueEmail(tag = 'user'): string {
 
 export const DEFAULT_PASSWORD = 'Passw0rd!test';
 
+/** The three declarations a paid purchase is made with (the client's QA 04.03, message 09.27). */
+export const PURCHASE_DECLARATIONS = { declareAdult: true, declarePaymentAuthorized: true, declarePurchaseTerms: true } as const;
+
 export type TestUser = {
   id: string;
   email: string;
@@ -96,7 +99,7 @@ export async function createPublishedDesign(t: TestApp, owner: TestUser): Promis
   await t.http
     .post(`${API}/designs/${design.id}/transition`)
     .set(owner.auth)
-    .send({ toStatus: 'PUBLISHED' })
+    .send({ toStatus: 'PUBLISHED', acceptGalleryLicense: true })
     .expect(201);
   return design;
 }

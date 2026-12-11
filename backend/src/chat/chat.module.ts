@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ChatSafetyService } from './chat-safety.service';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { jwtModuleOptions } from '../auth/jwt-options';
@@ -19,8 +20,8 @@ import { ConversationsService } from './conversations.service';
     NotificationsModule,
   ],
   controllers: [ConversationsController],
-  providers: [ConversationsService, ChatGateway],
+  providers: [ConversationsService, ChatGateway, ChatSafetyService],
   // Quote cards are chat messages: modules posting them sign their media like the chat does.
-  exports: [ConversationsService, ChatGateway],
+  exports: [ConversationsService, ChatGateway, ChatSafetyService],
 })
 export class ChatModule {}

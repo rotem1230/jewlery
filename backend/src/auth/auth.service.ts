@@ -36,6 +36,8 @@ import { PasswordService } from './services/password.service';
 import { InvalidTokenError, TokenService } from './services/token.service';
 import { lockUser } from '../database/row-locks';
 import { ConsentContext, ConsentsService } from './consents.service';
+import { GuardianService } from './services/guardian.service';
+import { ADULT_AGE, AgeStatus, MIN_AGE, ageOn, ageStatus, parseBirthDate } from '../users/age';
 
 const termsRequired = () =>
   new BadRequestException({
@@ -104,6 +106,7 @@ export class AuthService implements OnModuleDestroy {
     private readonly oauthVerifier: OAuthTokenVerifier,
     private readonly audit: AuditService,
     private readonly consents: ConsentsService,
+    private readonly guardians: GuardianService,
   ) {}
 
   private sanitize(user: User): SafeUser {
@@ -288,6 +291,27 @@ export class AuthService implements OnModuleDestroy {
         message: 'At least one role (DESIGNER or JEWELER) is required',
       });
     }
+    // The client's QA 01.05 / 05.01: no account under 14; a minor needs a parent's address (the
+    // approval is mailed there) and is no jeweler. An older app sends no birth date: its age is
+    // asked for in the app.
+    const birthDate = dto.birthDate === undefined ? null : parseBirthDate(dto.birthDate);
+    if (dto.birthDate !== undefined && !birthDate) {
+      throw new BadRequestException({ success: false, message: 'birthDate must be a past date (YYYY-MM-DD)', code: 'BIRTH_DATE_INVALID' });
+    }
+    const age = birthDate ? ageOn(birthDate) : null;
+    if (age !== null && age < MIN_AGE) {
+      throw new ForbiddenException({ success: false, message: 'MyJewel is open from age 14', code: 'AGE_UNDER_MIN' });
+    }
+    const minor = age !== null && age < ADULT_AGE;
+    if (minor && roles.includes(UserRole.JEWELER)) {
+      throw new ForbiddenException({ success: false, message: 'A jeweler account is for adults', code: 'JEWELER_MUST_BE_ADULT' });
+    }
+    if (minor && !dto.guardianEmail) {
+      throw new BadRequestException({ success: false, message: "A minor needs a parent's or guardian's e-mail", code: 'GUARDIAN_EMAIL_REQUIRED' });
+    }
+    if (minor && dto.guardianEmail!.toLowerCase() === dto.email.toLowerCase()) {
+      throw new BadRequestException({ success: false, message: "The parent's e-mail is not the minor's own", code: 'GUARDIAN_EMAIL_SAME' });
+    }
 
     const email = dto.email.toLowerCase();
     const emailTaken = () =>
@@ -315,6 +339,8 @@ export class AuthService implements OnModuleDestroy {
             roles,
             activeRole: roles[0],
             status: UserStatus.PENDING_VERIFICATION,
+            birthDate,
+            guardianEmail: minor ? dto.guardianEmail!.toLowerCase() : null,
           },
         });
         await this.consents.recordSignup(tx, created.id, dto, dto.acceptTerms === true ? 'signup' : 'signup_older_app', {
@@ -334,6 +360,8 @@ export class AuthService implements OnModuleDestroy {
     this.sendInBackground(`Verification mail for user ${user.id}`, async () => {
       await this.sendVerificationEmail(user.id, user.email);
     });
+    // A minor's parent is asked to approve the design tools (message 09.05).
+    if (minor) this.guardians.requestInBackground(user.id, 'USE');
 
     return { user: this.sanitize(user), requiresEmailVerification: true };
   }
@@ -511,8 +539,9 @@ export class AuthService implements OnModuleDestroy {
     return { ok: true };
   }
 
-  me(user: User): SafeUser {
-    return this.sanitize(user);
+  /** The account, and whether it is an adult's, a minor's (approved or waiting) or of unknown age. */
+  me(user: User): SafeUser & { ageStatus: AgeStatus } {
+    return { ...this.sanitize(user), ageStatus: ageStatus(user) };
   }
 
   async verifyEmail(dto: VerifyEmailDto): Promise<{ ok: true }> {
@@ -643,6 +672,13 @@ export class AuthService implements OnModuleDestroy {
         return null;
       }
       const added = !current.roles.includes(dto.role);
+      // A jeweler is an adult (the client's QA 05.01): a minor does not add the role later either.
+      if (added && dto.role === UserRole.JEWELER) {
+        const status = ageStatus(current);
+        if (status === 'MINOR_PENDING' || status === 'MINOR_APPROVED') {
+          throw new ForbiddenException({ success: false, message: 'A jeweler account is for adults', code: 'JEWELER_MUST_BE_ADULT' });
+        }
+      }
       const updated = added
         ? await tx.user.update({ where: { id: user.id }, data: { roles: { push: dto.role } } })
         : current;

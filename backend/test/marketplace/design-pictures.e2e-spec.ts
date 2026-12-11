@@ -113,7 +113,7 @@ describe('design pictures and chat identities', () => {
       const request = await t.http
         .post(`${API}/atelier/requests`)
         .set(s.designer.auth)
-        .send({ designId: s.design.id, mode: 'TARGETED', targetJewelerProfileIds: [s.jeweler.profileId] })
+        .send({ designId: s.design.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [s.jeweler.profileId] })
         .expect(201);
       return { ...s, requestId: request.body.data.id as string, previewUploadId, inspirationUploadId };
     }

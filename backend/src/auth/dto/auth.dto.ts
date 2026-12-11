@@ -58,6 +58,18 @@ export class RegisterDto {
   @IsEnum(UserRole, { each: true })
   roles!: UserRole[];
 
+  @ApiPropertyOptional({ description: "The client's QA 01.05: the birth date (YYYY-MM-DD); older apps send none", example: '1995-04-12' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  birthDate?: string;
+
+  @ApiPropertyOptional({ description: "A minor's parent or guardian: their approval link is mailed there" })
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(MAX_EMAIL)
+  guardianEmail?: string;
+
   @ApiPropertyOptional({ description: 'The terms box: false refuses the account; older apps (which required the box) send nothing' })
   @IsOptional()
   @IsBoolean()

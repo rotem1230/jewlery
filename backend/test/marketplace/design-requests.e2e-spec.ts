@@ -12,9 +12,17 @@ describe('design request delivery', () => {
 
   beforeAll(async () => {
     t = await createTestApp({ env: { ATELIER_BROADCAST_FANOUT: '1' } });
+    // Off by default (no approval per jeweler is possible); these tests cover it switched on.
+    await t.prisma.featureFlag.upsert({
+      where: { key: 'atelier_broadcast' },
+      update: { enabled: true, rolloutPct: 100 },
+      create: { key: 'atelier_broadcast', enabled: true, rolloutPct: 100 },
+    });
   });
 
   afterAll(async () => {
+    // Back off: the database is shared with the suites that follow.
+    await t.prisma.featureFlag.update({ where: { key: 'atelier_broadcast' }, data: { enabled: false } });
     await t.close();
   });
 
@@ -39,7 +47,7 @@ describe('design request delivery', () => {
     const jeweler = await createPublishedJeweler(t);
     const designer = await registerVerified(t);
     const design = await createPublishedDesign(t, designer);
-    const targeted = { mode: 'TARGETED', targetJewelerProfileIds: [jeweler.profileId] };
+    const targeted = { mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [jeweler.profileId] };
 
     const first = await request(designer, design.id, targeted).expect(201);
     const whileOpen = await request(designer, design.id, targeted).expect(409);
@@ -55,7 +63,7 @@ describe('design request delivery', () => {
     const sub = await t.prisma.subscription.findFirstOrThrow({ where: { userId: jeweler.id, status: 'ACTIVE' } });
     const designer = await registerVerified(t);
     const design = await createPublishedDesign(t, designer);
-    const targeted = { mode: 'TARGETED', targetJewelerProfileIds: [jeweler.profileId] };
+    const targeted = { mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [jeweler.profileId] };
     const first = await request(designer, design.id, targeted).expect(201);
     await t.prisma.designRequest.update({ where: { id: first.body.data.id }, data: { status: 'EXPIRED' } });
     await t.prisma.subscription.update({ where: { id: sub.id }, data: { status: 'EXPIRED', currentPeriodEnd: new Date(Date.now() - 60_000) } });
@@ -84,14 +92,14 @@ describe('design request delivery', () => {
     const design = await createPublishedDesign(t, designer);
     await t.prisma.design.update({ where: { id: design.id }, data: { preferredRegionId: regionId } });
 
-    const one = await request(designer, design.id, { mode: 'BROADCAST' }).expect(201);
-    const two = await request(designer, design.id, { mode: 'BROADCAST' }).expect(201);
+    const one = await request(designer, design.id, { mode: 'BROADCAST', handoffConsent: true }).expect(201);
+    const two = await request(designer, design.id, { mode: 'BROADCAST', handoffConsent: true }).expect(201);
     const reached = [...one.body.data.targets, ...two.body.data.targets].map(
       (target: { jewelerProfileId: string }) => target.jewelerProfileId,
     );
     expect(reached.sort()).toEqual([first.profileId, second.profileId].sort());
 
-    const third = await request(designer, design.id, { mode: 'BROADCAST' }).expect(409);
+    const third = await request(designer, design.id, { mode: 'BROADCAST', handoffConsent: true }).expect(409);
     expect(third.body.code).toBe('ALREADY_REQUESTED');
   });
 });

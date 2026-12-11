@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Ip, Param, ParseIntPipe, Patch, Post, Query, Req } from '@nestjs/common';
+import { assertGuardianScope } from '../users/age';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { Request } from 'express';
@@ -22,6 +23,8 @@ export class DesignsController {
 
   @Post()
   create(@Body() dto: CreateDesignDto, @Req() req: AuthedRequest) {
+    // A minor designs once a parent approved the design tools (the client's QA 01.05, 09.05).
+    assertGuardianScope(req.user, 'USE');
     return this.designs.create(req.user.id, dto);
   }
 
@@ -51,8 +54,14 @@ export class DesignsController {
   }
 
   @Post(':id/transition')
-  transition(@Param('id') id: string, @Body() dto: TransitionDesignDto, @Req() req: AuthedRequest) {
-    return this.designs.transition(id, req.user, dto.toStatus);
+  transition(
+    @Param('id') id: string,
+    @Body() dto: TransitionDesignDto,
+    @Req() req: AuthedRequest,
+    @Ip() ip: string,
+    @Headers('user-agent') userAgent?: string,
+  ) {
+    return this.designs.transition(id, req.user, dto.toStatus, { acceptGalleryLicense: dto.acceptGalleryLicense, ip, userAgent });
   }
 
   /** A watermarked picture of the jewel to share, linked for 30 days (the owner only). */

@@ -6,6 +6,7 @@ import {
   NotFoundException,
   BadRequestException,
 } from '@nestjs/common';
+import { assertNotMinor } from '../users/age';
 import { ConfigService } from '@nestjs/config';
 import { CheckoutStatus, LeadStatus, PlanCatalog, Prisma, Subscription, SubscriptionStatus, User, UserRole } from '@prisma/client';
 import { EventLogService } from '../audit/event-log.service';
@@ -162,6 +163,9 @@ export class SubscriptionsService {
       }
 
       if (!status) {
+        // A paid plan without a trial is a purchase: a minor never buys (the client's QA 04.02,
+        // message 09.28); a trial or a free plan charges nothing.
+        if (!plan.price.isZero()) assertNotMinor(user);
         if (!plan.price.isZero()) {
           throw new HttpException(
             {

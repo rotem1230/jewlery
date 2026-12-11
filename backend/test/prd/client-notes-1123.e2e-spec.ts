@@ -56,12 +56,12 @@ describe('client notes of 23.11', () => {
       const design = await createDraftDesign(t, owner);
       const older = { ...VALID_RING_PARAMETERS, metal: { metalCode: 'YELLOW_GOLD', purityCode: '12K' } };
       await t.prisma.design.update({ where: { id: design.id }, data: { parameters: older } });
-      const res = await t.http.post(`${API}/designs/${design.id}/transition`).set(owner.auth).send({ toStatus: 'PUBLISHED' }).expect(400);
+      const res = await t.http.post(`${API}/designs/${design.id}/transition`).set(owner.auth).send({ toStatus: 'PUBLISHED', acceptGalleryLicense: true }).expect(400);
       expect(JSON.stringify(res.body)).toContain('/metal/purityCode');
       // In 14K it is.
       const current = await t.prisma.design.findUniqueOrThrow({ where: { id: design.id } });
       await save(design, owner.auth, current.version, VALID_RING_PARAMETERS).expect(200);
-      await t.http.post(`${API}/designs/${design.id}/transition`).set(owner.auth).send({ toStatus: 'PUBLISHED' }).expect(201);
+      await t.http.post(`${API}/designs/${design.id}/transition`).set(owner.auth).send({ toStatus: 'PUBLISHED', acceptGalleryLicense: true }).expect(201);
     });
   });
 

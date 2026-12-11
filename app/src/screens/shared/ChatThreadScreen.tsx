@@ -20,6 +20,7 @@ import { ChatImageBubble } from '@/src/components/chats/ChatImageBubble'
 import { ChatImageViewer } from '@/src/components/chats/ChatImageViewer'
 import { ChatAudioBubble } from '@/src/components/chats/ChatAudioBubble'
 import { ChatComposer } from '@/src/components/chats/ChatComposer'
+import { ChatSafetyBar } from '@/src/components/chats/ChatSafetyBar'
 import { VoiceRecorderBar } from '@/src/components/chats/VoiceRecorderBar'
 import { FilterOptionsSheet } from '@/src/components/chats/FilterOptionsSheet'
 import { QuoteApprovedBanner } from '@/src/components/chats/QuoteApprovedBanner'
@@ -144,6 +145,8 @@ export function ChatThreadScreen() {
   const navigation = useNavigation<Nav>()
   const route = useRoute<Route>()
   const [draft, setDraft] = useState('')
+  // I blocked the other side (the client's QA 05.08): no composer until unblocked.
+  const [blockedByMe, setBlockedByMe] = useState(false)
   const [attachOpen, setAttachOpen] = useState(false)
   const [viewerUri, setViewerUri] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
@@ -308,6 +311,7 @@ export function ChatThreadScreen() {
         title={route.params.title || peerName || t('shChatThreadFallbackTitle')}
         onBack={() => navigation.goBack()}
       />
+      <ChatSafetyBar conversationId={route.params.chatId} onBlockedChange={setBlockedByMe} />
 
       <ScrollView
         ref={scrollRef}
@@ -418,7 +422,7 @@ export function ChatThreadScreen() {
           onCancel={onCancelRecording}
           onSend={onSendRecording}
         />
-      ) : (
+      ) : blockedByMe ? null : (
         <ChatComposer
           value={draft}
           onChangeText={setDraft}

@@ -138,7 +138,7 @@ describe('who may quote', () => {
     const foreignRequest = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId: otherDesign.id, mode: 'TARGETED', targetJewelerProfileIds: [jeweler.profileId] })
+      .send({ designId: otherDesign.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [jeweler.profileId] })
       .expect(201);
 
     await t.http
@@ -162,7 +162,7 @@ describe('who may quote', () => {
     const request = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId: design.id, mode: 'TARGETED', targetJewelerProfileIds: [jeweler.profileId] })
+      .send({ designId: design.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [jeweler.profileId] })
       .expect(201);
 
     const outsider = await createPublishedJeweler(t);
@@ -188,7 +188,7 @@ describe('who may quote', () => {
     const request = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId: design.id, mode: 'TARGETED', targetJewelerProfileIds: [jeweler.profileId] })
+      .send({ designId: design.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [jeweler.profileId] })
       .expect(201);
     await t.prisma.designRequest.update({ where: { id: request.body.data.id }, data: { status: 'CANCELLED' } });
 
@@ -213,7 +213,7 @@ describe('who may quote', () => {
     const request = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId: design.id, mode: 'TARGETED', targetJewelerProfileIds: [jeweler.profileId] })
+      .send({ designId: design.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [jeweler.profileId] })
       .expect(201);
     await createQuote(t, jeweler, conversation.id, design.id, { designRequestId: request.body.data.id });
     const stored = await t.prisma.designRequest.findUniqueOrThrow({ where: { id: request.body.data.id } });
@@ -239,7 +239,7 @@ describe('design requests', () => {
     const res = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId: draft.id, mode: 'TARGETED', targetJewelerProfileIds: [jeweler.profileId] })
+      .send({ designId: draft.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [jeweler.profileId] })
       .expect(409);
     expect(res.body.code).toBe('DESIGN_NOT_PUBLISHED');
   });
@@ -252,7 +252,7 @@ describe('design requests', () => {
     const request = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId: design.id, mode: 'TARGETED', targetJewelerProfileIds: [a.profileId, b.profileId] })
+      .send({ designId: design.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [a.profileId, b.profileId] })
       .expect(201);
     const seen = await t.http.get(`${API}/atelier/requests/${request.body.data.id}`).set(a.auth).expect(200);
     expect((seen.body.data.targets as Array<{ jewelerProfileId: string }>).map((x) => x.jewelerProfileId)).toEqual([a.profileId]);
@@ -287,7 +287,7 @@ describe('design requests', () => {
     const request = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId: design.id, mode: 'TARGETED', targetJewelerProfileIds: [a.profileId, b.profileId] })
+      .send({ designId: design.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [a.profileId, b.profileId] })
       .expect(201);
     const requestId = request.body.data.id as string;
     const quoteA = await createQuote(t, a, (await openConversation(t, a, design.id, [designer.id])).id, design.id, {

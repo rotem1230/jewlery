@@ -26,6 +26,8 @@ import { stableJson } from './design-fingerprint';
 import { DesignPreviewService } from './design-preview.service';
 import { JewelryRenderService } from '../jewelry/jewelry-render.service';
 import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
+import { assertGuardianScope } from '../users/age';
+import { ConsentsService } from '../auth/consents.service';
 import { UploadAccessService } from '../uploads/upload-access.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { WizardEngineService } from '../wizard/wizard-engine.service';
@@ -69,6 +71,7 @@ export class DesignsService {
     private readonly previews: DesignPreviewService,
     private readonly jewelry: JewelryRenderService,
     private readonly limiter: RateLimiterService,
+    private readonly consents: ConsentsService,
   ) {}
 
 
@@ -343,6 +346,7 @@ export class DesignsService {
   }
 
   async update(id: string, user: User, dto: UpdateDesignDto): Promise<Design> {
+    assertGuardianScope(user, 'USE');
     const design = await this.getOwned(id, user);
     this.assertNotCompleted(design);
 
@@ -429,6 +433,8 @@ export class DesignsService {
   }
 
   async duplicate(id: string, user: User): Promise<Design> {
+    // A minor uses the design tools once a parent approved them (the client's QA 01.05, 09.05).
+    assertGuardianScope(user, 'USE');
     const design = await this.getOwned(id, user);
 
     const copy = await this.prisma.design.create({
@@ -503,7 +509,14 @@ export class DesignsService {
     return { id, deleted: true };
   }
 
-  async transition(id: string, user: User, toStatus: DesignStatus): Promise<Design> {
+  async transition(
+    id: string,
+    user: User,
+    toStatus: DesignStatus,
+    publishing: { acceptGalleryLicense?: boolean; ip?: string; userAgent?: string } = {},
+  ): Promise<Design> {
+    // A minor publishes once a parent approved the gallery (message 09.19).
+    if (toStatus === DesignStatus.PUBLISHED) assertGuardianScope(user, 'GALLERY');
     const design = await this.getOwned(id, user);
     // COMPLETED records who made the piece; only accepting a quote can set it.
     if (toStatus === DesignStatus.COMPLETED) {
@@ -522,6 +535,15 @@ export class DesignsService {
       });
     }
     this.stateMachine.assertTransition(this.stateMachine.designGraph, design.status, toStatus);
+    // Each publishing accepts the gallery licence (the client's QA 03.01, message 09.18); asked once
+    // the design can be published at all.
+    if (toStatus === DesignStatus.PUBLISHED && publishing.acceptGalleryLicense !== true) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Publishing needs the gallery licence accepted',
+        code: 'GALLERY_LICENSE_REQUIRED',
+      });
+    }
 
     const data: Prisma.DesignUpdateInput = { status: toStatus, version: { increment: 1 } };
 
@@ -557,7 +579,19 @@ export class DesignsService {
       data.finishedAt = null;
     }
 
-    const updated = await this.prisma.design.update({ where: { id }, data });
+    // Published together with the evidence of the licence for this version: both, or neither.
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.design.update({ where: { id }, data });
+      if (toStatus === DesignStatus.PUBLISHED) {
+        await this.consents.recordDecision(
+          tx,
+          user.id,
+          { kind: 'GALLERY_LICENSE', subject: saved.id, subjectVersion: saved.version, source: 'publish' },
+          { ip: publishing.ip, userAgent: publishing.userAgent },
+        );
+      }
+      return saved;
+    });
     await this.snapshotVersion(updated, user.id, `transition:${toStatus.toLowerCase()}`);
 
     if (toStatus === DesignStatus.PUBLISHED) {
@@ -621,6 +655,8 @@ export class DesignsService {
    * of the design itself). Finishing again keeps the first time.
    */
   async finish(id: string, user: User): Promise<Design> {
+    // A minor uses the design tools once a parent approved them (the client's QA 01.05, 09.05).
+    assertGuardianScope(user, 'USE');
     const design = await this.getOwned(id, user);
     if (design.status !== DesignStatus.DRAFT) {
       throw new ConflictException({
@@ -658,6 +694,8 @@ export class DesignsService {
   }
 
   async lock(id: string, user: User, dto: LockDesignDto): Promise<Design> {
+    // A minor uses the design tools once a parent approved them (the client's QA 01.05, 09.05).
+    assertGuardianScope(user, 'USE');
     await this.getOwned(id, user);
 
     // Read-merge-write under the row lock: two simultaneous locks must both stick.
@@ -692,6 +730,8 @@ export class DesignsService {
    * as agreed (409). Recorded in the audit log like support's unlock.
    */
   async unlock(id: string, user: User, dto: UnlockDesignDto): Promise<Design> {
+    // A minor uses the design tools once a parent approved them (the client's QA 01.05, 09.05).
+    assertGuardianScope(user, 'USE');
     this.assertNotCompleted(await this.getOwned(id, user));
 
     const { previousFields, updated } = await this.prisma.$transaction(async (tx) => {
@@ -765,6 +805,8 @@ export class DesignsService {
   }
 
   async restoreVersion(id: string, versionNumber: number, user: User): Promise<Design> {
+    // A minor uses the design tools once a parent approved them (the client's QA 01.05, 09.05).
+    assertGuardianScope(user, 'USE');
     const design = await this.getOwned(id, user);
     this.assertNotCompleted(design);
     const version = await this.prisma.designVersion.findUnique({

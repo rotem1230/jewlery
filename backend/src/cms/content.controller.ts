@@ -19,7 +19,7 @@ export class ContentController {
     const published = (pageLocale: string) =>
       this.prisma.contentPage.findFirst({
         where: { slug, locale: pageLocale, status: ContentPageStatus.PUBLISHED },
-        orderBy: [{ publishedAt: 'desc' }, { version: 'desc' }],
+        orderBy: [{ version: 'desc' }],
       });
     // The terms are shown in Hebrew to a language without its own; other pages are not (the app
     // shows its own text in that language instead).

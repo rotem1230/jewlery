@@ -7,6 +7,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { ConsentContext, ConsentsService } from '../auth/consents.service';
+import { assertGuardianScope } from '../users/age';
 import { ConfigService } from '@nestjs/config';
 import {
   DesignRequestMode,
@@ -36,6 +38,8 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const BANNER_PLACEMENT = 'atelier_banner';
 const DESIGNS_FEED_PLACEMENT = 'atelier_designs_feed';
 const MATCHING_FLAG = 'phase2_matching';
+/** A request to many jewelers at once (no approval per jeweler is possible): off unless switched on. */
+const BROADCAST_FLAG = 'atelier_broadcast';
 const PROMOTION_RANKER_FLAG = 'phase2_promotion_ranker';
 const GEO_SEARCH_FLAG = 'phase3_postgis';
 /**
@@ -63,8 +67,6 @@ const PUBLIC_DESIGN_SELECT = {
   publishedAt: true,
   expiresAt: true,
   createdAt: true,
-  // The spec card's version (the client's images, §5).
-  version: true,
   itemType: true,
   preferredRegion: true,
 } satisfies Prisma.DesignSelect;
@@ -96,6 +98,7 @@ export class AtelierService {
     private readonly config: ConfigService,
     private readonly access: UploadAccessService,
     private readonly jewelry: JewelryRenderService,
+    private readonly consents: ConsentsService,
   ) {}
 
   private async getMatchingWeights(): Promise<typeof DEFAULT_MATCHING_WEIGHTS> {
@@ -322,7 +325,8 @@ export class AtelierService {
   async design(id: string) {
     const design = await this.prisma.design.findFirst({
       where: { id, ...liveListing(), owner: { deletedAt: null } },
-      select: PUBLIC_DESIGN_SELECT,
+      // The spec card's version (the client's images, §5): on the design's own page, not in the feed.
+      select: { ...PUBLIC_DESIGN_SELECT, version: true },
     });
     if (!design) {
       throw new NotFoundException({ success: false, message: 'Design not found' });
@@ -335,7 +339,27 @@ export class AtelierService {
     };
   }
 
-  async createRequest(user: User, dto: CreateAtelierRequestDto) {
+  async createRequest(user: User, dto: CreateAtelierRequestDto, context: ConsentContext = {}) {
+    // A minor contacts jewelers once a parent approved it (message 09.24).
+    assertGuardianScope(user, 'JEWELERS');
+    // The design and the user's details go to a jeweler only with the user's approval for that
+    // jeweler (the client's QA 05.03, message 09.23).
+    if (dto.handoffConsent !== true) {
+      throw new BadRequestException({
+        success: false,
+        message: 'Handing the design to a jeweler needs the approval for each jeweler named',
+        code: 'HANDOFF_CONSENT_REQUIRED',
+      });
+    }
+    // Sent to many jewelers at once, the jewelers are not named to the user, so no approval per
+    // jeweler is possible: off unless an operator switches it on.
+    if (dto.mode === DesignRequestMode.BROADCAST && !(await this.featureFlags.isEnabled(BROADCAST_FLAG))) {
+      throw new ForbiddenException({
+        success: false,
+        message: 'Requests to many jewelers at once are not available',
+        code: 'BROADCAST_DISABLED',
+      });
+    }
     const design = await this.prisma.design.findFirst({ where: { id: dto.designId, deletedAt: null } });
     if (!design) {
       throw new NotFoundException({ success: false, message: 'Design not found' });
@@ -414,11 +438,26 @@ export class AtelierService {
 
     const enforceQuota = await this.leadQuotaEnforced();
     // Ordered by account, so simultaneous deliveries lock the jewelers' subscriptions in one order.
-    const recipients = await this.prisma.jewelerProfile.findMany({
+    const reachable = await this.prisma.jewelerProfile.findMany({
       where: { id: { in: targetProfileIds }, userId: { not: user.id }, user: { deletedAt: null } },
       select: { id: true, userId: true },
       orderBy: { userId: 'asc' },
     });
+    // Blocked either way (the client's QA 05.08): no request to that jeweler.
+    const blocks = await this.prisma.userBlock.findMany({
+      where: {
+        OR: [
+          { blockerUserId: user.id, blockedUserId: { in: reachable.map((r) => r.userId) } },
+          { blockedUserId: user.id, blockerUserId: { in: reachable.map((r) => r.userId) } },
+        ],
+      },
+      select: { blockerUserId: true, blockedUserId: true },
+    });
+    const blockedIds = new Set(blocks.map((b) => (b.blockerUserId === user.id ? b.blockedUserId : b.blockerUserId)));
+    const recipients = reachable.filter((r) => !blockedIds.has(r.userId));
+    if (reachable.length > 0 && recipients.length === 0) {
+      throw new ForbiddenException({ success: false, message: 'Messages between these users are blocked', code: 'BLOCKED' });
+    }
 
     const requestsPerDay = this.config.get<number>('atelier.requestsPerDay', 20);
 
@@ -492,6 +531,15 @@ export class AtelierService {
       await tx.designRequestTarget.createMany({
         data: delivered.map((jewelerProfileId) => ({ requestId: created.id, jewelerProfileId })),
       });
+      // The approval, kept per jeweler that received the design (with the request: both, or neither).
+      for (const jewelerProfileId of delivered) {
+        await this.consents.recordDecision(
+          tx,
+          user.id,
+          { kind: 'JEWELER_HANDOFF', subject: `${design.id}:${jewelerProfileId}`, subjectVersion: design.version, source: 'jeweler_handoff' },
+          context,
+        );
+      }
       const withTargets = await tx.designRequest.findUniqueOrThrow({
         where: { id: created.id },
         include: { targets: true },

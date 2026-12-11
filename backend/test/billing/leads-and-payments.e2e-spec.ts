@@ -47,7 +47,7 @@ async function requestQuote(t: TestApp, designer: TestUser, jeweler: TestJeweler
   return t.http
     .post(`${API}/atelier/requests`)
     .set(designer.auth)
-    .send({ designId: id, mode: 'TARGETED', targetJewelerProfileIds: [jeweler.profileId] });
+    .send({ designId: id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [jeweler.profileId] });
 }
 
 /** Regression: lead quotas were dead code — consumeLeadForDelivery was never called. */
@@ -153,7 +153,7 @@ describe('lead metering on design-request delivery', () => {
     const res = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId: design.id, mode: 'TARGETED', targetJewelerProfileIds: ids })
+      .send({ designId: design.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: ids })
       .expect(400);
     expect((res.body.errors as Array<{ field: string }>).map((e) => e.field)).toContain('targetJewelerProfileIds');
   });

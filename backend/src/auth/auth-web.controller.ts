@@ -4,8 +4,11 @@ import { Response } from 'express';
 import { Public } from '../authorization/decorators/public.decorator';
 import { AuthService } from './auth.service';
 import { TokenService } from './services/token.service';
+import { GuardianService } from './services/guardian.service';
 import {
   AUTH_PAGE_CSP,
+  guardianDecidedPage,
+  guardianConsentFormPage,
   emailVerifiedPage,
   invalidLinkPage,
   isWellFormedToken,
@@ -35,7 +38,31 @@ export class AuthWebController {
   constructor(
     private readonly auth: AuthService,
     private readonly tokens: TokenService,
+    private readonly guardians: GuardianService,
   ) {}
+
+  /** A minor's parent's link (the client's QA 01.05): the page to approve, a form only. */
+  @Get('guardian-consent')
+  async guardianConsentPage(@Query('token') token: unknown, @Res() res: Response): Promise<void> {
+    const link = isWellFormedToken(token) ? await this.guardians.usable(token) : null;
+    if (!link || !isWellFormedToken(token)) {
+      return send(res, 400, invalidLinkPage());
+    }
+    send(res, 200, guardianConsentFormPage(token, link.name, link.scope));
+  }
+
+  @Post('guardian-consent')
+  async guardianConsentSubmit(@Body() body: Record<string, unknown>, @Res() res: Response): Promise<void> {
+    const token = body?.token;
+    const decision = body?.decision;
+    if (!isWellFormedToken(token) || (decision !== 'approve' && decision !== 'decline')) {
+      return send(res, 400, invalidLinkPage());
+    }
+    if (!(await this.guardians.decide(token, decision === 'approve'))) {
+      return send(res, 400, invalidLinkPage());
+    }
+    send(res, 200, guardianDecidedPage(decision === 'approve'));
+  }
 
   @Get('verify-email')
   async verifyEmailPage(@Query('token') token: unknown, @Res() res: Response): Promise<void> {

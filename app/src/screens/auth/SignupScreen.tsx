@@ -16,6 +16,7 @@ import { splitFullName } from '@/src/lib/format'
 import { ltrIsolate } from '@/src/lib/rtl'
 import { googleSignInConfigured } from '@/src/lib/socialSignIn'
 import { isValidEmail, passwordIssue, toE164Phone } from '@/src/lib/validation'
+import { ageBand, formatBirthDateTyping, parseBirthDateInput } from '@/src/lib/age'
 import { useTranslation } from '@/src/i18n'
 import { colors } from '@/src/theme/tokens'
 import type { AuthStackParamList } from '@/src/navigation/types'
@@ -27,6 +28,8 @@ type FieldErrors = {
   password?: string
   fullName?: string
   phone?: string
+  birth?: string
+  guardian?: string
 }
 
 export function SignupScreen({ navigation, route }: Props) {
@@ -36,6 +39,12 @@ export function SignupScreen({ navigation, route }: Props) {
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
+  // The client's QA 01.05: the birth date decides — under 14 no account; 14–17 a parent's address.
+  const [birth, setBirth] = useState('')
+  const [guardian, setGuardian] = useState('')
+  const birthIso = parseBirthDateInput(birth)
+  const band = birthIso ? ageBand(birthIso) : null
+  const asksGuardian = band === 'MINOR' && role !== 'JEWELER'
   const [accepted, setAccepted] = useState(false)
   // Marketing messages are a separate choice (the anti-spam law): off unless ticked.
   const [marketing, setMarketing] = useState(false)
@@ -60,8 +69,23 @@ export function SignupScreen({ navigation, route }: Props) {
     if (!fullName.trim()) next.fullName = t('validationRequired')
     const e164 = phone.trim() ? toE164Phone(phone) : null
     if (phone.trim() && !e164) next.phone = t('validationPhone')
+    if (!birthIso) next.birth = birth.trim() ? t('validationBirthDate') : t('validationRequired')
+    const parent = guardian.trim()
+    if (asksGuardian) {
+      if (!parent) next.guardian = t('validationRequired')
+      else if (!isValidEmail(parent)) next.guardian = t('validationEmail')
+      else if (parent.toLowerCase() === trimmed.toLowerCase()) next.guardian = t('guardianEmailSame')
+    }
     setErrors(next)
     if (Object.keys(next).length > 0) return
+    if (band === 'UNDER_MIN') {
+      Alert.alert(t('guardianTitle'), t('ageUnderMin'), [{ text: t('close') }])
+      return
+    }
+    if (band === 'MINOR' && role === 'JEWELER') {
+      Alert.alert(t('authErrorTitle'), t('jewelerMustBeAdult'))
+      return
+    }
     if (!accepted) {
       Alert.alert(t('authErrorTitle'), t('authNeedTerms'))
       return
@@ -77,6 +101,8 @@ export function SignupScreen({ navigation, route }: Props) {
         firstName: firstName || undefined,
         lastName,
         phone: e164 ?? undefined,
+        birthDate: birthIso ?? undefined,
+        guardianEmail: asksGuardian ? parent : undefined,
         acceptTerms: true,
         termsVersion,
         marketingConsent: marketing,
@@ -150,6 +176,35 @@ export function SignupScreen({ navigation, route }: Props) {
                 setErrors((prev) => ({ ...prev, fullName: undefined }))
               }}
             />
+            <Field
+              label={t('birthDate')}
+              placeholder="DD/MM/YYYY"
+              keyboardType="number-pad"
+              value={birth}
+              error={errors.birth}
+              onChangeText={(value) => {
+                setBirth(formatBirthDateTyping(value))
+                setErrors((prev) => ({ ...prev, birth: undefined }))
+              }}
+            />
+            <Text style={styles.note}>{t('birthDateWhy')}</Text>
+            {asksGuardian ? (
+              <>
+                <Text style={styles.note}>{t('minorNeedsGuardian')}</Text>
+                <Field
+                  label={t('guardianEmail')}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  autoCorrect={false}
+                  value={guardian}
+                  error={errors.guardian}
+                  onChangeText={(value) => {
+                    setGuardian(value)
+                    setErrors((prev) => ({ ...prev, guardian: undefined }))
+                  }}
+                />
+              </>
+            ) : null}
             <PhoneField
               label={t('phone')}
               value={phone}
@@ -232,6 +287,15 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     letterSpacing: -0.16,
     color: colors.navy,
+    textAlign: 'right',
+    writingDirection: 'rtl',
+  },
+  note: {
+    marginTop: -12,
+    fontFamily: 'Heebo',
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.ink,
     textAlign: 'right',
     writingDirection: 'rtl',
   },

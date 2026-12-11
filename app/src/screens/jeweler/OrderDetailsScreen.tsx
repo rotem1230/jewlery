@@ -25,6 +25,7 @@ import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { useAppSelector } from '@/src/store/hooks'
 import { useTranslation } from '@/src/i18n'
 import type { JewelerTabParamList, MyOrdersStackParamList } from '@/src/navigation/types'
+import { showMinorBlock } from '@/src/lib/minorBlocks'
 
 type Nav = NativeStackNavigationProp<MyOrdersStackParamList, 'OrderDetails'>
 type Route = RouteProp<MyOrdersStackParamList, 'OrderDetails'>
@@ -94,6 +95,7 @@ export function OrderDetailsScreen() {
         params: { chatId: conv.id, title: displayName(requester?.firstName, requester?.lastName) },
       })
     } catch (err) {
+      if (showMinorBlock(err, t)) return
       Alert.alert(t('authErrorTitle'), parseApiError(err))
     } finally {
       setBusy(false)

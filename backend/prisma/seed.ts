@@ -518,6 +518,8 @@ const FEATURE_FLAGS = [
   'phase3_oauth',
   'phase3_postgis',
   'phase3_jewelry_pay',
+  // A request to many jewelers at once: no approval per jeweler (the client's QA 05.03) is possible.
+  'atelier_broadcast',
 ];
 
 /** Flags start disabled and are never flipped by a re-seed: turning a feature on is an operator decision. */

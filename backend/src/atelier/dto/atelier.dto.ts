@@ -5,6 +5,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsEnum,
   IsInt,
   IsLatitude,
@@ -119,4 +120,10 @@ export class CreateAtelierRequestDto {
   @IsString()
   @MaxLength(2000)
   message?: string;
+
+  /** The user approved handing the design and their details to each jeweler named (the client's QA 05.03, message 09.23). */
+  @ApiPropertyOptional({ description: 'Required: the handoff to each jeweler named is approved' })
+  @IsOptional()
+  @IsBoolean()
+  handoffConsent?: boolean;
 }

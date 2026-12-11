@@ -7,7 +7,17 @@ type Tx = Prisma.TransactionClient;
 export const TERMS_SLUG = 'tos';
 export const TERMS_LOCALE = 'he';
 
-export type ConsentSource = 'signup' | 'signup_older_app' | 'oauth_signup' | 'preferences';
+export type ConsentSource =
+  | 'signup'
+  | 'signup_older_app'
+  | 'oauth_signup'
+  | 'preferences'
+  | 'checkout'
+  | 'change_plan'
+  | 'publish'
+  | 'jeweler_handoff'
+  | 'terms_update'
+  | 'terms_notice';
 
 /** What the sign-up screen sends: the terms box (required), the version shown, the marketing box. */
 export type SignupConsent = { acceptTerms?: boolean; termsVersion?: number; marketingConsent?: boolean };
@@ -50,6 +60,85 @@ export class ConsentsService {
   }
 
   /**
+   * A decision about one thing (the client's QA 04.03, 03.01, 05.03): the three purchase declarations
+   * for a plan (PURCHASE), the gallery licence for a design version (GALLERY_LICENSE), handing a design
+   * to a jeweler (JEWELER_HANDOFF). Kept with the terms version in force, the time and where from.
+   */
+  async recordDecision(
+    tx: Tx,
+    userId: string,
+    decision: { kind: 'PURCHASE' | 'GALLERY_LICENSE' | 'JEWELER_HANDOFF'; subject: string; subjectVersion?: number | null; source: ConsentSource },
+    context: ConsentContext = {},
+  ): Promise<void> {
+    const documentVersion = await this.termsVersion(tx, undefined);
+    await tx.userConsent.create({
+      data: {
+        userId,
+        kind: decision.kind,
+        granted: true,
+        documentVersion,
+        source: decision.source,
+        subject: decision.subject,
+        subjectVersion: decision.subjectVersion ?? null,
+        ...whereFrom(context),
+      },
+    });
+  }
+
+  /**
+   * Where the user stands with the terms (the client's QA 01.04, message 09.46): the version in
+   * force and the last one they accepted; told of a newer version, or asked to accept it again when
+   * a version since requires it.
+   */
+  async termsStatus(db: Tx, userId: string) {
+    const published = await db.contentPage.findMany({
+      where: { slug: TERMS_SLUG, locale: TERMS_LOCALE, status: ContentPageStatus.PUBLISHED },
+      select: { version: true, publishedAt: true, requiresAcceptance: true, changeSummary: true },
+      // The version in force: the highest published (versions are numbered in order; see admin-cms).
+      orderBy: [{ version: 'desc' }],
+    });
+    const current = published[0];
+    const accepted = await db.userConsent.findFirst({
+      where: { userId, kind: 'TERMS', granted: true, documentVersion: { not: null } },
+      orderBy: [{ documentVersion: 'desc' }],
+      select: { documentVersion: true },
+    });
+    const acceptedVersion = accepted?.documentVersion ?? null;
+    if (!current) {
+      return { currentVersion: null, acceptedVersion, publishedAt: null, changeSummary: null, mustAccept: false, notice: false };
+    }
+    const behind = acceptedVersion === null || acceptedVersion < current.version;
+    const mustAccept = behind && published.some((page) => page.requiresAcceptance && (acceptedVersion === null || page.version > acceptedVersion));
+    return {
+      currentVersion: current.version,
+      acceptedVersion,
+      publishedAt: current.publishedAt,
+      changeSummary: current.changeSummary,
+      mustAccept,
+      notice: behind && !mustAccept,
+    };
+  }
+
+  /** The user accepts (or, told of it, acknowledges) the version in force; only that version. */
+  async acceptCurrentTerms(db: Tx, userId: string, version: number, context: ConsentContext): Promise<boolean> {
+    const status = await this.termsStatus(db, userId);
+    if (status.currentVersion === null || version !== status.currentVersion) return false;
+    // Already accepted: kept once.
+    if (status.acceptedVersion === version) return true;
+    await db.userConsent.create({
+      data: {
+        userId,
+        kind: 'TERMS',
+        granted: true,
+        documentVersion: version,
+        source: status.mustAccept ? 'terms_update' : 'terms_notice',
+        ...whereFrom(context),
+      },
+    });
+    return true;
+  }
+
+  /**
    * The version accepted: the one the app showed when it is a published version, otherwise the
    * version published now (an older app sends none). Null only when no terms are published.
    */
@@ -57,7 +146,7 @@ export class ConsentsService {
     const published = await tx.contentPage.findMany({
       where: { slug: TERMS_SLUG, locale: TERMS_LOCALE, status: ContentPageStatus.PUBLISHED },
       select: { version: true },
-      orderBy: [{ publishedAt: 'desc' }, { version: 'desc' }],
+      orderBy: [{ version: 'desc' }],
     });
     if (shown !== undefined && published.some((page) => page.version === shown)) return shown;
     return published[0]?.version ?? null;

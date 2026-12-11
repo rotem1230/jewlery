@@ -12,7 +12,7 @@ import { ErrorState } from '@/src/components/ui/ErrorState'
 import { getPublicJewelerProfile } from '@/src/api/jewelerProfiles'
 import { listDesigns } from '@/src/api/designs'
 import { createAtelierRequest } from '@/src/api/atelier'
-import { confirmJewelerEngagement } from '@/src/lib/legal'
+import { confirmJewelerEngagement, confirmJewelerHandoff } from '@/src/lib/legal'
 import { parseApiError } from '@/src/lib/api'
 import { DAY_LABEL_KEYS, hoursRows } from '@/src/lib/businessHours'
 import { uploadContentUrl } from '@/src/api/uploads'
@@ -22,6 +22,7 @@ import { useAppSelector } from '@/src/store/hooks'
 import { colors, radii } from '@/src/theme/tokens'
 import { useTranslation } from '@/src/i18n'
 import type { AtelierStackParamList } from '@/src/navigation/types'
+import { showMinorBlock } from '@/src/lib/minorBlocks'
 
 type ProfileNav = NativeStackNavigationProp<AtelierStackParamList, 'JewelerProfile'>
 type ProfileRoute = RouteProp<AtelierStackParamList, 'JewelerProfile'>
@@ -61,14 +62,21 @@ export function JewelerProfileScreen() {
     setSheetOpen(false)
     // Section 5.4 of the terms: sending the design to a jeweler is an independent engagement with them.
     if (!(await confirmJewelerEngagement(t))) return
+    // The client's QA 05.03, message 09.23: this jeweler, what they receive; approved for them.
+    const approved = await confirmJewelerHandoff(t, {
+      jeweler: profile?.businessName ?? t('jeweler'),
+      design: option.label,
+    })
+    if (!approved) return
     try {
       await createAtelierRequest({
         designId: option.id,
-        mode: 'TARGETED',
         targetJewelerProfileIds: [route.params.jewelerId],
       })
       setSuccessOpen(true)
     } catch (err) {
+      // A minor without the parent's approval for jewelers (09.24).
+      if (showMinorBlock(err, t)) return
       Alert.alert(t('authErrorTitle'), parseApiError(err))
     }
   }

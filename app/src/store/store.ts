@@ -6,6 +6,7 @@ import {
   type PayloadAction,
 } from '@reduxjs/toolkit'
 import type { UserRole } from '@/src/constants/roles'
+import type { AgeStatus, GuardianScope } from '@/src/types/api'
 import { setAuthSessionBridge } from '@/src/lib/api'
 import {
   clearAuthSession,
@@ -23,8 +24,16 @@ export type AuthUser = {
   activeRole: UserRole
 }
 
+/** The signed-in account's age, as the server last said (not saved: asked at every start). */
+export type AccountAge = { status: AgeStatus; scopes: GuardianScope[] }
+
+/** A newer version of the terms than the account accepted (09.46): to accept again, or only told. */
+export type TermsUpdate = { version: number; publishedAt: string | null; changeSummary: string | null; mustAccept: boolean }
+
 type AuthState = {
   user: AuthUser | null
+  age: AccountAge | null
+  terms: TermsUpdate | null
   accessToken: string | null
   refreshToken: string | null
   /** "Remember me": false keeps this session in memory only, refreshed tokens included. */
@@ -34,6 +43,8 @@ type AuthState = {
 
 const initialState: AuthState = {
   user: null,
+  age: null,
+  terms: null,
   accessToken: null,
   refreshToken: null,
   persist: true,
@@ -71,8 +82,16 @@ const authSlice = createSlice({
         state.user.activeRole = action.payload
       }
     },
+    setAccountAge(state, action: PayloadAction<AccountAge | null>) {
+      state.age = action.payload
+    },
+    setTermsUpdate(state, action: PayloadAction<TermsUpdate | null>) {
+      state.terms = action.payload
+    },
     clearSession(state) {
       state.user = null
+      state.age = null
+      state.terms = null
       state.accessToken = null
       state.refreshToken = null
       // Kept: a session lost to the server (a password change, a refused refresh) is followed by
@@ -109,7 +128,7 @@ const authSlice = createSlice({
   },
 })
 
-export const { setSession, setActiveRole, clearSession, enterDemo } = authSlice.actions
+export const { setSession, setActiveRole, setAccountAge, setTermsUpdate, clearSession, enterDemo } = authSlice.actions
 
 const authPersistMiddleware: Middleware = (api) => (next) => (action) => {
   const result = next(action)

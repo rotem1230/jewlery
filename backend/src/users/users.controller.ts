@@ -10,13 +10,16 @@ import {
   Patch,
   Post,
   Req,
+  Headers,
+  Ip,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { Request } from 'express';
 import { AllowUnverified } from '../authorization/decorators/allow-unverified.decorator';
-import { ChangePasswordDto, RegisterDeviceDto, UpdateMeDto, UpdatePreferencesDto } from './dto/users.dto';
+import { AcceptTermsDto, ChangePasswordDto, GuardianRequestDto, RegisterDeviceDto, SetAgeDto, UpdateMeDto, UpdatePreferencesDto } from './dto/users.dto';
 import { UsersService } from './users.service';
+import { ageStatus } from './age';
 
 type AuthedRequest = Request & { user: User };
 
@@ -32,7 +35,8 @@ export class UsersController {
   @ApiResponse({ status: 200, description: 'Current user profile' })
   async me(@Req() req: AuthedRequest) {
     const { passwordHash: _, ...safe } = req.user;
-    return safe;
+    // The client's QA 01.05: whether the account is an adult's, a minor's (approved or waiting), or of unknown age.
+    return { ...safe, ageStatus: ageStatus(req.user) };
   }
 
   @Patch('me')
@@ -50,6 +54,30 @@ export class UsersController {
   @ApiResponse({ status: 400, description: 'New password does not meet the password policy' })
   changePassword(@Req() req: AuthedRequest, @Body() dto: ChangePasswordDto) {
     return this.usersService.changePassword(req.user, dto);
+  }
+
+  /** Where I stand with the terms (the client's QA 01.04, message 09.46). */
+  @Get('me/terms-status')
+  termsStatus(@Req() req: AuthedRequest) {
+    return this.usersService.termsStatus(req.user);
+  }
+
+  /** I accept the terms in force (only that version). */
+  @Post('me/terms/accept')
+  acceptTerms(@Req() req: AuthedRequest, @Body() dto: AcceptTermsDto, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.usersService.acceptTerms(req.user, dto.version, { ip, userAgent });
+  }
+
+  /** The birth date of an account that has none (the client's QA 01.05), given once. */
+  @Patch('me/age')
+  setAge(@Req() req: AuthedRequest, @Body() dto: SetAgeDto) {
+    return this.usersService.setAge(req.user, dto);
+  }
+
+  /** A minor asks the parent to approve a part of the app (USE, GALLERY or JEWELERS). */
+  @Post('me/guardian/request')
+  requestGuardian(@Req() req: AuthedRequest, @Body() dto: GuardianRequestDto) {
+    return this.usersService.requestGuardian(req.user, dto.scope);
   }
 
   @Get('me/preferences')

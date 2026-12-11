@@ -19,6 +19,8 @@ import {
   clearPlanChange,
 } from '@/src/api/subscriptions'
 import { PaymentSheet } from '@/src/components/payments/PaymentSheet'
+import { PurchaseConfirmModal } from '@/src/components/payments/PurchaseConfirmModal'
+import type { PurchaseDeclarations } from '@/src/api/subscriptions'
 import { apiErrorCode, parseApiError } from '@/src/lib/api'
 import {
   checkoutErrorMessage,
@@ -32,6 +34,7 @@ import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { useAppSelector } from '@/src/store/hooks'
 import { colors } from '@/src/theme/tokens'
 import { useTranslation } from '@/src/i18n'
+import { showMinorBlock } from '@/src/lib/minorBlocks'
 
 const LIVE_STATUSES = ['TRIALING', 'ACTIVE', 'PAST_DUE']
 
@@ -50,6 +53,14 @@ export function PricingScreen() {
   const subQuery = useAsyncData((signal) => getMySubscription(signal), { deps: [accessToken] })
   const [busy, setBusy] = useState(false)
   const [payment, setPayment] = useState<{ url: string; checkoutId: string; kind: 'checkout' | 'card' } | null>(null)
+  // The purchase window before a paid purchase (09.27): the plan, and whether it is a change of plan.
+  const [purchase, setPurchase] = useState<{ planCode: string; kind: 'pay' | 'switch' } | null>(null)
+  // Counts openings: each opening of the window starts with nothing ticked.
+  const [purchaseOpenings, setPurchaseOpenings] = useState(0)
+  const openPurchase = (planCode: string, kind: 'pay' | 'switch') => {
+    setPurchaseOpenings((n) => n + 1)
+    setPurchase({ planCode, kind })
+  }
   const cardQuery = useAsyncData((signal) => getPaymentMethod(signal), { deps: [accessToken] })
   const savedCard = cardQuery.data
 
@@ -61,11 +72,22 @@ export function PricingScreen() {
     currentPlanCode: live ? subscription?.plan?.code : null,
   })
 
+  const purchaseCard = purchase ? cards.find((card) => card.code === purchase.planCode) : undefined
+  const purchasePlan = purchase
+    ? { title: purchaseCard?.title ?? purchase.planCode, price: purchaseCard?.price ?? '', period: purchaseCard?.period ?? '', features: purchaseCard?.features ?? [] }
+    : null
+
+  /** A paid plan: the purchase window first (the client's QA 04.03, message 09.27). */
+  const onPay = (planCode: string) => {
+    setBusy(false)
+    openPurchase(planCode, 'pay')
+  }
+
   /** Opens the card payment page of a paid plan (Cardcom), inside the app. */
-  const onPay = async (planCode: string) => {
+  const pay = async (planCode: string, declarations: PurchaseDeclarations) => {
     setBusy(true)
     try {
-      const checkout = await startCheckout(planCode)
+      const checkout = await startCheckout(planCode, declarations)
       if (!checkout.paymentUrl) {
         Alert.alert(t('authErrorTitle'), paymentUnavailableMessage(locale))
         setBusy(false)
@@ -73,7 +95,8 @@ export function PricingScreen() {
       }
       setPayment({ url: checkout.paymentUrl, checkoutId: checkout.id, kind: 'checkout' })
     } catch (err) {
-      Alert.alert(t('authErrorTitle'), checkoutErrorMessage(err, locale))
+      // A minor never buys (09.28).
+      if (!showMinorBlock(err, t)) Alert.alert(t('authErrorTitle'), checkoutErrorMessage(err, locale))
       setBusy(false)
     }
   }
@@ -122,20 +145,25 @@ export function PricingScreen() {
       }
       setPayment({ url: update.paymentUrl, checkoutId: update.id, kind: 'card' })
     } catch (err) {
-      Alert.alert(t('authErrorTitle'), checkoutErrorMessage(err, locale))
+      // A minor never buys (09.28).
+      if (!showMinorBlock(err, t)) Alert.alert(t('authErrorTitle'), checkoutErrorMessage(err, locale))
       setBusy(false)
     }
   }
 
+  /** Another paid plan, from the next renewal: the purchase window first. */
+  const onSwitch = (planCode: string) => openPurchase(planCode, 'switch')
+
   /** Another paid plan, from the next renewal (charged at its price then). */
-  const onSwitch = async (planCode: string) => {
+  const switchPlan = async (planCode: string, declarations: PurchaseDeclarations) => {
     setBusy(true)
     try {
-      await changePlan(planCode)
+      await changePlan(planCode, declarations)
       await subQuery.refresh()
       const at = subscription?.currentPeriodEnd ? ` (${new Date(subscription.currentPeriodEnd).toLocaleDateString(locale === 'en' ? 'en-GB' : 'he-IL')})` : ''
       Alert.alert(t('pricingTitle'), `${t('pricingSwitchScheduled')}${at}`)
     } catch (err) {
+      if (showMinorBlock(err, t)) return
       Alert.alert(t('authErrorTitle'), parseApiError(err))
     } finally {
       setBusy(false)
@@ -164,10 +192,10 @@ export function PricingScreen() {
     } catch (err) {
       if (apiErrorCode(err) === 'PAYMENT_REQUIRED') {
         // No trial left for this plan: it is paid for by card.
-        await onPay(planCode)
+        onPay(planCode)
         return
       }
-      Alert.alert(t('authErrorTitle'), subscribeErrorMessage(err, locale))
+      if (!showMinorBlock(err, t)) Alert.alert(t('authErrorTitle'), subscribeErrorMessage(err, locale))
       setBusy(false)
     }
   }
@@ -297,6 +325,22 @@ export function PricingScreen() {
         </View>
       </ScrollView>
       <PaymentSheet url={payment?.url ?? null} onDone={(result) => void onPaymentDone(result)} />
+      <PurchaseConfirmModal
+        key={purchase ? `${purchase.kind}:${purchase.planCode}:${purchaseOpenings}` : 'closed'}
+        plan={purchasePlan}
+        switching={purchase?.kind === 'switch'}
+        onClose={() => setPurchase(null)}
+        onOpenTerms={() => {
+          setPurchase(null)
+          ;(navigation as { navigate: (screen: string) => void }).navigate('Terms')
+        }}
+        onConfirm={(declarations) => {
+          const chosen = purchase
+          setPurchase(null)
+          if (!chosen) return
+          void (chosen.kind === 'pay' ? pay(chosen.planCode, declarations) : switchPlan(chosen.planCode, declarations))
+        }}
+      />
     </View>
   )
 }

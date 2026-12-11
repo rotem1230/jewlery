@@ -32,7 +32,7 @@ describe('core marketplace flow', () => {
     const request = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId: design.id, mode: 'TARGETED', targetJewelerProfileIds: [jeweler.profileId] })
+      .send({ designId: design.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [jeweler.profileId] })
       .expect(201);
 
     const conversation = await openConversation(t, jeweler, design.id, [designer.id]);

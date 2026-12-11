@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, UnauthorizedException, BadRequestException, ConflictException, ForbiddenException } from '@nestjs/common';
 import {
   DesignRequestStatus,
   DeviceToken,
@@ -8,6 +8,7 @@ import {
   RequestTargetStatus,
   User,
   UserPreference,
+  UserRole,
   UserStatus,
 } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -24,7 +25,9 @@ import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { PrismaService } from '../database/prisma.service';
 import { lockUser } from '../database/row-locks';
 import { UploadsService } from '../uploads/uploads.service';
-import { ChangePasswordDto, RegisterDeviceDto, UpdateMeDto, UpdatePreferencesDto } from './dto/users.dto';
+import { ChangePasswordDto, RegisterDeviceDto, SetAgeDto, UpdateMeDto, UpdatePreferencesDto } from './dto/users.dto';
+import { GuardianService } from '../auth/services/guardian.service';
+import { ADULT_AGE, AgeStatus, GuardianScope, MIN_AGE, ageOn, ageStatus, parseBirthDate } from './age';
 
 /** What any signed-in user may see about another user (no e-mail, phone or account state). */
 export const PUBLIC_USER_SELECT = {
@@ -52,7 +55,66 @@ export class UsersService {
     private readonly gateway: ChatGateway,
     private readonly outbox: OutboxService,
     private readonly consents: ConsentsService,
+    private readonly guardians: GuardianService,
   ) {}
+
+  /**
+   * The birth date of an account that has none (the client's QA 01.05; an account from before, or
+   * from an older app), given once: under 14 is refused and nothing is saved; a minor gives a
+   * parent's address and the parent is asked to approve the design tools; a jeweler is an adult.
+   */
+  async setAge(user: User, dto: SetAgeDto): Promise<SafeUser & { ageStatus: AgeStatus }> {
+    if (user.birthDate) {
+      throw new ConflictException({ success: false, message: 'The birth date is set; support changes it', code: 'BIRTH_DATE_SET' });
+    }
+    const birthDate = parseBirthDate(dto.birthDate);
+    if (!birthDate) {
+      throw new BadRequestException({ success: false, message: 'birthDate must be a past date (YYYY-MM-DD)', code: 'BIRTH_DATE_INVALID' });
+    }
+    const age = ageOn(birthDate);
+    if (age < MIN_AGE) {
+      throw new ForbiddenException({ success: false, message: 'MyJewel is open from age 14', code: 'AGE_UNDER_MIN' });
+    }
+    const minor = age < ADULT_AGE;
+    if (minor && user.roles.includes(UserRole.JEWELER)) {
+      throw new ForbiddenException({ success: false, message: 'A jeweler account is for adults', code: 'JEWELER_MUST_BE_ADULT' });
+    }
+    if (minor && !dto.guardianEmail) {
+      throw new BadRequestException({ success: false, message: "A minor needs a parent's or guardian's e-mail", code: 'GUARDIAN_EMAIL_REQUIRED' });
+    }
+    if (minor && dto.guardianEmail!.toLowerCase() === user.email.toLowerCase()) {
+      throw new BadRequestException({ success: false, message: "The parent's e-mail is not the minor's own", code: 'GUARDIAN_EMAIL_SAME' });
+    }
+    // Conditional: two answers at once set it once.
+    const { count } = await this.prisma.user.updateMany({
+      where: { id: user.id, birthDate: null },
+      data: { birthDate, guardianEmail: minor ? dto.guardianEmail!.toLowerCase() : null },
+    });
+    if (count === 0) {
+      throw new ConflictException({ success: false, message: 'The birth date is set; support changes it', code: 'BIRTH_DATE_SET' });
+    }
+    await this.audit.log({ actorUserId: user.id, action: 'user.set_age', entityType: 'User', entityId: user.id, after: { minor } });
+    if (minor) this.guardians.requestInBackground(user.id, 'USE');
+    const updated = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    return { ...this.sanitize(updated), ageStatus: ageStatus(updated) };
+  }
+
+  termsStatus(user: User) {
+    return this.consents.termsStatus(this.prisma, user.id);
+  }
+
+  async acceptTerms(user: User, version: number, context: { ip?: string; userAgent?: string }): Promise<{ ok: true }> {
+    if (!(await this.consents.acceptCurrentTerms(this.prisma, user.id, version, context))) {
+      throw new BadRequestException({ success: false, message: 'Only the terms in force can be accepted', code: 'TERMS_VERSION_NOT_CURRENT' });
+    }
+    return { ok: true };
+  }
+
+  /** A minor asks the parent to approve a part of the app (messages 09.05, 09.19, 09.24). */
+  async requestGuardian(user: User, scope: GuardianScope): Promise<{ ok: true }> {
+    await this.guardians.request(user.id, scope);
+    return { ok: true };
+  }
 
   private sanitize(user: User): SafeUser {
     const { passwordHash: _, ...safe } = user;
@@ -62,12 +124,18 @@ export class UsersService {
   async findPublic(id: string) {
     const user = await this.prisma.user.findFirst({
       where: { id, deletedAt: null },
-      select: PUBLIC_USER_SELECT,
+      select: { ...PUBLIC_USER_SELECT, birthDate: true, guardianScopes: true },
     });
     if (!user) {
       throw new NotFoundException({ success: false, message: 'User not found' });
     }
-    return user;
+    const { birthDate: _b, guardianScopes: _g, ...shown } = user;
+    // A minor is not identified to others (the client's QA 03.03, message 09.19).
+    const status = ageStatus(user);
+    if (status === 'MINOR_PENDING' || status === 'MINOR_APPROVED') {
+      return { ...shown, firstName: null, lastName: null, avatarUploadId: null };
+    }
+    return shown;
   }
 
   async updateProfile(userId: string, dto: UpdateMeDto): Promise<SafeUser> {
@@ -183,7 +251,20 @@ export class UsersService {
     const [account, consents, designs, conversations, subscriptions] = await Promise.all([
       this.prisma.user.findUniqueOrThrow({
         where: { id: userId },
-        select: { id: true, email: true, firstName: true, lastName: true, phone: true, roles: true, createdAt: true, emailVerifiedAt: true },
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          phone: true,
+          roles: true,
+          createdAt: true,
+          emailVerifiedAt: true,
+          birthDate: true,
+          guardianEmail: true,
+          guardianScopes: true,
+          guardianConsentAt: true,
+        },
       }),
       this.prisma.userConsent.findMany({
         where: { userId },
@@ -286,6 +367,11 @@ export class UsersService {
           lastName: null,
           phone: null,
           avatarUploadId: null,
+          // The age and the parent's address (the client's QA 01.05) go with the account.
+          birthDate: null,
+          guardianEmail: null,
+          guardianScopes: [],
+          guardianConsentAt: null,
           passwordHash: null,
           authProviderSub: null,
           emailVerifiedAt: null,

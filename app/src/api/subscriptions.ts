@@ -32,8 +32,11 @@ export type CheckoutView = {
   paymentUrl: string | null
 }
 
-export function startCheckout(planCode: string): Promise<CheckoutView> {
-  return apiPost<CheckoutView>('/subscriptions/checkout', { planCode })
+/** The three declarations a paid purchase is made with (the client's QA 04.03). */
+export type PurchaseDeclarations = { declareAdult: true; declarePaymentAuthorized: true; declarePurchaseTerms: true }
+
+export function startCheckout(planCode: string, declarations: PurchaseDeclarations): Promise<CheckoutView> {
+  return apiPost<CheckoutView>('/subscriptions/checkout', { planCode, ...declarations })
 }
 
 /** The checkout as the server knows it (an open Cardcom one is confirmed with Cardcom first). */
@@ -58,8 +61,8 @@ export function getCardUpdate(id: string, signal?: AbortSignal): Promise<{ id: s
 }
 
 /** Chooses the plan my paid plan becomes at its next renewal. */
-export function changePlan(planCode: string): Promise<SubscriptionMe> {
-  return apiPost<SubscriptionMe>('/subscriptions/change-plan', { planCode })
+export function changePlan(planCode: string, declarations: PurchaseDeclarations): Promise<SubscriptionMe> {
+  return apiPost<SubscriptionMe>('/subscriptions/change-plan', { planCode, ...declarations })
 }
 
 export function clearPlanChange(): Promise<SubscriptionMe> {

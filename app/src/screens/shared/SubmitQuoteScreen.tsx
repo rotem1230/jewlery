@@ -31,6 +31,7 @@ import { useAppSelector } from '@/src/store/hooks'
 import { useTranslation } from '@/src/i18n'
 import type { AtelierDesign } from '@/src/types/api'
 import type { AtelierStackParamList, JewelerTabParamList } from '@/src/navigation/types'
+import { showMinorBlock } from '@/src/lib/minorBlocks'
 
 type Nav = NativeStackNavigationProp<AtelierStackParamList, 'SubmitQuote'>
 type Route = RouteProp<AtelierStackParamList, 'SubmitQuote'>
@@ -95,6 +96,8 @@ export function SubmitQuoteScreen() {
   }, [initialValues])
 
   const showError = (err: unknown, action: JewelerAction) => {
+    // A designer who is a minor, not approved for jewelers yet.
+    if (showMinorBlock(err, t)) return
     const key = jewelerErrorKey(err, action)
     Alert.alert(t('authErrorTitle'), key ? t(key) : parseApiError(err))
     // The designer changed the design, the listing ended, or the quote was decided meanwhile:

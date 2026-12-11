@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Headers, Ip, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { Request } from 'express';
@@ -6,6 +6,20 @@ import { QueryPlansDto, SubscribeDto } from './dto/subscription.dto';
 import { CardcomPaymentsService } from './cardcom-payments.service';
 import { CheckoutService } from './checkout.service';
 import { SubscriptionsService } from './subscriptions.service';
+import { assertNotMinor } from '../users/age';
+import { ConsentsService } from '../auth/consents.service';
+import { PrismaService } from '../database/prisma.service';
+
+/** A paid purchase is made with the three declarations ticked (the client's QA 04.03, message 09.27). */
+function assertPurchaseDeclarations(dto: SubscribeDto): void {
+  if (dto.declareAdult !== true || dto.declarePaymentAuthorized !== true || dto.declarePurchaseTerms !== true) {
+    throw new BadRequestException({
+      success: false,
+      message: 'A purchase needs the three declarations: 18 or over, allowed to pay, the purchase terms',
+      code: 'PURCHASE_DECLARATIONS_REQUIRED',
+    });
+  }
+}
 
 type AuthedRequest = Request & { user: User };
 
@@ -17,6 +31,8 @@ export class SubscriptionsController {
     private readonly subscriptions: SubscriptionsService,
     private readonly checkout: CheckoutService,
     private readonly cardcom: CardcomPaymentsService,
+    private readonly consents: ConsentsService,
+    private readonly prisma: PrismaService,
   ) {}
 
   @Get('plans')
@@ -53,8 +69,13 @@ export class SubscriptionsController {
       'Creates a checkout session with the plan price fixed by the server. With Cardcom it carries the payment page ' +
       '(paymentUrl) the app opens; the plan starts once Cardcom confirms the payment.',
   })
-  startCheckout(@Body() dto: SubscribeDto, @Req() req: AuthedRequest) {
-    return this.checkout.start(req.user, dto);
+  async startCheckout(@Body() dto: SubscribeDto, @Req() req: AuthedRequest, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    // A minor never buys (the client's QA 04.02, message 09.28); an adult declares three things (04.03).
+    assertNotMinor(req.user);
+    assertPurchaseDeclarations(dto);
+    const view = await this.checkout.start(req.user, dto);
+    await this.consents.recordDecision(this.prisma, req.user.id, { kind: 'PURCHASE', subject: dto.planCode, source: 'checkout' }, { ip, userAgent });
+    return view;
   }
 
   @Get('checkout/:id')
@@ -80,6 +101,7 @@ export class SubscriptionsController {
   @Post('payment-method/update')
   @ApiOperation({ summary: 'Replace the card: opens a Cardcom page that only saves a new card (paymentUrl)' })
   startCardUpdate(@Req() req: AuthedRequest) {
+    assertNotMinor(req.user);
     return this.cardcom.startCardUpdate(req.user);
   }
 
@@ -91,8 +113,12 @@ export class SubscriptionsController {
 
   @Post('change-plan')
   @ApiOperation({ summary: 'Choose the plan my paid plan becomes at its next renewal (charged at its price then)' })
-  changePlan(@Body() dto: SubscribeDto, @Req() req: AuthedRequest) {
-    return this.subscriptions.changePlan(req.user, dto.planCode);
+  async changePlan(@Body() dto: SubscribeDto, @Req() req: AuthedRequest, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    assertNotMinor(req.user);
+    assertPurchaseDeclarations(dto);
+    const result = await this.subscriptions.changePlan(req.user, dto.planCode);
+    await this.consents.recordDecision(this.prisma, req.user.id, { kind: 'PURCHASE', subject: dto.planCode, source: 'change_plan' }, { ip, userAgent });
+    return result;
   }
 
   @Delete('change-plan')

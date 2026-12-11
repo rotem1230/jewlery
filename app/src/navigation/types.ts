@@ -112,4 +112,12 @@ export type RootStackParamList = {
   JewelerMain: NavigatorScreenParams<JewelerTabParamList>
   /** The accessibility page (the accessibility icon on every header). */
   Accessibility: undefined
+  /** An account without a birth date gives it once (the client's QA 01.05). */
+  AgeGate: undefined
+  /** A minor waiting for a parent's approval (message 09.05). */
+  GuardianWait: undefined
+  /** A version of the terms to accept again (message 09.46). */
+  TermsUpdate: undefined
+  /** The terms, opened from the terms update. */
+  LegalTerms: { section?: 'privacy' } | undefined
 }

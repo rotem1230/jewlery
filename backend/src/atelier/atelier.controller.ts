@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Ip, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { Request } from 'express';
@@ -46,8 +46,8 @@ export class AtelierController {
 
   @ApiBearerAuth()
   @Post('requests')
-  createRequest(@Body() dto: CreateAtelierRequestDto, @Req() req: AuthedRequest) {
-    return this.atelier.createRequest(req.user, dto);
+  createRequest(@Body() dto: CreateAtelierRequestDto, @Req() req: AuthedRequest, @Ip() ip: string, @Headers('user-agent') userAgent?: string) {
+    return this.atelier.createRequest(req.user, dto, { ip, userAgent });
   }
 
   @ApiBearerAuth()

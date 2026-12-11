@@ -96,3 +96,12 @@ export class CreateMessageDto {
   @IsUUID()
   imageUploadId?: string;
 }
+
+/** Why the conversation is reported (optional; the client's QA 05.08). */
+export class ReportConversationDto {
+  @ApiPropertyOptional({ maxLength: 500 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  reason?: string;
+}

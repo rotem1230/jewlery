@@ -307,6 +307,8 @@ const ERROR_CODE_MESSAGES = new Map<string, TranslationKey>([
   ['DESIGN_COMPLETED', 'shErrDesignCompleted'],
   ['DESIGN_NOT_PUBLISHED', 'shErrDesignNotPublished'],
   ['REQUEST_NOT_OPEN', 'shErrRequestNotOpen'],
+  // The chat: one side blocked the other (the client's QA 05.08).
+  ['BLOCKED', 'chatBlockedSend'],
 ])
 
 /** The localized explanation of a known error `code`, or undefined (callers pick their fallback). */

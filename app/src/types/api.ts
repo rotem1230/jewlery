@@ -79,7 +79,14 @@ export type SafeUser = {
   phone?: string | null
   roles: Array<'DESIGNER' | 'JEWELER' | 'ADMIN'>
   activeRole: 'DESIGNER' | 'JEWELER' | 'ADMIN'
+  /** An adult; a minor approved by a parent, or waiting; no birth date given (an older account). */
+  ageStatus?: AgeStatus
+  /** The parts of the app a minor's parent approved. */
+  guardianScopes?: GuardianScope[]
 }
+
+export type AgeStatus = 'ADULT' | 'MINOR_PENDING' | 'MINOR_APPROVED' | 'UNKNOWN'
+export type GuardianScope = 'USE' | 'GALLERY' | 'JEWELERS'
 
 export type AuthTokens = {
   accessToken: string

@@ -14,6 +14,7 @@ import { HttpJwksProvider, JWKS_PROVIDER } from './oauth/jwks.provider';
 import { OAuthTokenVerifier } from './oauth/oauth-token-verifier';
 import { PasswordService } from './services/password.service';
 import { TokenService } from './services/token.service';
+import { GuardianService } from './services/guardian.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 @Module({
@@ -34,10 +35,11 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     AuthService,
     PasswordService,
     TokenService,
+    GuardianService,
     JwtStrategy,
     OAuthTokenVerifier,
     { provide: JWKS_PROVIDER, useClass: HttpJwksProvider },
   ],
-  exports: [AuthService, PasswordService, TokenService, ConsentsService],
+  exports: [AuthService, PasswordService, TokenService, ConsentsService, GuardianService],
 })
 export class AuthModule {}

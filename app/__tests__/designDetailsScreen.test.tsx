@@ -1,6 +1,6 @@
 import { Alert, Text } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
-import { getDesign, restoreDesignVersion, updateDesign } from '../src/api/designs'
+import { getDesign, restoreDesignVersion, transitionDesign, updateDesign } from '../src/api/designs'
 import { DesignDetailsScreen } from '../src/screens/designer/DesignDetailsScreen'
 import { t } from '../src/i18n'
 import type { DesignDetail } from '../src/types/api'
@@ -177,6 +177,42 @@ describe('the buttons of a draft (the meeting of 7.12, notes 10-12)', () => {
     await act(async () => pressTarget(tree, t('designSaveCta')).props.onPress())
     expect(updateDesign).toHaveBeenCalledWith('design-1', { version: 1, title: 'Evening ring', description: undefined })
     await act(async () => tree.unmount())
+  })
+})
+
+describe('publishing asks for the gallery licence each time (QA 03.01, message 09.18)', () => {
+  async function publishVia(choice: 'אני מאשר/ת פרסום ורישיון' | 'שמירה פרטית') {
+    ;(getDesign as jest.Mock).mockResolvedValue(BEFORE_STUDIO)
+    ;(transitionDesign as jest.Mock).mockResolvedValue({})
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation((_title, _message, buttons) => {
+      buttons?.find((b) => b.text === choice)?.onPress?.()
+    })
+    let tree!: ReactTestRenderer
+    await act(async () => {
+      tree = renderer.create(<DesignDetailsScreen />)
+    })
+    await act(async () => pressTarget(tree, 'פרסום לאטליה').props.onPress())
+    // The region sheet: "no preference".
+    await act(async () => {
+      pressTarget(tree, 'ללא העדפת אזור').props.onPress()
+      await new Promise<void>((r) => setTimeout(() => r(), 0))
+    })
+    const licence = alert.mock.calls.find((call) => String(call[1]).startsWith('פרסום העיצוב הופך אותו לחלק ממאגר ההשראה'))
+    alert.mockRestore()
+    await act(async () => tree.unmount())
+    return licence
+  }
+
+  it('accepted: published with the licence', async () => {
+    ;(transitionDesign as jest.Mock).mockClear()
+    expect(await publishVia('אני מאשר/ת פרסום ורישיון')).toBeDefined()
+    expect(transitionDesign).toHaveBeenCalledWith('design-1', 'PUBLISHED', { acceptGalleryLicense: true })
+  })
+
+  it('kept private: not published', async () => {
+    ;(transitionDesign as jest.Mock).mockClear()
+    expect(await publishVia('שמירה פרטית')).toBeDefined()
+    expect(transitionDesign).not.toHaveBeenCalled()
   })
 })
 

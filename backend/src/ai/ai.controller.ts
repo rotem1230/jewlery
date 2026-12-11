@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
+import { assertGuardianScope } from '../users/age';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { Request } from 'express';
@@ -24,6 +25,8 @@ export class AiController {
   @ApiResponse({ status: 409, description: 'AI_JOB_IN_PROGRESS: one generation at a time per user' })
   @ApiResponse({ status: 429, description: 'AI_QUOTA_EXCEEDED: daily per-user limit reached' })
   createInspiration(@Body() dto: CreateAiInspirationDto, @Req() req: AuthedRequest) {
+    // A minor uses the design tools once a parent approved them (09.05).
+    assertGuardianScope(req.user, 'USE');
     return this.ai.createInspiration(req.user, dto);
   }
 

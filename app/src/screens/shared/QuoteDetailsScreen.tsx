@@ -25,6 +25,7 @@ import { useAppSelector } from '@/src/store/hooks'
 import { colors, spacing } from '@/src/theme/tokens'
 import { useTranslation } from '@/src/i18n'
 import type { ChatsStackParamList } from '@/src/navigation/types'
+import { showMinorBlock } from '@/src/lib/minorBlocks'
 
 type Nav = NativeStackNavigationProp<ChatsStackParamList, 'QuoteDetails'>
 type Route = RouteProp<ChatsStackParamList, 'QuoteDetails'>
@@ -94,6 +95,8 @@ export function QuoteDetailsScreen() {
       await refresh()
       setSuccessVisible(true)
     } catch (err) {
+      // A minor does not accept a quote (it orders the piece; message 09.28).
+      if (showMinorBlock(err, t)) return
       const code = apiErrorCode(err)
       if (code === 'QUOTE_CHANGED') {
         await refresh()

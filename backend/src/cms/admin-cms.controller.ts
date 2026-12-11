@@ -66,15 +66,25 @@ export class AdminCmsController {
     return page;
   }
 
+  /** A new page, or the next version of one (the terms: each version is kept, QA 01.04). */
   @Post('content')
-  createContent(@Body() dto: CreateContentPageDto) {
+  async createContent(@Body() dto: CreateContentPageDto) {
+    const locale = dto.locale ?? 'he';
+    const latest = await this.prisma.contentPage.findFirst({
+      where: { slug: dto.slug, locale },
+      orderBy: { version: 'desc' },
+      select: { version: true },
+    });
     return this.prisma.contentPage.create({
       data: {
         slug: dto.slug,
-        locale: dto.locale ?? 'he',
+        locale,
         title: dto.title,
         body: dto.body as Prisma.InputJsonValue,
         status: ContentPageStatus.DRAFT,
+        version: (latest?.version ?? 0) + 1,
+        requiresAcceptance: dto.requiresAcceptance ?? false,
+        changeSummary: dto.changeSummary ?? null,
       },
     });
   }
@@ -91,6 +101,8 @@ export class AdminCmsController {
         title: dto.title,
         body: dto.body as Prisma.InputJsonValue | undefined,
         status: dto.status,
+        requiresAcceptance: dto.requiresAcceptance,
+        changeSummary: dto.changeSummary,
       },
     });
   }

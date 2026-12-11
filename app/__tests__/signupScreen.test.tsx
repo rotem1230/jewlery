@@ -54,6 +54,7 @@ describe('sign-up confirmation', () => {
       field(t('email')).props.onChangeText('qa.designer@malinvosky.test')
       field(t('password')).props.onChangeText('Str0ng-Pass!')
       field(t('fullName')).props.onChangeText('QA Designer')
+      field(t('birthDate')).props.onChangeText('12/04/1990')
     })
     await act(async () => {
       tree.root.find((node) => node.props.testID === 'terms' && typeof node.props.onPress === 'function').props.onPress()
@@ -92,6 +93,7 @@ describe('the terms and the marketing choice (click-wrap)', () => {
       field(t('email')).props.onChangeText('dana@example.com')
       field(t('password')).props.onChangeText('Str0ng-Pass!')
       field(t('fullName')).props.onChangeText('דנה כהן')
+      field(t('birthDate')).props.onChangeText('12/04/1990')
     })
   }
 
@@ -144,6 +146,101 @@ describe('the terms and the marketing choice (click-wrap)', () => {
     expect(useSocialSignIn).toHaveBeenLastCalledWith(
       expect.objectContaining({ consent: { acceptTerms: true, termsVersion: 1, marketingConsent: true } }),
     )
+    await act(async () => tree.unmount())
+  })
+})
+
+describe('age at sign-up (the client\'s QA 01.05, 05.01; messages 09.03–09.05)', () => {
+  const navigation = { navigate: jest.fn(), goBack: jest.fn() }
+  const NOW = new Date()
+  /** DD/MM/YYYY of a birthday `years` years ago (two days ago in the year). */
+  const born = (years: number) => {
+    const d = new Date(NOW)
+    d.setFullYear(d.getFullYear() - years)
+    d.setDate(d.getDate() - 2)
+    return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`
+  }
+  const iso = (ddmmyyyy: string) => ddmmyyyy.split('/').reverse().join('-')
+
+  async function open(role: 'DESIGNER' | 'JEWELER' = 'DESIGNER'): Promise<ReactTestRenderer> {
+    let tree!: ReactTestRenderer
+    await act(async () => {
+      tree = renderer.create(<SignupScreen navigation={navigation as never} route={{ key: 'Signup', name: 'Signup', params: { role } } as never} />)
+    })
+    return tree
+  }
+  const field = (tree: ReactTestRenderer, label: string) => tree.root.findAll((node) => node.props.accessibilityLabel === label && typeof node.props.onChangeText === 'function')[0]
+  const texts = (tree: ReactTestRenderer) => tree.root.findAllByType(Text).map((n) => String(n.props.children))
+  async function fill(tree: ReactTestRenderer, birth: string) {
+    await act(async () => {
+      field(tree, t('email')).props.onChangeText('teen@example.com')
+      field(tree, t('password')).props.onChangeText('Str0ng-Pass!')
+      field(tree, t('fullName')).props.onChangeText('נועה לוי')
+      field(tree, t('birthDate')).props.onChangeText(birth)
+    })
+    await act(async () => tree.root.find((node) => node.props.testID === 'terms' && typeof node.props.onPress === 'function').props.onPress())
+  }
+  const submit = (tree: ReactTestRenderer) => tree.root.findByProps({ testID: 'button' }).props.onPress()
+
+  beforeEach(() => {
+    jest.clearAllMocks()
+    jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
+  })
+  afterEach(() => jest.restoreAllMocks())
+
+  it('says what the birth date is for (09.03); it is required', async () => {
+    const tree = await open()
+    expect(texts(tree)).toContain(t('birthDateWhy'))
+    await fill(tree, '')
+    await act(async () => submit(tree))
+    expect(register).not.toHaveBeenCalled()
+    await act(async () => tree.unmount())
+  })
+
+  it('under 14: no account (09.04)', async () => {
+    const tree = await open()
+    await fill(tree, born(13))
+    await act(async () => submit(tree))
+    expect(register).not.toHaveBeenCalled()
+    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe('השימוש באפליקציה פתוח מגיל 14. לא ניתן לפתוח חשבון בשלב זה.')
+    await act(async () => tree.unmount())
+  })
+
+  it("14–17: the parent's e-mail is asked, with 09.05; it is sent with the birth date", async () => {
+    const tree = await open()
+    expect(field(tree, t('guardianEmail'))).toBeUndefined()
+    await fill(tree, born(15))
+    expect(texts(tree)).toContain('כדי להתחיל לעצב נדרש אישור הורה או אפוטרופוס. לא ניתן לבצע רכישות בעצמך.')
+    // Required, and not the minor's own address.
+    await act(async () => submit(tree))
+    expect(register).not.toHaveBeenCalled()
+    await act(async () => field(tree, t('guardianEmail')).props.onChangeText('teen@example.com'))
+    await act(async () => submit(tree))
+    expect(register).not.toHaveBeenCalled()
+    await act(async () => field(tree, t('guardianEmail')).props.onChangeText('parent@example.com'))
+    await act(async () => submit(tree))
+    expect(register).toHaveBeenCalledWith(expect.objectContaining({ birthDate: iso(born(15)), guardianEmail: 'parent@example.com' }))
+    await act(async () => tree.unmount())
+  })
+
+  it('an adult: no parent field; the birth date is sent', async () => {
+    const tree = await open()
+    await fill(tree, born(30))
+    expect(field(tree, t('guardianEmail'))).toBeUndefined()
+    await act(async () => submit(tree))
+    const sent = (register as jest.Mock).mock.calls[0][0]
+    expect(sent.birthDate).toBe(iso(born(30)))
+    expect(sent.guardianEmail).toBeUndefined()
+    await act(async () => tree.unmount())
+  })
+
+  it('a jeweler is an adult (05.01)', async () => {
+    const tree = await open('JEWELER')
+    await fill(tree, born(17))
+    expect(field(tree, t('guardianEmail'))).toBeUndefined()
+    await act(async () => submit(tree))
+    expect(register).not.toHaveBeenCalled()
+    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe(t('jewelerMustBeAdult'))
     await act(async () => tree.unmount())
   })
 })

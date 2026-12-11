@@ -4,7 +4,7 @@ import { CardcomClient } from '../../src/common/payments/cardcom.client';
 import { FakeCardcom } from '../utils/fake-cardcom';
 import { PNG_BYTES, uploadFile } from '../utils/files';
 import { API, createTestApp, TestApp } from '../utils/test-app';
-import { registerVerified, TestUser } from '../utils/factories';
+import { registerVerified, TestUser, PURCHASE_DECLARATIONS } from '../utils/factories';
 
 const PICTURE = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 7)]);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -201,7 +201,7 @@ describe('plans, costs and reports for the admin', () => {
     /** A designer who paid the quarterly plan by card. */
     async function paying() {
       const user = await registerVerified(t);
-      const started = (await t.http.post(`${API}/subscriptions/checkout`).set(user.auth).send({ planCode: 'DESIGNER_PREMIUM_QUARTERLY' }).expect(201)).body.data;
+      const started = (await t.http.post(`${API}/subscriptions/checkout`).set(user.auth).send({ planCode: 'DESIGNER_PREMIUM_QUARTERLY', ...PURCHASE_DECLARATIONS }).expect(201)).body.data;
       const session = await t.prisma.checkoutSession.findUniqueOrThrow({ where: { id: started.id } });
       cardcom.pay(session.providerRef as string);
       await t.http.post(`${API}/webhooks/cardcom`).send({ LowProfileId: session.providerRef }).expect(200);
@@ -251,7 +251,7 @@ describe('plans, costs and reports for the admin', () => {
     it('payments kept for review are listed for the admin', async () => {
       const boss = await admin();
       const user = await registerVerified(t);
-      const started = (await t.http.post(`${API}/subscriptions/checkout`).set(user.auth).send({ planCode: 'DESIGNER_PREMIUM_QUARTERLY' }).expect(201)).body.data;
+      const started = (await t.http.post(`${API}/subscriptions/checkout`).set(user.auth).send({ planCode: 'DESIGNER_PREMIUM_QUARTERLY', ...PURCHASE_DECLARATIONS }).expect(201)).body.data;
       const session = await t.prisma.checkoutSession.findUniqueOrThrow({ where: { id: started.id } });
       cardcom.pay(session.providerRef as string, { amount: 1 });
       await t.http.post(`${API}/webhooks/cardcom`).send({ LowProfileId: session.providerRef }).expect(200);

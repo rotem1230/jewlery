@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, Post, Req } from '@nestjs/common';
+import { assertNotMinor } from '../users/age';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { Request } from 'express';
@@ -21,6 +22,8 @@ export class JewelryPaymentsController {
   @ApiResponse({ status: 201, description: 'Payment intent persisted' })
   @ApiResponse({ status: 403, description: 'phase3_jewelry_pay is disabled' })
   createIntent(@Body() dto: CreatePaymentIntentDto, @Req() req: AuthedRequest) {
+    // A minor never pays (message 09.28).
+    assertNotMinor(req.user);
     return this.jewelryPayments.createIntent(req.user, dto);
   }
 

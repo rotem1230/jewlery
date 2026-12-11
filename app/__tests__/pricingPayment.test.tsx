@@ -95,6 +95,19 @@ async function pressPaidPlan(tree: ReactTestRenderer) {
   })
 }
 
+/** The three declarations the purchase window sends (the client's QA 04.03). */
+const DECLARED = { declareAdult: true, declarePaymentAuthorized: true, declarePurchaseTerms: true }
+
+const purchaseBox = (tree: ReactTestRenderer, id: string) => tree.root.findAll((node) => node.props.testID === id && typeof node.props.onPress === 'function')[0]
+
+/** Ticks the three boxes of the purchase window and confirms. */
+async function confirmPurchase(tree: ReactTestRenderer) {
+  for (const id of ['declare-adult', 'declare-payment', 'declare-terms']) {
+    await act(async () => purchaseBox(tree, id).props.onPress())
+  }
+  await act(async () => purchaseBox(tree, 'purchase-confirm').props.onPress())
+}
+
 function webView(tree: ReactTestRenderer) {
   return tree.root.findAll((node) => typeof node.props.onShouldStartLoadWithRequest === 'function' && Boolean(node.props.source))[0]
 }
@@ -128,7 +141,9 @@ describe('paying for a plan by card (Cardcom) inside the app', () => {
     expect(tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join(''))).toContain(t('pricingPay'))
 
     await pressPaidPlan(tree)
-    expect(startCheckout).toHaveBeenCalledWith('DESIGNER_PREMIUM_QUARTERLY')
+    expect(startCheckout).not.toHaveBeenCalled()
+    await confirmPurchase(tree)
+    expect(startCheckout).toHaveBeenCalledWith('DESIGNER_PREMIUM_QUARTERLY', DECLARED)
     const page = webView(tree)
     expect(page.props.source).toEqual({ uri: 'https://secure.cardcom.solutions/EA/EA5/abc' })
     // Cardcom's own pages (and 3-D Secure) load; the return page closes the sheet instead.
@@ -150,7 +165,8 @@ describe('paying for a plan by card (Cardcom) inside the app', () => {
     const tree = await open()
     await pressPaidPlan(tree)
     expect(subscribeToPlan).toHaveBeenCalledWith('DESIGNER_PREMIUM_QUARTERLY')
-    expect(startCheckout).toHaveBeenCalledWith('DESIGNER_PREMIUM_QUARTERLY')
+    await confirmPurchase(tree)
+    expect(startCheckout).toHaveBeenCalledWith('DESIGNER_PREMIUM_QUARTERLY', DECLARED)
     expect(webView(tree)).toBeDefined()
     await act(async () => tree.unmount())
   })
@@ -159,6 +175,7 @@ describe('paying for a plan by card (Cardcom) inside the app', () => {
     ;(getMySubscription as jest.Mock).mockResolvedValue({ id: 's1', status: 'TRIALING', plan: PLANS[1] })
     const tree = await open()
     await pressPaidPlan(tree)
+    await confirmPurchase(tree)
     await act(async () => {
       webView(tree).props.onShouldStartLoadWithRequest({ url: `${RETURN}&result=failed` })
     })
@@ -174,6 +191,7 @@ describe('paying for a plan by card (Cardcom) inside the app', () => {
     )
     const tree = await open()
     await pressPaidPlan(tree)
+    await confirmPurchase(tree)
     expect(alerts).toContain('התשלום אינו זמין כרגע. נסו שוב בעוד רגע.')
     expect(webView(tree)).toBeUndefined()
     await act(async () => tree.unmount())
@@ -216,7 +234,9 @@ describe('a paid plan: its card and the next plan', () => {
     ;(changePlan as jest.Mock).mockResolvedValue({ id: 's1', status: 'ACTIVE', plan: PLANS[1], pendingPlan: ANNUAL })
     const tree = await open()
     await act(async () => buttonWith(tree, t('pricingSwitchAtRenewal'))?.props.onPress())
-    expect(changePlan).toHaveBeenCalledWith('DESIGNER_PREMIUM_ANNUAL')
+    expect(changePlan).not.toHaveBeenCalled()
+    await confirmPurchase(tree)
+    expect(changePlan).toHaveBeenCalledWith('DESIGNER_PREMIUM_ANNUAL', DECLARED)
     expect(alerts.some((text) => text.startsWith(t('pricingSwitchScheduled')))).toBe(true)
     await act(async () => tree.unmount())
 
@@ -227,5 +247,42 @@ describe('a paid plan: its card and the next plan', () => {
     await act(async () => buttonWith(again, t('pricingSwitchCancel'))?.props.onPress())
     expect(clearPlanChange).toHaveBeenCalled()
     await act(async () => again.unmount())
+  })
+})
+
+describe('the purchase window (the client\'s QA 04.02, 04.03; message 09.27)', () => {
+  const textsOf = (tree: ReactTestRenderer) => tree.root.findAllByType(Text).map((node) => [node.props.children].flat().join(''))
+
+  it('says the plan, the total price and period, what it includes and the renewal and cancellation terms; nothing is ticked in advance', async () => {
+    ;(getMySubscription as jest.Mock).mockResolvedValue({ id: 's1', status: 'TRIALING', plan: PLANS[1] })
+    const tree = await open()
+    await pressPaidPlan(tree)
+    const shown = textsOf(tree)
+    expect(shown).toContain(t('purchaseTitle'))
+    expect(shown.some((text) => text.includes('45') && text.includes('₪'))).toBe(true)
+    expect(shown).toContain(t('purchaseRenewal'))
+    expect(shown).toEqual(expect.arrayContaining([t('declareAdult'), t('declarePayment'), t('declareTerms')]))
+    for (const id of ['declare-adult', 'declare-payment', 'declare-terms']) {
+      expect(purchaseBox(tree, id).props.accessibilityState).toEqual(expect.objectContaining({ checked: false }))
+    }
+    await act(async () => tree.unmount())
+  })
+
+  it('"אישור רכישה" does nothing until all three are ticked; "חזרה" closes and starts nothing', async () => {
+    ;(getMySubscription as jest.Mock).mockResolvedValue({ id: 's1', status: 'TRIALING', plan: PLANS[1] })
+    const tree = await open()
+    await pressPaidPlan(tree)
+    await act(async () => purchaseBox(tree, 'declare-adult').props.onPress())
+    await act(async () => purchaseBox(tree, 'declare-payment').props.onPress())
+    expect(purchaseBox(tree, 'purchase-confirm').props.disabled).toBe(true)
+    await act(async () => purchaseBox(tree, 'purchase-confirm').props.onPress())
+    expect(startCheckout).not.toHaveBeenCalled()
+    await act(async () => purchaseBox(tree, 'purchase-back').props.onPress())
+    expect(textsOf(tree)).not.toContain(t('purchaseTitle'))
+    expect(startCheckout).not.toHaveBeenCalled()
+    // Opened again, nothing is ticked.
+    await pressPaidPlan(tree)
+    expect(purchaseBox(tree, 'declare-adult').props.accessibilityState).toEqual(expect.objectContaining({ checked: false }))
+    await act(async () => tree.unmount())
   })
 })

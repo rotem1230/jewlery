@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { ConsentsService } from '../auth/consents.service';
 import { CmsModule } from '../cms/cms.module';
 import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
 import { PromotionsModule } from '../promotions/promotions.module';
@@ -11,7 +12,7 @@ import { JewelryModule } from '../jewelry/jewelry.module';
 @Module({
   imports: [CmsModule, FeatureFlagsModule, PromotionsModule, SubscriptionsModule, UploadsModule, JewelryModule],
   controllers: [AtelierController],
-  providers: [AtelierService],
+  providers: [AtelierService, ConsentsService],
   exports: [AtelierService],
 })
 export class AtelierModule {}

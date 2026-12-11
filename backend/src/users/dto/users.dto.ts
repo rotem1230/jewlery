@@ -1,6 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
+  IsEmail,
+  IsIn,
+  IsInt,
+  Min,
   IsOptional,
   IsString,
   IsUUID,
@@ -101,4 +105,33 @@ export class RegisterDeviceDto {
   @IsString()
   @MaxLength(32)
   appVersion?: string;
+}
+
+/** The birth date of an account that has none (the client's QA 01.05), and a minor's parent's address. */
+export class SetAgeDto {
+  @ApiProperty({ example: '1995-04-12' })
+  @IsString()
+  @MaxLength(10)
+  birthDate!: string;
+
+  @ApiPropertyOptional({ description: "A minor's parent or guardian" })
+  @IsOptional()
+  @IsEmail()
+  @MaxLength(254)
+  guardianEmail?: string;
+}
+
+/** The part of the app a minor asks the parent to approve. */
+export class GuardianRequestDto {
+  @ApiProperty({ enum: ['USE', 'GALLERY', 'JEWELERS'] })
+  @IsIn(['USE', 'GALLERY', 'JEWELERS'])
+  scope!: 'USE' | 'GALLERY' | 'JEWELERS';
+}
+
+/** The version of the terms accepted: the one in force (the client's QA 01.04). */
+export class AcceptTermsDto {
+  @ApiProperty()
+  @IsInt()
+  @Min(1)
+  version!: number;
 }

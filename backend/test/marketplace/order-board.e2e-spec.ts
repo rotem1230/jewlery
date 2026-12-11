@@ -54,7 +54,7 @@ describe('jeweler order board', () => {
     const request = await t.http
       .post(`${API}/atelier/requests`)
       .set(designer.auth)
-      .send({ designId: design.id, mode: 'TARGETED', targetJewelerProfileIds: [first.profileId, second.profileId] })
+      .send({ designId: design.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [first.profileId, second.profileId] })
       .expect(201);
     const requestId = request.body.data.id as string;
     const firstChat = await openConversation(t, first, design.id, [designer.id]);
@@ -248,7 +248,7 @@ describe('jeweler order board', () => {
       const s = await quoted();
       await t.http.post(`${API}/designs/${s.design.id}/lock`).set(s.designer.auth).send({ fields: ['metal'], confirm: true }).expect(201);
       await t.http.post(`${API}/designs/${s.design.id}/transition`).set(s.designer.auth).send({ toStatus: 'ARCHIVED' }).expect(201);
-      await t.http.post(`${API}/designs/${s.design.id}/transition`).set(s.designer.auth).send({ toStatus: 'PUBLISHED' }).expect(201);
+      await t.http.post(`${API}/designs/${s.design.id}/transition`).set(s.designer.auth).send({ toStatus: 'PUBLISHED', acceptGalleryLicense: true }).expect(201);
 
       await acceptQuote(t, s.designer, s.quote).expect(201);
     });
@@ -281,7 +281,7 @@ describe('jeweler order board', () => {
       const again = await t.http
         .post(`${API}/atelier/requests`)
         .set(s.designer.auth)
-        .send({ designId: s.design.id, mode: 'TARGETED', targetJewelerProfileIds: [third.profileId] })
+        .send({ designId: s.design.id, mode: 'TARGETED', handoffConsent: true, targetJewelerProfileIds: [third.profileId] })
         .expect(409);
       expect(again.body.code).toBe('DESIGN_EXPIRED');
       const late = await t.http

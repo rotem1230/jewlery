@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { ContentPageStatus } from '@prisma/client';
 import {
+  IsBoolean,
   IsDefined,
   IsEnum,
   IsOptional,
@@ -30,6 +31,17 @@ export class CreateContentPageDto {
   @ApiProperty({ description: 'Structured content blocks (JSON)' })
   @IsDefined()
   body!: unknown;
+
+  @ApiPropertyOptional({ description: 'The terms: every user accepts this version again (else they are only told)' })
+  @IsOptional()
+  @IsBoolean()
+  requiresAcceptance?: boolean;
+
+  @ApiPropertyOptional({ description: 'What changed, in short (shown with the new version)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  changeSummary?: string;
 }
 
 export class UpdateContentPageDto {
@@ -47,4 +59,15 @@ export class UpdateContentPageDto {
   @IsOptional()
   @IsEnum(ContentPageStatus)
   status?: ContentPageStatus;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsBoolean()
+  requiresAcceptance?: boolean;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  @MaxLength(1000)
+  changeSummary?: string;
 }

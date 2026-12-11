@@ -1,4 +1,5 @@
 import { Body, Controller, Get, Param, ParseEnumPipe, ParseUUIDPipe, Post, Query, Req, Res } from '@nestjs/common';
+import { assertGuardianScope } from '../users/age';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { Request, Response } from 'express';
@@ -28,6 +29,7 @@ export class VisualizationController {
       'Requires phase2_visualization and the personal_visualization entitlement. Composes the design onto the photo at the given placement into a new image (never the selfie itself).',
   })
   create(@Body() dto: CreateVisualizationJobDto, @Req() req: AuthedRequest) {
+    assertGuardianScope(req.user, 'USE');
     return this.visualization.create(req.user, dto);
   }
 

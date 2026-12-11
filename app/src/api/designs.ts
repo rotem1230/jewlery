@@ -83,8 +83,9 @@ export function unlockDesign(id: string, payload: { fields: string[] }): Promise
   return apiPost<DesignDetail>(`/designs/${id}/unlock`, payload)
 }
 
-export function transitionDesign(id: string, toStatus: DesignStatus): Promise<DesignDetail> {
-  return apiPost<DesignDetail>(`/designs/${id}/transition`, { toStatus })
+/** Publishing sends the gallery licence accepted for it (the client's QA 03.01). */
+export function transitionDesign(id: string, toStatus: DesignStatus, publishing?: { acceptGalleryLicense: true }): Promise<DesignDetail> {
+  return apiPost<DesignDetail>(`/designs/${id}/transition`, { toStatus, ...publishing })
 }
 
 /** Soft-deletes one of the owner's designs; 409 DESIGN_IN_WORK while a jeweler works on it. */

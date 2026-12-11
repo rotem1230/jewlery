@@ -1,6 +1,6 @@
 /** Auth endpoints (anonymous — no session token required). */
 import { apiDelete, apiErrorCode, apiGet, apiPatch, apiPost } from '@/src/lib/api'
-import type { AuthResult, AuthTokens, SafeUser } from '@/src/types/api'
+import type { AuthResult, AuthTokens, GuardianScope, SafeUser } from '@/src/types/api'
 
 /** Sign-up creates an account that must verify its e-mail before it can sign in. */
 export type RegisterResult = { user: SafeUser; requiresEmailVerification: true }
@@ -23,6 +23,10 @@ export function register(payload: {
   lastName?: string
   /** E.164; stored with the account (there is no session to send it later). */
   phone?: string
+  /** YYYY-MM-DD (the client's QA 01.05). */
+  birthDate?: string
+  /** A minor's parent or guardian: the approval link is mailed there. */
+  guardianEmail?: string
 } & SignUpConsent): Promise<RegisterResult> {
   return apiPost<RegisterResult>('/auth/register', payload, { anonymous: true })
 }
@@ -85,6 +89,35 @@ export function deleteAccount(): Promise<unknown> {
 
 export function getMe(signal?: AbortSignal): Promise<SafeUser> {
   return apiGet<SafeUser>('/auth/me', { signal })
+}
+
+/** Where I stand with the terms (the client's QA 01.04, message 09.46). */
+export type TermsStatus = {
+  currentVersion: number | null
+  acceptedVersion: number | null
+  publishedAt: string | null
+  changeSummary: string | null
+  mustAccept: boolean
+  notice: boolean
+}
+
+export function getTermsStatus(signal?: AbortSignal): Promise<TermsStatus> {
+  return apiGet<TermsStatus>('/users/me/terms-status', { signal })
+}
+
+/** Accepts (or, told of it, acknowledges) the terms in force. */
+export function acceptTerms(version: number): Promise<{ ok: true }> {
+  return apiPost('/users/me/terms/accept', { version })
+}
+
+/** The birth date of an account that has none, given once (and a minor's parent's address). */
+export function setAge(payload: { birthDate: string; guardianEmail?: string }): Promise<SafeUser> {
+  return apiPatch<SafeUser>('/users/me/age', payload)
+}
+
+/** A minor asks the parent to approve a part of the app: the parent is mailed a link. */
+export function requestGuardianApproval(scope: GuardianScope): Promise<{ ok: true }> {
+  return apiPost('/users/me/guardian/request', { scope })
 }
 
 export function getPublicUser(

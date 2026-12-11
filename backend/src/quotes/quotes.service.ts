@@ -6,6 +6,8 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { assertNotMinor } from '../users/age';
+import { ChatSafetyService } from '../chat/chat-safety.service';
 import {
   ContentPageStatus,
   DesignRequestStatus,
@@ -100,6 +102,7 @@ export class QuotesService {
     private readonly gateway: ChatGateway,
     private readonly access: UploadAccessService,
     private readonly conversations: ConversationsService,
+    private readonly safety: ChatSafetyService,
   ) {}
 
   /** The jeweler as the designer knows them: the business name, else their own name. */
@@ -170,6 +173,8 @@ export class QuotesService {
     if (design.ownerUserId === user.id) {
       throw new ForbiddenException({ success: false, message: 'You cannot quote your own design' });
     }
+    // Blocked either way (the client's QA 05.08): no quote either.
+    await this.safety.assertNotBlocked(user.id, design.ownerUserId);
     if (!user.roles.includes(UserRole.JEWELER)) {
       throw new ForbiddenException({ success: false, message: 'Only jewelers can submit quotes' });
     }
@@ -221,7 +226,7 @@ export class QuotesService {
 
     const disclaimer = await this.prisma.contentPage.findFirst({
       where: { slug: 'quote_disclaimer', locale: 'he', status: ContentPageStatus.PUBLISHED },
-      orderBy: [{ publishedAt: 'desc' }, { version: 'desc' }],
+      orderBy: [{ publishedAt: { sort: 'desc', nulls: 'last' } }, { version: 'desc' }],
     });
 
     const { quote, message } = await this.prisma.$transaction(async (tx) => {
@@ -530,6 +535,8 @@ export class QuotesService {
    * Repeating an accept is idempotent.
    */
   async accept(id: string, user: User, dto: AcceptQuoteDto) {
+    // Accepting orders the piece (the client's message 09.28): only an adult.
+    assertNotMinor(user);
     const existing = await this.loadForDecision(id);
     if (existing.design.ownerUserId !== user.id) {
       throw new ForbiddenException({ success: false, message: 'Only the design owner can accept a quote' });
@@ -864,6 +871,7 @@ export class QuotesService {
     if (quote.authorUserId !== user.id) {
       throw new ForbiddenException({ success: false, message: 'Only the quote author can edit it' });
     }
+    await this.safety.assertNotBlocked(user.id, quote.design.ownerUserId);
     if (quote.status !== QuoteStatus.PENDING) {
       throw new ConflictException({ success: false, message: 'Only pending quotes can be edited', code: 'QUOTE_NOT_PENDING' });
     }
