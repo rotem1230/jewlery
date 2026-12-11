@@ -93,13 +93,15 @@ export class NotificationsService {
       this.prisma.deviceToken.findMany({ where: { userId, revokedAt: null } }),
     ]);
 
-    if (user?.email && (preference?.notifyEmailEnabled ?? true)) {
+    // Chat messages turned off in the settings (images §4): a new message is in the app only.
+    const chatOff = eventKey === MESSAGE_EVENT && preference?.notifyChatEnabled === false;
+    if (user?.email && (preference?.notifyEmailEnabled ?? true) && !chatOff) {
       // Hebrew first (the in-app update keeps its English text; the app words it per event).
       const mail = notificationMail(eventKey, title, body, payload);
       await this.mail.send(user.email, mail.subject, mail.body);
     }
 
-    if ((preference?.notifyPushEnabled ?? true) && deviceTokens.length > 0) {
+    if ((preference?.notifyPushEnabled ?? true) && !chatOff && deviceTokens.length > 0) {
       // Push delivery is not wired yet. Device tokens are credentials for reaching a device and are
       // never logged.
       this.logger.debug(`[dev push] user=${userId} devices=${deviceTokens.length} title="${title}"`);

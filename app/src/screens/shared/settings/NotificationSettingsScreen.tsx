@@ -21,19 +21,20 @@ const TOGGLES: Array<{ key: Toggle; label: TranslationKey }> = [
 export function NotificationSettingsScreen() {
   const { t } = useTranslation()
   const [prefs, setPrefs] = useState<UserPreferences | null>(null)
+  const [failed, setFailed] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
-    getPreferences(controller.signal).then(setPrefs, () => undefined)
+    getPreferences(controller.signal).then(setPrefs, () => setFailed(!controller.signal.aborted))
     return () => controller.abort()
   }, [])
   const change = async (key: Toggle, value: boolean) => {
     if (!prefs) return
-    const before = prefs
-    setPrefs({ ...prefs, [key]: value })
+    setPrefs((current) => current && { ...current, [key]: value })
     try {
       await updatePreferences({ [key]: value })
     } catch (err) {
-      setPrefs(before)
+      // Only this switch goes back: another one changed meanwhile was saved.
+      setPrefs((current) => current && { ...current, [key]: !value })
       Alert.alert(t('authErrorTitle'), parseApiError(err))
     }
   }
@@ -42,6 +43,7 @@ export function NotificationSettingsScreen() {
       {TOGGLES.map(({ key, label }) => (
         <SettingsSwitch key={key} label={t(label)} value={prefs?.[key] ?? false} disabled={!prefs} onChange={(value) => void change(key, value)} />
       ))}
+      {failed ? <SettingsBlock body={t('commonLoadingErrorMessage')} /> : null}
       <SettingsBlock body={t('notifyServiceNote')} />
     </SettingsPage>
   )

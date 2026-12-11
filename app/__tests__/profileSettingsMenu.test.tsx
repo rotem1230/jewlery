@@ -107,9 +107,9 @@ describe('the settings menu on the profile screen', () => {
       await new Promise<void>((resolve) => setTimeout(() => resolve(), 0))
     })
     expect(deleteAccount).toHaveBeenCalledTimes(1)
-    const done = alert.mock.calls[alert.mock.calls.length - 1] as [string, string, Array<{ onPress?: () => void }>]
+    const done = alert.mock.calls[alert.mock.calls.length - 1] as [string, string]
     expect(done[1]).toBe(t('deleteAccountDone'))
-    await act(async () => done[2][0].onPress!())
+    // Signed out at once, not only when the message is closed.
     expect(mockDispatch).toHaveBeenCalled()
     await act(async () => tree.unmount())
   })

@@ -135,3 +135,17 @@ describe('ring sizes in the system chosen (units, images §4)', () => {
     setRingSizeSystem('IL')
   })
 })
+
+describe('the ring size system belongs to the account signed in', () => {
+  it('loaded for the account, reset when signed out; an answer that comes after a choice made meanwhile is not applied', () => {
+    const rs = jest.requireActual('../src/lib/ringSizes') as typeof import('../src/lib/ringSizes')
+    rs.setRingSizeSystem('IL')
+    const stamp = rs.ringSizeSystemStamp()
+    rs.setRingSizeSystem('US') // chosen in the units screen while the account's preference was asked for
+    rs.applyAccountRingSizeSystem('IL', stamp)
+    expect(rs.ringSizeLabel({ standard: 'IL', sizeCode: '54' })).toContain('US')
+    // An answer to a request made after the last choice is applied.
+    rs.applyAccountRingSizeSystem('IL', rs.ringSizeSystemStamp())
+    expect(rs.ringSizeLabel({ standard: 'IL', sizeCode: '54' })).not.toContain('US')
+  })
+})

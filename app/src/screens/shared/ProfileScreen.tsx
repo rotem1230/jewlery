@@ -13,8 +13,7 @@ import { useTranslation } from '@/src/i18n'
 import { useAppDispatch, useAppSelector } from '@/src/store/hooks'
 import { listDesigns } from '@/src/api/designs'
 import { listConversations } from '@/src/api/chat'
-import { changePassword, deleteAccount, getMe, getPreferences, login, logout, updateMe } from '@/src/api/auth'
-import { setRingSizeSystem } from '@/src/lib/ringSizes'
+import { changePassword, deleteAccount, getMe, login, logout, updateMe } from '@/src/api/auth'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { displayName as formatDisplayName, splitFullName } from '@/src/lib/format'
 import { parseApiError } from '@/src/lib/api'
@@ -70,10 +69,6 @@ export function ProfileScreen() {
         setFullName([me.firstName, me.lastName].filter(Boolean).join(' '))
         if (me.phone) setPhone(me.phone.replace(/^\+972/, ''))
       })
-      .catch(() => undefined)
-    // The ring size system chosen in the settings (units), for the size labels.
-    void getPreferences()
-      .then((p) => setRingSizeSystem(p.preferredSizeStandard))
       .catch(() => undefined)
   }, [isDemo, accessToken])
 
@@ -210,7 +205,10 @@ export function ProfileScreen() {
             setBusy(true)
             try {
               await deleteAccount()
-              Alert.alert(t('deleteAccountTitle'), t('deleteAccountDone'), [{ text: t('commonClose'), onPress: () => dispatch(clearSession()) }])
+              // Signed out at once (a deleted account must not be restored if the app closes now);
+              // the message is the system's, it stays over the sign-in screen.
+              dispatch(clearSession())
+              Alert.alert(t('deleteAccountTitle'), t('deleteAccountDone'))
             } catch (err) {
               Alert.alert(t('authErrorTitle'), parseApiError(err))
             } finally {
@@ -225,6 +223,8 @@ export function ProfileScreen() {
 
   /** What a menu item does (the client's settings menu, images §4). */
   const onMenu = (item: ProfileMenuItem) => {
+    // While an account action runs (a deletion), the menu waits.
+    if (busy) return
     if (item.route) {
       navigation.navigate(item.route)
       return

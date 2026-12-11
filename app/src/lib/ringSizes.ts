@@ -105,9 +105,22 @@ export function customRingSize(text: string): { standard: 'IL'; sizeCode: string
  * size is what designs save; with the US system chosen, each size shows its US size beside it.
  */
 let ringSizeSystem: 'IL' | 'US' = 'IL'
+/** Counts the changes, so an account's preference that arrives late does not undo a choice made meanwhile. */
+let ringSizeSystemChanges = 0
 
 export function setRingSizeSystem(system: string | null | undefined): void {
   ringSizeSystem = system === 'US' ? 'US' : 'IL'
+  ringSizeSystemChanges += 1
+}
+
+/** Where the changes stand now: taken when the account's preference is asked for. */
+export function ringSizeSystemStamp(): number {
+  return ringSizeSystemChanges
+}
+
+/** The account's preference, unless the system was changed since it was asked for (`stamp`). */
+export function applyAccountRingSizeSystem(system: string | null | undefined, stamp: number): void {
+  if (stamp === ringSizeSystemChanges) setRingSizeSystem(system)
 }
 
 export function ringSizeLabel(size: { standard?: string; sizeCode?: string }): string {

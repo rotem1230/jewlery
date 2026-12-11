@@ -16,7 +16,13 @@ export default function App() {
   // The language chosen in the settings is set before any screen reads its texts.
   const [localeReady, setLocaleReady] = useState(false)
   useEffect(() => {
-    void applyStoredLocale().finally(() => setLocaleReady(true))
+    // At most a second: a storage that does not answer leaves the app in Hebrew, not blank.
+    const timer = setTimeout(() => setLocaleReady(true), 1000)
+    void applyStoredLocale().finally(() => {
+      clearTimeout(timer)
+      setLocaleReady(true)
+    })
+    return () => clearTimeout(timer)
   }, [])
 
   // The hosted API sleeps when idle: start waking it while the session is being restored.
