@@ -1108,3 +1108,29 @@ describe("kept on the phone if the app closes, and said when saved (the client's
     expect(await readLocalDraft('design-1')).toBeNull()
   })
 })
+
+describe("stones that go into one another (the client's professional rules, images §2)", () => {
+  it('the stone tab says so in her words and "סיימתי" saves nothing until they are apart', async () => {
+    saved = {
+      ...ring(),
+      parameters: {
+        ...ring().parameters,
+        stones: [
+          { stoneCode: 'DIAMOND', cutCode: 'ROUND', colorCode: 'CRYSTAL', sizeMm: 5 },
+          { stoneCode: 'RUBY', cutCode: 'ROUND', colorCode: 'RUBY', sizeMm: 3, placement: { angleDeg: 200, offsetMm: 0, rotationDeg: 0 } },
+        ],
+      },
+    }
+    const tree = await renderStudio()
+    await openTab(tree, 'stone')
+    // A third stone right on the second.
+    const panel = tree.root.findByType(StudioStonePanel)
+    const stones = panel.props.stones as Array<Record<string, unknown>>
+    await act(async () => panel.props.onChange([...stones, { ...stones[1], placement: { angleDeg: 201, offsetMm: 0, rotationDeg: 0 } }]))
+    const shown = tree.root.findAll((node) => node.type === Text && typeof node.props.children === 'string' && node.props.children.startsWith(t('studioStoneDoesNotFit')))
+    expect(shown).not.toHaveLength(0)
+    await press(tree, t('studioFinishCta'))
+    expect(updateDesign).not.toHaveBeenCalled()
+    expect(alert.mock.calls[alert.mock.calls.length - 1][1]).toContain(t('studioStoneDoesNotFit'))
+  })
+})

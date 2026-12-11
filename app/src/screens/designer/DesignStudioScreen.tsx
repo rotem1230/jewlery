@@ -63,6 +63,7 @@ import {
   copyStepDeg,
   duplicateElement,
   duplicateStone,
+  stonesOverlapping,
   mirrorStone,
   resetPiece,
   elementPayload,
@@ -78,6 +79,7 @@ import {
   metalPayload,
   noteFromParameters,
   pieceRadiusMm,
+  AUTO_PLACEMENT,
   ringChartDiameterMm,
   settingFromParameters,
   settingSetsBand,
@@ -257,7 +259,6 @@ export function DesignStudioScreen() {
     tab === 'stone'
       ? bandWidthConflict(itemType, previewSize.bandWidthMm, { headCode: 'NONE', band: null }, settingsQuery.data ?? [], locale === 'en' ? 'en' : 'he', previewStones)
       : null
-  const panelConflict = sizeTypedConflict ?? (tab === 'size' || tab === 'setting' ? bandConflict : stoneHeadConflict)
   // What the 3D viewer builds: the saved design with the open tab's choices applied.
   const previewParameters = useMemo(
     () =>
@@ -277,6 +278,17 @@ export function DesignStudioScreen() {
   const onBandChange = (band: StudioBand) =>
     setSettingDraft((current) => ({ ...(current ?? settingFromParameters(itemType, parameters)), band }))
   const chartDiameter = ringChartDiameterMm(chartsQuery.data ?? [], previewSize)
+  // Stones that go into one another (the client's professional rules, images §2): said in her
+  // words in the stone and setting tabs, and nothing is saved until they are apart.
+  const overlap = stonesOverlapping(itemType, previewStones, previewParameters, pieceRadiusMm(itemType, previewSize, chartDiameter, AUTO_PLACEMENT))
+  const overlapConflict = overlap
+    ? {
+        message: `${t('studioStoneDoesNotFit')} ${t('studioStonesOverlap').replace('{{a}}', String(overlap[0] + 1)).replace('{{b}}', String(overlap[1] + 1))}`,
+      }
+    : null
+  const panelConflict =
+    sizeTypedConflict ??
+    (tab === 'size' ? bandConflict : tab === 'setting' ? bandConflict ?? overlapConflict : tab === 'stone' ? stoneHeadConflict ?? overlapConflict : stoneHeadConflict)
   const stonesCount = Array.isArray(previewParameters.stones) ? previewParameters.stones.length : 0
 
   const metals =
@@ -607,6 +619,10 @@ export function DesignStudioScreen() {
     if (readOnly) return 'unchanged'
     if (bandConflict && (changes.size || changes.setting || changes.stones)) {
       Alert.alert(t('authErrorTitle'), bandConflict.message)
+      return null
+    }
+    if (overlapConflict && (changes.size || changes.setting || changes.stones)) {
+      Alert.alert(t('authErrorTitle'), overlapConflict.message)
       return null
     }
     const textError = changes.elements ? missingText(elementsDraft) : null

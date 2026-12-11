@@ -1061,6 +1061,41 @@ export function shownAngleDeg(
   return autoAngleDeg(itemType, kind, index, pieceOf(itemType, parameters))
 }
 
+/** The least room between two stones, mm (the client's professional rules, images §2). */
+export const MIN_STONE_GAP_MM = 0.2
+
+/**
+ * The first two stones that go into one another (the client's professional rules, images §2: "no
+ * stone may pass into another"), by index, or null. On a ring and on a chain: each stone where it
+ * is shown along the piece (`radiusMm` from its centre) and across it (its offset), as wide as it
+ * is, a stone in a head a millimetre more; two overlap when they are closer than half their widths
+ * and MIN_STONE_GAP_MM. Earrings are not checked here (their stones sit round a centre of their own).
+ */
+export function stonesOverlapping(
+  itemType: StudioItemType,
+  stones: StudioStone[],
+  parameters: Record<string, unknown> | undefined,
+  radiusMm: number,
+): [number, number] | null {
+  if (itemType === 'EARRINGS' || stones.length < 2) return null
+  const withStones = { ...(parameters ?? {}), stones: stones.map(stonePayload) }
+  const centreHead = itemType === 'RING' && hasCentreHead('RING', withStones)
+  const placed = stones.map((stone, i) => {
+    const headed = itemType === 'RING' && Boolean(stone.headCode || (i === 0 && centreHead))
+    const width = (stone.sizeMm ?? (i === 0 ? 5 : 2.5)) + (headed ? 1 : 0)
+    return { angle: shownAngleDeg(itemType, 'STONE', i, stone.placement, withStones), offset: stone.placement.offsetMm ?? 0, width }
+  })
+  for (let i = 0; i < placed.length; i++) {
+    for (let j = i + 1; j < placed.length; j++) {
+      const turn = Math.abs(normalDeg(placed[i].angle - placed[j].angle + 180) - 180)
+      const along = (turn * Math.PI * radiusMm) / 180
+      const apart = Math.hypot(along, placed[i].offset - placed[j].offset)
+      if (apart < (placed[i].width + placed[j].width) / 2 + MIN_STONE_GAP_MM) return [i, j]
+    }
+  }
+  return null
+}
+
 export type BandWidthConflict = {
   settingCode: string
   settingLabel: string
