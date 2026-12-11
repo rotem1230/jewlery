@@ -560,6 +560,27 @@ const necklaceTop = () => {
   return (450 / perimeter) * 1.3;
 };
 
+describe('the number of prongs, chosen (the client images §3)', () => {
+  const ringWith = (setting: Record<string, unknown>) =>
+    build('RING', { size: { standard: 'IL', sizeCode: '54', bandWidthMm: 3 }, setting, stones: [{ stoneCode: 'SAPPHIRE', sizeMm: 6 }] });
+
+  it("a basket with 6 prongs is the older six-prong head to the vertex; 4 is today's basket", () => {
+    expect(meshHash(ringWith({ headCode: 'BASKET', prongCount: 6 }))).toBe(meshHash(ringWith({ settingCode: '6_PRONG' })));
+    expect(meshHash(ringWith({ headCode: 'BASKET', prongCount: 4 }))).toBe(meshHash(ringWith({ headCode: 'BASKET' })));
+    expect(specFromParameters('RING', { setting: { headCode: 'BASKET', prongCount: 8 } }).prongs).toBe(8);
+  });
+
+  it('every head with prongs draws the count chosen; a count out of range, or on a head without prongs, is the usual 4', () => {
+    for (const head of ['PEG_HEAD', 'DECORATIVE', 'TRELLIS', 'DOUBLE_PRONG', 'V_PRONG']) {
+      expect([head, meshHash(ringWith({ headCode: head, prongCount: 6 })) !== meshHash(ringWith({ headCode: head }))]).toEqual([head, true]);
+    }
+    for (const prongCount of [2, 9, 4.5, 'six', null]) {
+      expect([prongCount, specFromParameters('RING', { setting: { headCode: 'BASKET', prongCount } }).prongs]).toEqual([prongCount, 4]);
+    }
+    expect(specFromParameters('RING', { setting: { headCode: 'BEZEL', prongCount: 6 } }).prongs).toBe(4);
+  });
+});
+
 describe('chains, clasps and stud backs (notes 6, 11)', () => {
   it("none chosen is today's piece: today's cable chain on a spring ring, a stud with no back", () => {
     // Hashes of the pieces as drawn before the notes of 7.12 (580d014).

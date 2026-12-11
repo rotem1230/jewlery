@@ -15,6 +15,8 @@ import {
   BAND_STONE_SIZES_MM,
   CutCode,
   LEGACY_SETTINGS,
+  PRONG_COUNTS,
+  headHasProngs,
   MAX_ROTATION_DEG,
   RING_TOP_DEG,
   STONES,
@@ -437,6 +439,9 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
     prongs = legacy.prongs ?? 4;
   } else if (settingDef(headAsked)?.kind === 'HEAD') {
     head = settingDef(headAsked)!.code;
+    // The count of prongs chosen, on a head with prongs (the client's images §3).
+    const count = setting?.prongCount;
+    if (headHasProngs(head) && typeof count === 'number' && PRONG_COUNTS.includes(count)) prongs = count;
   }
 
   // The band setting: `setting.band`, or an older design's "PAVE" setting, which set the band

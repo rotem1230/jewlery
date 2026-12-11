@@ -4,6 +4,8 @@ import {
   CHAIN_STYLES,
   CLASPS,
   CUTS,
+  DEFAULT_PRONGS,
+  PRONG_COUNTS,
   SETTINGS,
   SHANK_PROFILES,
   STONES,
@@ -13,6 +15,7 @@ import {
   caratEstimate,
   chainAdvice,
   chainAutoAngleDeg,
+  headHasProngs,
   chainStyleDef,
   claspsFor,
   paletteColor,
@@ -39,6 +42,18 @@ describe("the heads of the client's setting sheets (11.12)", () => {
     ]);
     expect(SETTINGS.filter((s) => s.kind === 'BAND')).toHaveLength(11);
     expect(SETTINGS.findIndex((s) => s.kind === 'BAND')).toBe(14);
+  });
+});
+
+/** The client's images §3: the number of prongs is the designer's, and the picture keeps it. */
+describe('heads with prongs and their count', () => {
+  it('the heads that hold the stone with prongs; 3–8 of them, 4 by default', () => {
+    expect(SETTINGS.filter((s) => headHasProngs(s.code)).map((s) => s.code)).toEqual([
+      'BASKET', 'PEG_HEAD', 'DECORATIVE', 'BRIDGE_ACCENT', 'TRELLIS', 'DOUBLE_PRONG', 'DOUBLE_CLAW_PRONG', 'V_PRONG',
+    ]);
+    expect([headHasProngs('BEZEL'), headHasProngs('nope'), headHasProngs(undefined)]).toEqual([false, false, false]);
+    expect(PRONG_COUNTS).toEqual([3, 4, 5, 6, 8]);
+    expect(DEFAULT_PRONGS).toBe(4);
   });
 });
 

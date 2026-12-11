@@ -713,6 +713,18 @@ export const SETTINGS: readonly SettingDef[] = [
   band('BAND_GYPSY_FLUSH', 'שקוע / ג\'יפסי (Gypsy/Flush)', 'Gypsy/Flush'),
 ];
 
+/**
+ * The heads that hold the stone with prongs, whose count the designer chooses (the client's images
+ * §3: the picture keeps the number of prongs chosen): 3–8, 4 unless chosen.
+ */
+const PRONG_HEADS = ['BASKET', 'PEG_HEAD', 'DECORATIVE', 'BRIDGE_ACCENT', 'TRELLIS', 'DOUBLE_PRONG', 'DOUBLE_CLAW_PRONG', 'V_PRONG'];
+export const PRONG_COUNTS: readonly number[] = [3, 4, 5, 6, 8];
+export const DEFAULT_PRONGS = 4;
+
+export function headHasProngs(code: unknown): boolean {
+  return typeof code === 'string' && PRONG_HEADS.includes(code.trim().toUpperCase());
+}
+
 /** Older designs' setting codes and what they are now. */
 export const LEGACY_SETTINGS: Record<string, { code: string; prongs?: number }> = {
   '4_PRONG': { code: 'BASKET', prongs: 4 },

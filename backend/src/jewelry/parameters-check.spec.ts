@@ -243,6 +243,20 @@ describe('catalogErrors: the new choices in "gold"', () => {
   });
 });
 
+describe('catalogErrors: the number of prongs (the client images §3)', () => {
+  const check = (setting: Record<string, unknown>, previous?: unknown) => catalogErrors('RING', { setting }, previous);
+
+  it('3 to 8 on a head with prongs; not on one without; a saved count passes as it is', () => {
+    for (const prongCount of [3, 4, 5, 6, 8]) expect([prongCount, check({ headCode: 'BASKET', prongCount })]).toEqual([prongCount, []]);
+    expect(check({ headCode: 'DOUBLE_PRONG', prongCount: 6 })).toEqual([]);
+    expect(check({ headCode: 'BASKET', prongCount: 7 })).toEqual(['/setting/prongCount must be 3, 4, 5, 6 or 8']);
+    expect(check({ headCode: 'BASKET', prongCount: '6' })).toEqual(['/setting/prongCount must be 3, 4, 5, 6 or 8']);
+    expect(check({ headCode: 'BEZEL', prongCount: 6 })).toEqual(['/setting/prongCount is only for a head with prongs']);
+    expect(check({ prongCount: 6 })).toEqual(['/setting/prongCount is only for a head with prongs']);
+    expect(check({ headCode: 'BEZEL', prongCount: 7 }, { setting: { headCode: 'BEZEL', prongCount: 7 } })).toEqual([]);
+  });
+});
+
 describe('catalogErrors: a stone duplicated with a head of its own (note 15)', () => {
   const centre = { stoneCode: 'DIAMOND', sizeMm: 5 };
   const own = (headCode: unknown) => ({ ...centre, headCode, placement: { angleDeg: 140 } });

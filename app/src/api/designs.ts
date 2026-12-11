@@ -101,6 +101,11 @@ export function shareDesign(id: string): Promise<{ url: string }> {
   return apiPost<{ url: string }>(`/designs/${id}/share`, {})
 }
 
+/** An earlier version brought back (it becomes a new version; QA 02.06). */
+export function restoreDesignVersion(id: string, versionNumber: number): Promise<DesignDetail> {
+  return apiPost<DesignDetail>(`/designs/${id}/versions/${versionNumber}/restore`, {})
+}
+
 export function finishDesign(id: string): Promise<DesignDetail> {
   return apiPost<DesignDetail>(`/designs/${id}/finish`, {})
 }

@@ -8,6 +8,8 @@ import {
   chainAutoAngleDeg,
   EARRING_ORBIT_MAX_MM,
   LEGACY_SETTINGS,
+  PRONG_COUNTS,
+  headHasProngs,
   MAX_ROTATION_DEG,
   RING_TOP_DEG,
   STONE_MIN_MM,
@@ -280,6 +282,8 @@ export type StudioSetting = {
   /** The centre stone's head; 'NONE' = no head; '' = not chosen (a ring's stone gets a basket). */
   headCode: string
   band: StudioBand | null
+  /** On a head with prongs, how many (the client's images §3); none: the usual 4. */
+  prongCount?: number
 }
 
 const round1 = (value: number) => Math.round(value * 10) / 10
@@ -701,7 +705,11 @@ export function settingFromParameters(itemType: StudioItemType, parameters: Reco
   const bandRecord = recordOf(setting?.band)
   const bandCode = typeof bandRecord?.settingCode === 'string' ? bandRecord.settingCode : ''
   const band = itemType === 'RING' && bandRecord && settingDef(bandCode)?.kind === 'BAND' ? bandFromRecord(bandRecord, bandCode) : null
-  return { headCode, band }
+  const read: StudioSetting = { headCode, band }
+  // The count of prongs chosen on a head with prongs; an older 6-prong head is a basket of six.
+  const count = LEGACY_SETTINGS[asked]?.prongs ?? setting?.prongCount
+  if (headHasProngs(headCode) && typeof count === 'number' && PRONG_COUNTS.includes(count)) read.prongCount = count
+  return read
 }
 
 /**
@@ -740,6 +748,7 @@ export function settingPayload(
   else if (setting.headCode) {
     payload.headCode = setting.headCode
     payload.settingCode = setting.headCode
+    if (setting.prongCount != null && headHasProngs(setting.headCode)) payload.prongCount = setting.prongCount
   }
   if (setting.band && itemType === 'RING') {
     const band = setting.band

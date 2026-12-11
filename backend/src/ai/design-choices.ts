@@ -1,5 +1,5 @@
 import { PrismaService } from '../database/prisma.service';
-import { CLASPS, CUTS, chainStyleDef, elementDef, elementText, paletteColor, settingDef, stoneDef } from '../jewelry/catalog';
+import { CLASPS, CUTS, DEFAULT_PRONGS, PRONG_COUNTS, chainStyleDef, elementDef, elementText, headHasProngs, paletteColor, settingDef, stoneDef } from '../jewelry/catalog';
 import { MAX_ELEMENTS, MAX_STONES } from '../jewelry/geometry';
 
 /** The designer's choices, in words for the AI picture (only what was chosen; nothing assumed). */
@@ -133,7 +133,14 @@ export function describeChoices(parameters: unknown, catalog: ChoiceCatalog): De
   const setting = record(params.setting);
   // The head (`headCode`, or the older `settingCode`); "NONE" is a centre stone without a head.
   const headCode = code(setting?.headCode) ?? code(setting?.settingCode);
-  if (headCode && headCode.toUpperCase() !== 'NONE') choices.setting = `${settingName(catalog.settings, headCode)} setting`;
+  if (headCode && headCode.toUpperCase() !== 'NONE') {
+    // A head with prongs says how many (chosen, else the usual 4): the picture keeps the count
+    // (the client's images §3).
+    const count = setting?.prongCount;
+    const prongs = typeof count === 'number' && PRONG_COUNTS.includes(count) ? count : DEFAULT_PRONGS;
+    const withProngs = headHasProngs(headCode) ? ` with exactly ${prongs} prongs` : '';
+    choices.setting = `${settingName(catalog.settings, headCode)} setting${withProngs}`;
+  }
   const band = record(setting?.band);
   const bandCode = code(band?.settingCode);
   if (bandCode) {

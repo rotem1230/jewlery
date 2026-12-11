@@ -6,6 +6,10 @@ import { DesignStudioScreen } from '../src/screens/designer/DesignStudioScreen'
 import { StudioTabBar, type StudioTabId } from '../src/components/studio/StudioTabBar'
 import { StudioSettingPanel } from '../src/components/studio/StudioSettingPanel'
 import { StudioStonePanel } from '../src/components/studio/StudioStonePanel'
+import { StudioInspirationPanel } from '../src/components/studio/StudioInspirationPanel'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import { readLocalDraft, saveLocalDraft } from '../src/lib/studioLocalDraft'
+import { createInspiration, getAiQuota, waitForAiJob } from '../src/api/ai'
 import { StudioSizePanel } from '../src/components/studio/StudioSizePanel'
 import { StudioMetalPanel } from '../src/components/studio/StudioMetalPanel'
 import { StudioElementPanel } from '../src/components/studio/StudioElementPanel'
@@ -80,7 +84,7 @@ jest.mock('@react-navigation/native', () => {
   }
 })
 jest.mock('../src/api/designs', () => ({ finishDesign: jest.fn(), getDesign: jest.fn(), lockDesign: jest.fn(), shareDesign: jest.fn(), unlockDesign: jest.fn(), updateDesign: jest.fn() }))
-jest.mock('../src/api/ai', () => ({ createInspiration: jest.fn(), waitForAiJob: jest.fn() }))
+jest.mock('../src/api/ai', () => ({ createInspiration: jest.fn(), getAiQuota: jest.fn(), listAiJobs: jest.fn(async () => []), reportAiJob: jest.fn(), waitForAiJob: jest.fn() }))
 jest.mock('../src/api/renderJobs', () => ({ createRenderJob: jest.fn(), waitForRenderJob: jest.fn() }))
 jest.mock('../src/api/visualization', () => ({ createVisualizationJob: jest.fn(), getFeatureFlags: jest.fn(), getTryOnOverlay: jest.fn() }))
 jest.mock('../src/api/subscriptions', () => ({ getMyEntitlements: jest.fn() }))
@@ -136,7 +140,9 @@ function ring(): DesignDetail {
 const PAVE: StudioSetting = { headCode: '', band: newBand('PAVE') }
 let alert: jest.SpyInstance
 
-beforeEach(() => {
+beforeEach(async () => {
+  // Nothing kept on the phone from another test's design (the studio offers it back).
+  await AsyncStorage.clear()
   saved = ring()
   ;(getDesign as jest.Mock).mockImplementation(async () => saved)
   ;(updateDesign as jest.Mock).mockImplementation(async (_id: string, body: { version: number; parameters: Record<string, unknown> }) => {
@@ -985,5 +991,120 @@ describe("undo, redo, reset, a mirror copy and sharing (the client's design expe
     expect(content.message).toContain(t('studioShareMessage'))
     expect(content.message).toContain('/uploads/u1/content?exp=1&sig=ab')
     share.mockRestore()
+  })
+})
+
+describe("before an AI picture: what it costs and what it is (the client's images §3, QA 09.12, 09.13, 09.16)", () => {
+  const withNote = async () => {
+    const tree = await renderStudio()
+    await openTab(tree, 'inspiration')
+    await act(async () => tree.root.findByType(StudioInspirationPanel).props.onChangeNote('a twisted band with a sapphire'))
+    return tree
+  }
+  const generate = async (tree: ReactTestRenderer) => {
+    await act(async () => {
+      tree.root.findByType(StudioInspirationPanel).props.onGenerate()
+      await settle()
+    })
+  }
+
+  it('asks first, saying how many are left, that the picture only illustrates, and what goes to the provider; nothing is made until confirmed', async () => {
+    ;(getAiQuota as jest.Mock).mockResolvedValue({ limit: 10, used: 3, remaining: 7 })
+    ;(createInspiration as jest.Mock).mockResolvedValue({ id: 'job-1', status: 'QUEUED' })
+    ;(waitForAiJob as jest.Mock).mockResolvedValue({ id: 'job-1', status: 'SUCCEEDED', outputUploadId: 'up-1', outputUrl: '/uploads/up-1/content?exp=1&sig=a' })
+    const tree = await withNote()
+    await generate(tree)
+    expect(createInspiration).not.toHaveBeenCalled()
+    const [title, body, buttons] = alert.mock.calls[alert.mock.calls.length - 1] as [string, string, Array<{ text: string; onPress?: () => void }>]
+    expect(title).toBe(t('studioAiConfirmTitle'))
+    expect(body).toContain(t('studioAiConfirmBalance').replace('{{n}}', '7'))
+    expect(body).toContain(t('studioAiConfirmIllustration'))
+    expect(body).toContain(t('studioAiConfirmProvider'))
+    await act(async () => {
+      buttons.find((b) => b.text === t('studioAiConfirmCta'))!.onPress!()
+      await settle()
+    })
+    expect(createInspiration).toHaveBeenCalledWith({ designId: 'design-1', prompt: 'a twisted band with a sapphire' })
+  })
+
+  it('none left: says so and offers the plan, without making one', async () => {
+    ;(getAiQuota as jest.Mock).mockResolvedValue({ limit: 10, used: 10, remaining: 0 })
+    const tree = await withNote()
+    await generate(tree)
+    const [title, body] = alert.mock.calls[alert.mock.calls.length - 1] as [string, string]
+    expect([title, body]).toEqual([t('studioAiNoQuotaTitle'), t('studioAiNoQuotaBody')])
+    expect(createInspiration).not.toHaveBeenCalled()
+  })
+
+  it('the balance could not be read: still asks, without a number', async () => {
+    ;(getAiQuota as jest.Mock).mockRejectedValue(new Error('offline'))
+    const tree = await withNote()
+    await generate(tree)
+    const [title, body] = alert.mock.calls[alert.mock.calls.length - 1] as [string, string]
+    expect(title).toBe(t('studioAiConfirmTitle'))
+    expect(body).not.toContain('{{n}}')
+    expect(createInspiration).not.toHaveBeenCalled()
+  })
+})
+
+describe("kept on the phone if the app closes, and said when saved (the client's design experience, images §1)", () => {
+  beforeEach(async () => {
+    await AsyncStorage.clear()
+  })
+
+  it('an unsaved change is kept on the phone with the version it was made on; saving clears it and says so', async () => {
+    const tree = await renderStudio()
+    await openTab(tree, 'metal')
+    const panel = tree.root.findByType(StudioMetalPanel)
+    await act(async () => {
+      panel.props.onChange({ ...panel.props.value, metalCode: 'WHITE_GOLD' })
+      await settle()
+    })
+    const kept = await readLocalDraft('design-1')
+    expect(kept?.version).toBe(3)
+    expect((kept?.state as { metal: { metalCode: string } }).metal.metalCode).toBe('WHITE_GOLD')
+    await press(tree, t('studioFinishCta'))
+    await act(async () => settle())
+    expect(await readLocalDraft('design-1')).toBeNull()
+    expect(tree.root.findAll((node) => node.type === Text && node.props.children === t('studioSavedNotice'))).not.toHaveLength(0)
+  })
+
+  it('opened again with changes kept from before: offered back; taken back, the model shows them', async () => {
+    const before = ring()
+    await saveLocalDraft('design-1', 3, {
+      size: { standard: 'IL', sizeCode: '56', bandWidthMm: 6 },
+      metal: { metalCode: 'ROSE_GOLD', purityCode: '14K' },
+      setting: { headCode: '', band: null },
+      stones: [],
+      elements: [],
+    })
+    saved = before
+    const tree = await renderStudio()
+    await act(async () => settle())
+    const call = alert.mock.calls.find((c) => c[0] === t('studioLocalDraftTitle'))
+    expect(call).toBeDefined()
+    const buttons = call![2] as Array<{ text: string; onPress?: () => void }>
+    await act(async () => buttons.find((b) => b.text === t('studioLocalDraftRestore'))!.onPress!())
+    expect((mockViewer.props.parameters as { metal: { metalCode: string } }).metal.metalCode).toBe('ROSE_GOLD')
+    expect(tree).toBeTruthy()
+  })
+
+  it('thrown away when not wanted, and forgotten when the design changed since (another phone saved it)', async () => {
+    await saveLocalDraft('design-1', 3, { size: {}, metal: { metalCode: 'ROSE_GOLD', purityCode: '14K' }, setting: { headCode: '', band: null }, stones: [], elements: [] })
+    await renderStudio()
+    await act(async () => settle())
+    const buttons = alert.mock.calls.find((c) => c[0] === t('studioLocalDraftTitle'))![2] as Array<{ text: string; onPress?: () => void }>
+    await act(async () => {
+      buttons.find((b) => b.text === t('studioLocalDraftDiscard'))!.onPress!()
+      await settle()
+    })
+    expect(await readLocalDraft('design-1')).toBeNull()
+
+    alert.mockClear()
+    await saveLocalDraft('design-1', 2, { size: {}, metal: { metalCode: 'ROSE_GOLD', purityCode: '14K' }, setting: { headCode: '', band: null }, stones: [], elements: [] })
+    await renderStudio()
+    await act(async () => settle())
+    expect(alert.mock.calls.find((c) => c[0] === t('studioLocalDraftTitle'))).toBeUndefined()
+    expect(await readLocalDraft('design-1')).toBeNull()
   })
 })

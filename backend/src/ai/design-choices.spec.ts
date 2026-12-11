@@ -74,6 +74,15 @@ describe('describeChoices', () => {
     expect(describeChoices({ metal: { chain: 'CURB' } }, catalog).chain).toBeUndefined();
   });
 
+  it("a head with prongs says how many, so the picture keeps the count (the client images §3)", () => {
+    const sixBasket = { settings: { BASKET: 'Basket' } } as unknown as typeof catalog;
+    expect(describeChoices({ setting: { headCode: 'BASKET', prongCount: 6 } }, { ...catalog, ...sixBasket }).setting).toBe('basket setting with exactly 6 prongs');
+    // The usual 4, when no count was chosen: still said, so it is kept.
+    expect(describeChoices({ setting: { headCode: 'BASKET' } }, { ...catalog, ...sixBasket }).setting).toBe('basket setting with exactly 4 prongs');
+    // A head without prongs: no count.
+    expect(describeChoices({ setting: { headCode: 'BEZEL' } }, catalog).setting).toBe('bezel setting');
+  });
+
   it('says nothing the designer did not choose (no assumed defaults)', () => {
     expect(describeChoices({}, catalog)).toEqual({ stones: [], elements: [] });
     expect(describeChoices(null, catalog)).toEqual({ stones: [], elements: [] });

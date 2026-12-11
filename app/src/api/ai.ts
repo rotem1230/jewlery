@@ -12,6 +12,26 @@ export type AiGenerationJob = {
   /** Signed link to the generated inspiration picture (see mediaUrl). */
   outputUrl?: string | null
   errorMessage: string | null
+  /** Reported as not matching the design (the client's images §3). */
+  reportedAt?: string | null
+  reportReason?: string | null
+}
+
+/** How many AI pictures are left this period (null: no limit). */
+export type AiQuota = { limit: number | null; used: number; remaining: number | null }
+
+export function getAiQuota(): Promise<AiQuota> {
+  return apiGet<AiQuota>('/ai/quota')
+}
+
+/** The pictures made for a design, newest first. */
+export function listAiJobs(designId: string): Promise<AiGenerationJob[]> {
+  return apiGet<AiGenerationJob[]>(`/ai/jobs?designId=${encodeURIComponent(designId)}`)
+}
+
+/** A picture reported as not matching the design. */
+export function reportAiJob(id: string, reason: string): Promise<AiGenerationJob> {
+  return apiPost<AiGenerationJob>(`/ai/jobs/${id}/report`, { reason })
 }
 
 export function createInspiration(payload: { designId?: string; prompt: string }): Promise<AiGenerationJob> {

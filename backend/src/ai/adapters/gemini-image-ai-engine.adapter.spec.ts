@@ -118,6 +118,8 @@ describe('GeminiImageAiEngineAdapter', () => {
       expect(text).toContain(words);
     }
     expect(text).toContain('a black sapphire');
+    // The client images §3: the picture may not change the prongs, the stones or the metal's colour.
+    expect(text).toContain('Keep exactly the number of prongs, the kinds and colours of the stones and the colour of the metal');
   });
 
   it('without design choices the prompt invents none', async () => {

@@ -18,6 +18,8 @@ import {
   elementText,
   paletteColor,
   settingDef,
+  PRONG_COUNTS,
+  headHasProngs,
   stoneDef,
   stoneMaxMm,
   type CutCode,
@@ -68,6 +70,7 @@ export function catalogErrors(itemType: string, parameters: unknown, previous?: 
   if (size) sizeErrors(itemType, size, record(before?.size), errors);
   const setting = record(params.setting);
   if (setting) settingErrors(itemType, setting, size, record(record(before?.setting)?.band), errors);
+  if (setting) prongErrors(setting, record(before?.setting), errors);
   const metal = record(params.metal);
   if (metal) errors.push(...metalErrors(itemType, metal, size?.earringStyleCode, record(before?.metal)));
   return errors;
@@ -289,6 +292,24 @@ function sizeErrors(itemType: string, size: Record<string, unknown>, before: Rec
     }
   } else if (standard === 'US') {
     if (!(n >= 0 && n <= 16)) errors.push('/size/sizeCode must be a US size 0–16');
+  }
+}
+
+/**
+ * The number of prongs (the client's images §3): one of PRONG_COUNTS, on a head with prongs only.
+ * A count the same as saved passes as it is.
+ */
+function prongErrors(setting: Record<string, unknown>, saved: Record<string, unknown> | null, errors: string[]): void {
+  const count = setting.prongCount;
+  if (count === undefined || count === null) return;
+  if (saved && sameValue(saved.prongCount, count) && sameValue(saved.headCode, setting.headCode)) return;
+  if (!headHasProngs(setting.headCode)) {
+    errors.push('/setting/prongCount is only for a head with prongs');
+    return;
+  }
+  if (typeof count !== 'number' || !PRONG_COUNTS.includes(count)) {
+    const counts = PRONG_COUNTS.map(String);
+    errors.push(`/setting/prongCount must be ${counts.slice(0, -1).join(', ')} or ${counts[counts.length - 1]}`);
   }
 }
 

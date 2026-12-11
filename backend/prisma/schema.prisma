@@ -912,6 +912,9 @@ model AiGenerationJob {
   finishedAt     DateTime?
   /// What the picture cost (ILS) at the provider's price then (AI_IMAGE_COST_USD × USD_TO_ILS).
   costIls     Decimal?  @db.Decimal(10, 4)
+  /// Reported by whoever made it as not matching the design (the client's images §3): when, and why.
+  reportedAt   DateTime?
+  reportReason String?
 
   design       Design? @relation(fields: [designId], references: [id], onDelete: SetNull)
   outputUpload Upload? @relation("AiOutput", fields: [outputUploadId], references: [id], onDelete: SetNull)

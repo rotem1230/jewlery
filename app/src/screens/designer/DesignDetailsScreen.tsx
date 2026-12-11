@@ -17,9 +17,11 @@ import {
   duplicateDesign,
   getDesign,
   listDesignQuotes,
+  restoreDesignVersion,
   transitionDesign,
   updateDesign,
 } from '@/src/api/designs'
+import { DesignVersionHistory } from '@/src/components/designs/DesignVersionHistory'
 import { listRegions } from '@/src/api/masterData'
 import { parseApiError } from '@/src/lib/api'
 import { designPicture } from '@/src/lib/designPicture'
@@ -158,6 +160,20 @@ export function DesignDetailsScreen() {
         description: description.trim() || undefined,
       })
       setEditing(false)
+      await refresh()
+    } catch (err) {
+      showError(designErrorMessage(err, 'save', locale))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** An earlier version brought back (QA 02.06): it becomes the design's newest version. */
+  const onRestoreVersion = async (versionNumber: number) => {
+    if (!design) return
+    setBusy(true)
+    try {
+      await restoreDesignVersion(design.id, versionNumber)
       await refresh()
     } catch (err) {
       showError(designErrorMessage(err, 'save', locale))
@@ -369,6 +385,14 @@ export function DesignDetailsScreen() {
                   ) : null}
                 </View>
               )}
+
+              {/* QA 02.06: the design's versions, an earlier one brought back. */}
+              <DesignVersionHistory
+                versions={design.versions ?? []}
+                currentVersion={design.version}
+                readOnly={!actions.editDetails || busy}
+                onRestore={(versionNumber) => void onRestoreVersion(versionNumber)}
+              />
 
               {showQuotes ? (
                 <View style={styles.quotes}>

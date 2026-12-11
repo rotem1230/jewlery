@@ -156,7 +156,9 @@ describe('studio setting: the head and the band', () => {
       headCode: 'HALF_BEZEL',
       band: { settingCode: 'PAVE', stoneCode: 'RUBY', colorCode: 'RUBY', stoneSizeMm: 2, rows: 3, count: 12, angleDeg: 270 },
     })
-    expect(settingFromParameters('RING', { setting: { settingCode: '6_PRONG' } })).toEqual({ headCode: 'BASKET', band: null })
+    // An older six-prong head is a basket of six (the count is kept when the setting is saved again).
+    expect(settingFromParameters('RING', { setting: { settingCode: '6_PRONG' } })).toEqual({ headCode: 'BASKET', band: null, prongCount: 6 })
+    expect(settingFromParameters('RING', { setting: { settingCode: '4_PRONG' } })).toEqual({ headCode: 'BASKET', band: null, prongCount: 4 })
     expect(settingFromParameters('RING', { setting: { headCode: 'NONE' } })).toEqual({ headCode: 'NONE', band: null })
     expect(settingFromParameters('RING', {})).toEqual({ headCode: '', band: null })
   })

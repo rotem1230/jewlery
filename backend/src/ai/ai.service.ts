@@ -302,6 +302,46 @@ export class AiService implements OnModuleDestroy {
     }
   }
 
+  /**
+   * How many AI pictures the user has left now (the client's images §3, QA 09.12): the plan's (or
+   * the free plan's) number over its period, less those made (failed ones are not counted). A plan
+   * with no cap has no limit (null).
+   */
+  async quota(user: User): Promise<{ limit: number | null; used: number; remaining: number | null; since: string }> {
+    const quota = await this.planQuota(this.prisma, user.id, new Date());
+    const used = await this.prisma.aiGenerationJob.count({
+      where: { requestedById: user.id, status: { in: COUNTED_STATUSES }, createdAt: { gte: quota.since } },
+    });
+    return { limit: quota.limit, used, remaining: quota.limit === null ? null : Math.max(0, quota.limit - used), since: quota.since.toISOString() };
+  }
+
+  /** The pictures the user made for a design, newest first (the last 20). */
+  async listForDesign(designId: string, user: User): Promise<AiJobView[]> {
+    const jobs = await this.prisma.aiGenerationJob.findMany({
+      where: { designId, requestedById: user.id, status: JobStatus.SUCCEEDED, outputUploadId: { not: null } },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    return jobs.map((job) => this.view(job));
+  }
+
+  /** A picture reported as not matching the design: kept as first reported. */
+  async report(id: string, reason: string, user: User): Promise<AiJobView> {
+    const job = await this.prisma.aiGenerationJob.findUnique({ where: { id } });
+    if (!job || job.requestedById !== user.id) {
+      throw new NotFoundException({ success: false, message: 'AI job not found' });
+    }
+    // Conditional: two reports at once record one.
+    const { count } = await this.prisma.aiGenerationJob.updateMany({
+      where: { id, reportedAt: null },
+      data: { reportedAt: new Date(), reportReason: reason.trim() },
+    });
+    if (count > 0) {
+      await this.audit.log({ actorUserId: user.id, action: 'ai_job.report', entityType: 'AiGenerationJob', entityId: id, after: { reason: reason.trim() } });
+    }
+    return this.view(await this.prisma.aiGenerationJob.findUniqueOrThrow({ where: { id } }));
+  }
+
   async findOne(id: string, user: User): Promise<AiJobView> {
     const job = await this.prisma.aiGenerationJob.findUnique({ where: { id } });
     if (!job || (job.requestedById !== user.id && !user.roles.includes(UserRole.ADMIN))) {

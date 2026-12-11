@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native'
 import type { SettingItem } from '@/src/types/api'
 import { StudioChips } from '@/src/components/studio/StudioChips'
 import { StudioSlider } from '@/src/components/studio/StudioSlider'
-import { SETTINGS, settingDef } from '@/src/lib/jewelryCatalog.generated'
+import { DEFAULT_PRONGS, PRONG_COUNTS, SETTINGS, headHasProngs, settingDef } from '@/src/lib/jewelryCatalog.generated'
 import { newBand, type StudioBand, type StudioItemType, type StudioSetting } from '@/src/lib/studioParams'
 import { useTranslation } from '@/src/i18n'
 import { colors } from '@/src/theme/tokens'
@@ -69,6 +69,20 @@ export function StudioSettingPanel({ settings, itemTypeCode, value, onChange, sh
         ]}
         onSelect={(headCode) => onChange({ ...value, headCode })}
       />
+      {headHasProngs(marked) ? (
+        <>
+          {/* How many prongs hold the stone (the client's images §3): the picture keeps the count. */}
+          <Text style={styles.section}>{t('studioProngsLabel')}</Text>
+          <StudioChips
+            items={PRONG_COUNTS.map((count) => ({
+              id: `PRONGS_${count}`,
+              label: String(count),
+              selected: count === (value.prongCount ?? DEFAULT_PRONGS),
+            }))}
+            onSelect={(id) => onChange({ ...value, prongCount: Number(id.slice('PRONGS_'.length)) })}
+          />
+        </>
+      ) : null}
       {ring && !split ? <Text style={styles.hint}>{t('studioSettingSideStonesHint')}</Text> : null}
 
       {split ? <Text style={styles.hint}>{t('studioSplitShankNoBand')}</Text> : null}

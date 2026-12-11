@@ -1,9 +1,9 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { Request } from 'express';
 import { AiService } from './ai.service';
-import { CreateAiInspirationDto } from './dto/ai.dto';
+import { CreateAiInspirationDto, ListAiJobsQueryDto, ReportAiJobDto } from './dto/ai.dto';
 
 type AuthedRequest = Request & { user: User };
 
@@ -25,6 +25,24 @@ export class AiController {
   @ApiResponse({ status: 429, description: 'AI_QUOTA_EXCEEDED: daily per-user limit reached' })
   createInspiration(@Body() dto: CreateAiInspirationDto, @Req() req: AuthedRequest) {
     return this.ai.createInspiration(req.user, dto);
+  }
+
+  /** How many AI pictures are left this period (the client's images §3, QA 09.12). */
+  @Get('quota')
+  quota(@Req() req: AuthedRequest) {
+    return this.ai.quota(req.user);
+  }
+
+  /** The pictures made for a design, newest first (its history). */
+  @Get('jobs')
+  list(@Query() query: ListAiJobsQueryDto, @Req() req: AuthedRequest) {
+    return this.ai.listForDesign(query.designId, req.user);
+  }
+
+  /** A picture that does not match the design, reported once by whoever made it. */
+  @Post('jobs/:id/report')
+  report(@Param('id', new ParseUUIDPipe({ errorHttpStatusCode: 404 })) id: string, @Body() dto: ReportAiJobDto, @Req() req: AuthedRequest) {
+    return this.ai.report(id, dto.reason, req.user);
   }
 
   @Get('jobs/:id')

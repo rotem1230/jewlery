@@ -1,6 +1,6 @@
-import { Text } from 'react-native'
+import { Alert, Text } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
-import { getDesign, updateDesign } from '../src/api/designs'
+import { getDesign, restoreDesignVersion, updateDesign } from '../src/api/designs'
 import { DesignDetailsScreen } from '../src/screens/designer/DesignDetailsScreen'
 import { t } from '../src/i18n'
 import type { DesignDetail } from '../src/types/api'
@@ -36,6 +36,7 @@ jest.mock('../src/api/designs', () => ({
   getDesign: jest.fn(),
   listDesignQuotes: jest.fn(async () => []),
   duplicateDesign: jest.fn(),
+  restoreDesignVersion: jest.fn(async () => ({})),
   transitionDesign: jest.fn(),
   updateDesign: jest.fn(async () => ({})),
 }))
@@ -175,6 +176,32 @@ describe('the buttons of a draft (the meeting of 7.12, notes 10-12)', () => {
     expect(metalLabels()).toBe(before)
     await act(async () => pressTarget(tree, t('designSaveCta')).props.onPress())
     expect(updateDesign).toHaveBeenCalledWith('design-1', { version: 1, title: 'Evening ring', description: undefined })
+    await act(async () => tree.unmount())
+  })
+})
+
+describe('the version history (QA 02.06)', () => {
+  it('lists the versions under the actions, and brings an earlier one back once confirmed', async () => {
+    const versions = [
+      { id: 'v2', versionNumber: 2, status: 'DRAFT', createdAt: '2026-12-10T09:00:00.000Z' },
+      { id: 'v1', versionNumber: 1, status: 'DRAFT', createdAt: '2026-12-09T09:00:00.000Z' },
+    ]
+    ;(getDesign as jest.Mock).mockResolvedValue({ ...design({ metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K' } }, 2), versions })
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
+    let tree!: ReactTestRenderer
+    await act(async () => {
+      tree = renderer.create(<DesignDetailsScreen />)
+    })
+    expect(texts(tree)).toContain(t('designVersionHistoryTitle'))
+    await act(async () => tree.root.findAll((n) => n.props.testID === 'restore-1' && n.props.onPress)[0].props.onPress())
+    const buttons = alert.mock.calls[0][2] as Array<{ text: string; onPress?: () => void }>
+    await act(async () => {
+      buttons.find((b) => b.text === t('designVersionRestoreCta'))!.onPress!()
+      await new Promise<void>((r) => setTimeout(() => r(), 0))
+    })
+    expect(restoreDesignVersion).toHaveBeenCalledWith('design-1', 1)
+    expect((getDesign as jest.Mock).mock.calls.length).toBeGreaterThan(1)
+    alert.mockRestore()
     await act(async () => tree.unmount())
   })
 })

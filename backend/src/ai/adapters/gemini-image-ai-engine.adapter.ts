@@ -115,7 +115,10 @@ export class GeminiImageAiEngineAdapter implements AiEngineAdapter {
     if (choices?.clasp) made.push(`with a ${choices.clasp}`);
     if (choices?.finish) made.push(`with a ${choices.finish}`);
     if (choices?.elements.length) made.push(`decorated with ${choices.elements.join(', ')} elements`);
-    const design = made.length ? ` The piece is ${made.join(', ')}: keep to these choices.` : '';
+    // The client's images §3: the picture may not change the prongs, the stones or the metal's colour.
+    const design = made.length
+      ? ` The piece is ${made.join(', ')}: keep to these choices. Keep exactly the number of prongs, the kinds and colours of the stones and the colour of the metal as stated.`
+      : '';
     const reference = request.image ? ' Use the attached picture as the inspiration.' : '';
     return (
       `A photorealistic product photograph of a handmade ${item}, as a design inspiration for a jeweler.` +

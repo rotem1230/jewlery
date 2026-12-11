@@ -27,7 +27,9 @@ import { ErrorState } from '@/src/components/ui/ErrorState'
 import { ChatImageViewer } from '@/src/components/chats/ChatImageViewer'
 import { finishDesign, getDesign, shareDesign, unlockDesign, updateDesign } from '@/src/api/designs'
 import { canRedo, canUndo, emptyHistory, recordState, redoState, undoState, type History } from '@/src/lib/studioHistory'
-import { createInspiration, waitForAiJob } from '@/src/api/ai'
+import { clearLocalDraft, readLocalDraft, saveLocalDraft } from '@/src/lib/studioLocalDraft'
+import { createInspiration, getAiQuota, listAiJobs, reportAiJob, waitForAiJob, type AiGenerationJob } from '@/src/api/ai'
+import { StudioAiHistory } from '@/src/components/studio/StudioAiHistory'
 import { createRenderJob, waitForRenderJob, type RenderExportFormat } from '@/src/api/renderJobs'
 import { createVisualizationJob, getFeatureFlags, getTryOnOverlay } from '@/src/api/visualization'
 import { getMyEntitlements } from '@/src/api/subscriptions'
@@ -204,6 +206,10 @@ export function DesignStudioScreen() {
   const [previewUri, setPreviewUri] = useState<string | null>(null)
   /** The photo being placed for a try-on (uploaded; removed again if the designer cancels). */
   const [tryOnPhoto, setTryOnPhoto] = useState<{ uri: string; uploadId: string } | null>(null)
+  /** "העיצוב שלך נשמר בהצלחה!" a moment after a save (the client's images §10). */
+  const [savedNotice, setSavedNotice] = useState(false)
+  /** The AI pictures made for the design, shown in the inspiration tab (the client's images §3). */
+  const [aiJobs, setAiJobs] = useState<AiGenerationJob[]>([])
   /** What the model has shown, for undo / redo (the client's design experience, images §1). */
   const [history, setHistory] = useState<History<StudioSnapshot>>(emptyHistory)
 
@@ -647,8 +653,10 @@ export function DesignStudioScreen() {
     if (!dirty) return 'unchanged'
     const updated = await persist(next, extra)
     if (!updated) return null
-    // Saved: leaving no longer asks, even before the cleared drafts render.
+    // Saved: leaving no longer asks, even before the cleared drafts render; the phone's copy goes.
     unsavedRef.current = false
+    void clearLocalDraft(design.id)
+    setSavedNotice(true)
     setSizeDraft(null)
     setMetalDraft(null)
     setSettingDraft(null)
@@ -700,6 +708,53 @@ export function DesignStudioScreen() {
       },
     ])
   })
+
+  // The unsaved changes kept on the phone (the client's images §1: "שמירה גם במקרה של סגירת
+  // האפליקציה"): offered back when the design opens again on the version they were made on; then
+  // kept while there are changes, cleared once saved or thrown away.
+  const localChecked = useRef<string | null>(null)
+  const [localReady, setLocalReady] = useState(false)
+  useEffect(() => {
+    if (!design || readOnly || localChecked.current === design.id) return
+    localChecked.current = design.id
+    void (async () => {
+      const kept = await readLocalDraft(design.id)
+      if (!kept || kept.version !== design.version) {
+        if (kept) await clearLocalDraft(design.id)
+        setLocalReady(true)
+        return
+      }
+      Alert.alert(t('studioLocalDraftTitle'), t('studioLocalDraftBody'), [
+        {
+          text: t('studioLocalDraftDiscard'),
+          style: 'destructive',
+          onPress: () => {
+            void clearLocalDraft(design.id)
+            setLocalReady(true)
+          },
+        },
+        {
+          text: t('studioLocalDraftRestore'),
+          onPress: () => {
+            showSnapshot(kept.state as StudioSnapshot)
+            setLocalReady(true)
+          },
+        },
+      ])
+    })()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [design?.id, readOnly])
+  useEffect(() => {
+    if (!design || !localReady || !snapshot) return
+    if (unsaved) void saveLocalDraft(design.id, design.version, snapshot)
+    else void clearLocalDraft(design.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, unsaved, localReady])
+  useEffect(() => {
+    if (!savedNotice) return
+    const timer = setTimeout(() => setSavedNotice(false), 2500)
+    return () => clearTimeout(timer)
+  }, [savedNotice])
 
   const closePanel = () => {
     setMoving(false)
@@ -812,6 +867,38 @@ export function DesignStudioScreen() {
     Alert.alert(t(TAB_HELP[tab].title), t(body))
   }
 
+  // The pictures made for the design, when its inspiration tab opens (and again after a new one).
+  const loadAiJobs = useCallback(async () => {
+    if (!design?.id) return
+    try {
+      setAiJobs(await listAiJobs(design.id))
+    } catch {
+      // The history is a help, not the tab: without it the tab works as before.
+    }
+  }, [design?.id])
+  useEffect(() => {
+    if (tab === 'inspiration') void loadAiJobs()
+  }, [tab, loadAiJobs])
+  const onPickAiJob = (job: { outputUploadId: string | null; outputUrl?: string | null }) => {
+    if (!job.outputUploadId) return
+    setInspirationUploadDraft(job.outputUploadId)
+    setInspirationLink(job.outputUrl ?? null)
+  }
+  const onReportAiJob = async (job: { id: string }, reason: string) => {
+    try {
+      const reported = await reportAiJob(job.id, reason)
+      setAiJobs((list) => list.map((item) => (item.id === reported.id ? { ...item, ...reported } : item)))
+      Alert.alert(t('studioAiReportTitle'), t('studioAiReportThanks'))
+    } catch (err) {
+      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioAiReportFailed'))
+    }
+  }
+
+  /**
+   * Before an AI picture (the client's images §3, QA 09.12, 09.13, 09.16): how many are left, that
+   * the picture only illustrates (the final spec is the jeweler's), and what goes to the provider;
+   * made only once confirmed. None left: said, with the plans, and none made.
+   */
   const onGenerateInspiration = async () => {
     if (!design) return
     const note = previewNote.trim()
@@ -821,6 +908,29 @@ export function DesignStudioScreen() {
       Alert.alert(t('studioInspirationGenerate'), t('studioInspirationNeedInput'))
       return
     }
+    let remaining: number | null | undefined
+    try {
+      remaining = (await getAiQuota()).remaining
+    } catch {
+      remaining = undefined
+    }
+    if (remaining === 0) {
+      Alert.alert(t('studioAiNoQuotaTitle'), t('studioAiNoQuotaBody'), [
+        { text: t('cancel'), style: 'cancel' },
+        { text: t('studioAiNoQuotaCta'), onPress: () => tabNavigation?.navigate('Profile', { screen: 'Pricing', initial: false }) },
+      ])
+      return
+    }
+    const balance = typeof remaining === 'number' ? `${t('studioAiConfirmBalance').replace('{{n}}', String(remaining))}\n\n` : ''
+    Alert.alert(t('studioAiConfirmTitle'), `${balance}${t('studioAiConfirmIllustration')}\n\n${t('studioAiConfirmProvider')}`, [
+      { text: t('cancel'), style: 'cancel' },
+      { text: t('studioAiConfirmCta'), onPress: () => void generateInspiration() },
+    ])
+  }
+
+  const generateInspiration = async () => {
+    if (!design) return
+    const note = previewNote.trim()
     // The server reads the picture from the saved design. Saving closes the panel's drafts; they
     // are opened again with what was saved, so the panel stays while the picture is made.
     const panel = {
@@ -852,6 +962,7 @@ export function DesignStudioScreen() {
           setInspirationUploadDraft(job.outputUploadId)
           setInspirationLink(job.outputUrl ?? null)
         }
+        void loadAiJobs()
         return
       }
       if (job.status === 'QUEUED' || job.status === 'RUNNING') {
@@ -1142,6 +1253,11 @@ export function DesignStudioScreen() {
               onSelectStone={onSelectStone}
               onDrop={onDrop}
             />
+            {savedNotice ? (
+              <View style={styles.savedNotice} pointerEvents="none" accessibilityLiveRegion="polite">
+                <Text style={styles.savedNoticeText}>{t('studioSavedNotice')}</Text>
+              </View>
+            ) : null}
             {design && !readOnly ? (
               <View style={styles.historyRow}>
                 <Pressable
@@ -1328,6 +1444,9 @@ export function DesignStudioScreen() {
                   onGenerate={() => void onGenerateInspiration()}
                 />
               ) : null}
+              {tab === 'inspiration' && noteDraft != null ? (
+                <StudioAiHistory jobs={aiJobs} onPick={onPickAiJob} onReport={(job, reason) => void onReportAiJob(job, reason)} />
+              ) : null}
               </ScrollView>
               {panelConflict && !sizeTypedConflict ? <Text style={styles.warning}>{panelConflict.message}</Text> : null}
               <View style={styles.panelActions}>
@@ -1446,6 +1565,22 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
     backgroundColor: '#F6F2FF',
+  },
+  savedNotice: {
+    position: 'absolute',
+    top: 12,
+    alignSelf: 'center',
+    zIndex: 4,
+    backgroundColor: colors.brand,
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+  },
+  savedNoticeText: {
+    fontFamily: 'Heebo',
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#FFFFFF',
   },
   historyRow: {
     position: 'absolute',

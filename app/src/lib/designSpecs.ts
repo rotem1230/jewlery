@@ -1,7 +1,7 @@
 import type { DesignDetail } from '@/src/types/api'
 import { colorName, elementName, finishName, metalName, settingName, shankName, shapeName, stoneName, variantName } from '@/src/lib/catalogLabels'
-import { CLASPS, SHANK_PROFILES, caratEstimate, chainStyleDef, settingDef, type CutCode } from '@/src/lib/jewelryCatalog.generated'
-import { hasCentreHead, shownHeadCode } from '@/src/lib/studioParams'
+import { CLASPS, DEFAULT_PRONGS, SHANK_PROFILES, caratEstimate, chainStyleDef, headHasProngs, settingDef, type CutCode } from '@/src/lib/jewelryCatalog.generated'
+import { hasCentreHead, settingFromParameters, shownHeadCode } from '@/src/lib/studioParams'
 
 export type SpecRow = { label: string; value: string; fullWidth?: boolean }
 
@@ -57,6 +57,13 @@ export function specsFromParameters(
   else if (headCode) rows.push({ label: 'שיבוץ', value: headCode === 'NONE' ? 'ללא בית לאבן' : settingName(headCode) })
   // No head chosen: a ring's first stone stands in the basket the model shows.
   else if (itemTypeCode === 'RING' && hasCentreHead('RING', params)) rows.push({ label: 'שיבוץ', value: settingName('BASKET') })
+  // How many prongs hold the stone (the client's images §3): the count chosen, else the usual 4.
+  const chosenHead = headCode && headCode !== 'NONE' ? settingFromParameters('RING', params).headCode : ''
+  const shownHead = drawn || chosenHead || (itemTypeCode === 'RING' && hasCentreHead('RING', params) ? 'BASKET' : '')
+  if (headHasProngs(shownHead)) {
+    const count = settingFromParameters('RING', params).prongCount ?? DEFAULT_PRONGS
+    rows.push({ label: 'מספר שיניים', value: String(count) })
+  }
   const band = asRecord(setting?.band)
   if (band) rows.push({ label: 'שיבוץ בטבעת', value: bandText(band), fullWidth: true })
   const housing = str(params.stoneHousing)
