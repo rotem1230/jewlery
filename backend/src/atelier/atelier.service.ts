@@ -27,6 +27,7 @@ import { PromotionsService } from '../promotions/promotions.service';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { PUBLIC_PORTFOLIO_SELECT, toPublicJewelerProfile } from '../jeweler-profiles/public-profile';
 import { UploadAccessService } from '../uploads/upload-access.service';
+import { JewelryRenderService } from '../jewelry/jewelry-render.service';
 import { inspirationUrlFor, withDesignPreview } from './design-pictures';
 import { CreateAtelierRequestDto, GeoSearchDto, QueryAtelierDesignsDto, QueryAtelierJewelersDto } from './dto/atelier.dto';
 
@@ -62,6 +63,8 @@ const PUBLIC_DESIGN_SELECT = {
   publishedAt: true,
   expiresAt: true,
   createdAt: true,
+  // The spec card's version (the client's images, §5).
+  version: true,
   itemType: true,
   preferredRegion: true,
 } satisfies Prisma.DesignSelect;
@@ -92,6 +95,7 @@ export class AtelierService {
     private readonly subscriptions: SubscriptionsService,
     private readonly config: ConfigService,
     private readonly access: UploadAccessService,
+    private readonly jewelry: JewelryRenderService,
   ) {}
 
   private async getMatchingWeights(): Promise<typeof DEFAULT_MATCHING_WEIGHTS> {
@@ -326,6 +330,8 @@ export class AtelierService {
     return {
       ...withDesignPreview(design, this.access),
       inspirationUrl: await inspirationUrlFor(this.prisma, this.access, design),
+      // The spec card's estimated metal weight (the client's images, §5), for the jeweler too.
+      metalWeightEstimateG: await this.jewelry.metalWeightEstimate({ id: design.id, itemTypeId: design.itemType.id, parameters: design.parameters }),
     };
   }
 
@@ -533,6 +539,9 @@ export class AtelierService {
             status: true,
             publishedAt: true,
             expiresAt: true,
+            // The spec card's version and date (the client's images, §5).
+            version: true,
+            createdAt: true,
             itemType: true,
           },
         },
@@ -555,6 +564,11 @@ export class AtelierService {
     const design = {
       ...withDesignPreview(request.design, this.access),
       inspirationUrl: await inspirationUrlFor(this.prisma, this.access, request.design),
+      metalWeightEstimateG: await this.jewelry.metalWeightEstimate({
+        id: request.design.id,
+        itemTypeId: request.design.itemType.id,
+        parameters: request.design.parameters,
+      }),
     };
 
     // Competing jewelers see neither each other's prices nor who else received the request; the

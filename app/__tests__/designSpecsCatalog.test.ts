@@ -1,4 +1,6 @@
-import { specsFromParameters } from '../src/lib/designSpecs'
+import { specsFromDesign, specsFromParameters } from '../src/lib/designSpecs'
+import { designSpecRows } from '../src/lib/jewelerOrders'
+import type { DesignDetail } from '../src/types/api'
 
 /** What the jeweler reads: every choice of the client catalogue, in Hebrew, with where it goes. */
 describe('design specification with the client catalogue', () => {
@@ -127,5 +129,60 @@ describe('design specification with the client catalogue', () => {
       const value = rows({ metal })
       expect([value['פרופיל'], value['סוגר'], value['שרשרת']]).toEqual([undefined, undefined, undefined])
     }
+  })
+})
+
+/** The client's jeweler spec card (images, §5): what identifies the design, and its stones counted. */
+describe('specsFromDesign: the spec card of the client images (§5)', () => {
+  const design = (extra: Record<string, unknown> = {}) =>
+    ({
+      id: '3f2a9c1e-77b0-4d2e-9a51-0c4f2b6d8e11',
+      version: 4,
+      createdAt: '2026-12-09T18:33:20.000Z',
+      itemType: { id: 't', code: 'RING', labelHe: 'טבעת', labelEn: 'Ring' },
+      parameters: { metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K' } },
+      ...extra,
+    }) as unknown as DesignDetail
+  const byLabel = (rows: Array<{ label: string; value: string }>) => Object.fromEntries(rows.map((row) => [row.label, row.value]))
+
+  it('the design number, its version and the day it was made come first', () => {
+    const rows = specsFromDesign(design())
+    expect(rows.slice(0, 3)).toEqual([
+      { label: 'מספר עיצוב', value: 'MJ-3F2A9C1E' },
+      { label: 'גרסת עיצוב', value: '4' },
+      { label: 'תאריך יצירה', value: '09.12.2026' },
+    ])
+  })
+
+  it('the stones counted: the stones chosen, and a band of stones as its own', () => {
+    const stones = [{ stoneCode: 'DIAMOND' }, { stoneCode: 'RUBY' }, { stoneCode: 'RUBY' }]
+    expect(byLabel(specsFromDesign(design({ parameters: { stones } })))['כמות אבנים']).toBe('3')
+    expect(byLabel(specsFromDesign(design({ parameters: { stones, setting: { band: { settingCode: 'PAVE', stoneCode: 'DIAMOND' } } } })))['כמות אבנים']).toBe(
+      '3 + שורת אבנים בטבעת',
+    )
+    expect(byLabel(specsFromDesign(design()))['כמות אבנים']).toBeUndefined()
+  })
+
+  it("the metal's estimated weight, where the server could work it out", () => {
+    expect(byLabel(specsFromDesign(design({ metalWeightEstimateG: 3.2 })))['משקל מתכת משוער']).toBe('כ-3.2 גרם')
+    expect(byLabel(specsFromDesign(design({ metalWeightEstimateG: null })))['משקל מתכת משוער']).toBeUndefined()
+    expect(byLabel(specsFromDesign(design()))['משקל מתכת משוער']).toBeUndefined()
+  })
+
+  it('the jeweler reads the same number, version and date', () => {
+    const rows = designSpecRows({
+      id: '3f2a9c1e-77b0-4d2e-9a51-0c4f2b6d8e11',
+      version: 2,
+      createdAt: '2026-12-09T18:33:20.000Z',
+      parameters: { metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K' } },
+      metalWeightEstimateG: 2.4,
+    })
+    expect(rows.slice(0, 3).map((row) => row.value)).toEqual(['MJ-3F2A9C1E', '2', '09.12.2026'])
+    expect(rows.find((row) => row.label === 'משקל מתכת משוער')?.value).toBe('כ-2.4 גרם')
+  })
+
+  it('a design without its id or date (a jeweler’s copy): no number or date row', () => {
+    const rows = byLabel(specsFromDesign(design({ id: undefined, createdAt: undefined, version: undefined })))
+    expect([rows['מספר עיצוב'], rows['גרסת עיצוב'], rows['תאריך יצירה']]).toEqual([undefined, undefined, undefined])
   })
 })

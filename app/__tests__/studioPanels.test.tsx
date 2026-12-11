@@ -813,9 +813,15 @@ describe('the gold tab (notes of 7.12: 3, 6, 11)', () => {
       'פורצטינה', 'רולו', 'ונציה', 'ספיגה – שיבולת', 'סינגפור', 'חבל', 'מסובבת', 'גורמט', 'פיגארו', 'מהדקים', 'נחש', 'כדורים',
       'קובנית', 'עצם דג', 'עוגן', 'פופקורן', 'ביזנטית', 'פרנקו', 'אומגה שטוחה', 'זנב שועל', 'חוליות וכדוריות',
     ])
-    // Until another is chosen: today's chain, a cable 3.1 mm wide and 0.8 mm thick, in the cable's ranges.
-    expect(sliderProps(plain, 'רוחב השרשרת')).toMatchObject({ min: 0.8, max: 5, value: 3.1 })
-    expect(sliderProps(plain, 'עובי השרשרת')).toMatchObject({ min: 0.5, max: 3, value: 0.8 })
+    // Until a chain is chosen the piece keeps today's chain: no chain of the table is marked, and no
+    // size can be moved (a slider would save a chain of the table, drawn otherwise).
+    const chipsOf = (tree: ReactTestRenderer) =>
+      tree.root.findAll((node) => Array.isArray(node.props.items) && node.props.items.some((item: { id: string }) => item.id === 'CURB'))[0].props
+        .items as Array<{ selected?: boolean }>
+    expect(chipsOf(plain).some((item) => item.selected)).toBe(false)
+    expect(() => sliderProps(plain, 'רוחב השרשרת')).toThrow()
+    expect(() => sliderProps(plain, 'עובי השרשרת')).toThrow()
+    expect(has(plain, 'בחרו סוג שרשרת כדי לקבוע את הרוחב והעובי')).toBe(true)
 
     const curb: StudioMetal = { ...metal, chain: { styleCode: 'CURB', widthMm: 4, thicknessMm: 1.5 } }
     const onChange = jest.fn()

@@ -191,6 +191,11 @@ export function elementOfTriangle(ranges: ElementRange[] | undefined, triangle: 
 export interface JewelryModel {
   spec: JewelrySpec;
   parts: JewelryPart[];
+  /**
+   * The length (mm) of a chain of links, strands or balls drawn as its smooth cord because it is
+   * too fine to draw link by link within today's weight: its metal is less than the cord's.
+   */
+  chainAsCordMm?: number;
 }
 
 /** Display colours (sRGB), shared by the studio swatches, the 3D viewer and rendered pictures. */
@@ -1747,34 +1752,47 @@ function footOf(h: HeadInput, dir: Vec3, reach: number, wire: number): Vec3 {
 }
 
 /** Prongs from the base to over the girdle; `cross` turns their bases (a trellis), `peg` joins them in one post. */
-function prongSet(h: HeadInput, opts: { cross?: boolean; peg?: boolean } = {}): number {
+function prongSet(h: HeadInput, opts: { cross?: boolean; peg?: boolean; double?: boolean; claw?: boolean; vee?: boolean } = {}): number {
   const { metal, frame, outline, size, baseDepth, prongs } = h;
   const { crown, pavilion } = cutProfile(h.shape, size);
   const wire = prongWire(size);
   const below = Math.max(pavilion, size * 0.25);
+  // Each prong a pair side by side (double prong, double claw), or a V of two wires from one foot
+  // (the client's setting sheet, 11.12): `spread` turns them apart round the stone.
+  const wires = opts.double || opts.vee ? [-1, 1] : [0];
   for (let k = 0; k < prongs; k++) {
-    const a = (k / prongs) * Math.PI * 2 + Math.PI / prongs;
-    const reach = outlineReach(outline, a);
-    const dir: Vec3 = [Math.cos(a), 0, Math.sin(a)];
-    const baseAngle = opts.cross ? a + Math.PI / prongs : a;
-    const baseDir: Vec3 = [Math.cos(baseAngle), 0, Math.sin(baseAngle)];
-    const base: Vec3 = opts.peg ? [0, -baseDepth, 0] : footOf(h, baseDir, reach, wire);
-    let middle: Vec3 = add([0, -below * 0.6, 0], scale(opts.cross ? norm(add(dir, baseDir)) : dir, reach * 0.55));
-    if (h.onBand && !opts.peg) {
-      // Straight up from the band beside the stone, within the band's width.
-      const limit = Math.max(0, h.onBand.halfWidth - wire);
-      const m = add([0, -baseDepth * 0.45, 0], scale(dir, reach * 0.95));
-      middle = [m[0], m[1], clamp(m[2], -limit, limit)];
+    const centre = (k / prongs) * Math.PI * 2 + Math.PI / prongs;
+    // Measured at the prong itself: on a long stone (marquise, emerald) its reach differs round it.
+    const spread = opts.vee ? 0.22 : opts.double ? (wire * 1.25) / Math.max(outlineReach(outline, centre), 0.5) : 0;
+    for (const side of wires) {
+      const a = centre + side * spread;
+      const reach = outlineReach(outline, a);
+      const dir: Vec3 = [Math.cos(a), 0, Math.sin(a)];
+      // A V's two wires rise from the one foot of its prong.
+      const baseAngle = opts.cross ? a + Math.PI / prongs : opts.vee ? centre : a;
+      const baseDir: Vec3 = [Math.cos(baseAngle), 0, Math.sin(baseAngle)];
+      const base: Vec3 = opts.peg ? [0, -baseDepth, 0] : footOf(h, baseDir, reach, wire);
+      let middle: Vec3 = add([0, -below * 0.6, 0], scale(opts.cross ? norm(add(dir, baseDir)) : dir, reach * 0.55));
+      if (h.onBand && !opts.peg) {
+        // Straight up from the band beside the stone, within the band's width.
+        const limit = Math.max(0, h.onBand.halfWidth - wire);
+        const m = add([0, -baseDepth * 0.45, 0], scale(dir, reach * 0.95));
+        middle = [m[0], m[1], clamp(m[2], -limit, limit)];
+      }
+      const control: Vec3[] = [
+        base,
+        middle,
+        add([0, 0, 0], scale(dir, reach + wire * 0.6)),
+        add([0, crown * 0.45, 0], scale(dir, reach * 0.93)),
+      ];
+      // A claw's tip bends in over the crown, pointed (no bead).
+      if (opts.claw) control.push(add([0, crown * 0.75, 0], scale(dir, reach * 0.82)));
+      // A pair's wires are finer, drawn with fewer points: a head weighs about as much as a basket.
+      const paired = opts.double || opts.vee;
+      const path = smoothPath(control, paired ? 3 : 6).map((p) => toWorld(frame, p));
+      tube(metal, path, paired ? wire * 0.8 : wire, paired ? 6 : 10, false);
+      if (!opts.claw) sphere(metal, path[path.length - 1], wire * (paired ? 0.9 : 1.1), paired ? 8 : 10);
     }
-    const control: Vec3[] = [
-      base,
-      middle,
-      add([0, 0, 0], scale(dir, reach + wire * 0.6)),
-      add([0, crown * 0.45, 0], scale(dir, reach * 0.93)),
-    ];
-    const path = smoothPath(control, 6).map((p) => toWorld(frame, p));
-    tube(metal, path, wire, 10, false);
-    sphere(metal, path[path.length - 1], wire * 1.1, 10);
   }
   if (opts.peg) tube(metal, [toWorld(frame, [0, -baseDepth - wire, 0]), toWorld(frame, [0, -below * 0.7, 0])], wire * 1.5, 12, false);
   return wire;
@@ -1972,6 +1990,25 @@ function buildHead(code: string, h: HeadInput): void {
       const f = frameFromUp(toWorld(h.frame, [0, -below * 0.55, reachZ * 0.62]), h.frame.z, h.frame.y);
       gem(h.accent, f, 'ROUND', accent);
       torus(h.metal, toWorld(f, [0, 0, 0]), f.x, f.z, accent / 2 + 0.14, 0.2, 20);
+      return;
+    }
+    case 'DOUBLE_PRONG': {
+      // Each prong a pair, held by two gallery rails as a basket's.
+      const wire = prongSet(h, { double: true });
+      rail(h, -below * 0.5, 0.6, wire * 0.8);
+      rail(h, -below * 0.15, 0.82, wire * 0.65);
+      return;
+    }
+    case 'DOUBLE_CLAW_PRONG': {
+      // Pairs of pointed claws bent over the crown, one rail.
+      const wire = prongSet(h, { double: true, claw: true });
+      rail(h, -below * 0.4, 0.7, wire * 0.75);
+      return;
+    }
+    case 'V_PRONG': {
+      // Each prong a V hugging the stone's corner, from one foot.
+      const wire = prongSet(h, { vee: true });
+      rail(h, -below * 0.45, 0.66, wire * 0.75);
       return;
     }
     default: {
@@ -2346,6 +2383,8 @@ function nestOnBand(set: PartSet, spec: JewelrySpec, host: number, hostSize: num
 
 class PartSet {
   metal = new MeshBuilder();
+  /** A chain drawn as its cord (too fine for its links): its length, for the metal's weight. */
+  chainAsCordMm: number | null = null;
   private stones = new Map<string, { mesh: MeshBuilder; color: string; opaque: boolean; kind: string }>();
   private ranges: ElementRange[] = [];
   private metalStoneRanges: ElementRange[] = [];
@@ -2954,9 +2993,17 @@ function alongClosed(points: Vec3[], i: number): { tangent: Vec3; inPlane: Vec3 
  * as it always was; a chain of the client's table (11.12) is as wide as chosen seen from above and
  * as thick as chosen seen from the side (its height, not its wire's). No chain weighs more
  * triangles a mm than today's: a chain too fine for its links to be drawn within that is drawn as
- * the cord it looks like. Returns the links' centres.
+ * the cord it looks like (`asCord`). Returns the links' centres.
  */
-function chain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, spec: JewelrySpec['chain']): Vec3[] {
+function chain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, spec: JewelrySpec['chain']): { points: Vec3[]; asCord: boolean } {
+  const w = spec.widthMm;
+  const t = spec.thicknessMm;
+  const drawn = chainOfStyle(metal, curve, lengthMm, spec);
+  return drawn ? { points: drawn, asCord: false } : { points: cordChain(metal, curve, lengthMm, w, t, 2, 12), asCord: true };
+}
+
+/** A chain in its style, or null when it is too fine to draw within today's weight. */
+function chainOfStyle(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, spec: JewelrySpec['chain']): Vec3[] | null {
   const w = spec.widthMm;
   const t = spec.thicknessMm;
   const budget = CHAIN_QUADS_PER_MM * lengthMm;
@@ -3065,7 +3112,7 @@ interface LinkPlan {
  * from the chain's, its wire an oval, so that link by link the chain spans `w` seen from above and
  * `t` from the side (the tilt is kept small enough for that).
  */
-function linkChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, w: number, t: number, plan: LinkPlan, budget: number): Vec3[] {
+function linkChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, w: number, t: number, plan: LinkPlan, budget: number): Vec3[] | null {
   const linkW = w * (plan.scale ?? 1);
   const linkT = plan.ballEvery ? Math.min(t, linkW) : t;
   const wireIn = linkW * (plan.wire ?? 0.22);
@@ -3076,10 +3123,13 @@ function linkChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: num
   const ballQuads = 8 * 4;
   const barQuads = plan.bar ? 4 + 2 : 0;
   const perLink = (budget - balls * ballQuads) / count - barQuads;
-  const radial = perLink >= 12 * 6 ? 6 : 4;
-  const around = plan.square ? 8 : Math.min(16, Math.floor(perLink / radial));
+  // As fine a link as the budget allows: 6, 4 or 3 sides round its wire; a square link's corners cut
+  // (8 points) or plain (4).
+  // (A plain square link keeps 4 sides round its wire: with 3 it would not stand as thick as chosen.)
+  const radial = perLink >= 12 * 6 ? 6 : perLink >= 6 * 4 || (plan.square && perLink >= 4 * 4) ? 4 : 3;
+  const around = plan.square ? (perLink >= 8 * radial ? 8 : 4) : Math.min(16, Math.floor(perLink / radial));
   // Too fine for its links within today's weight: the cord it looks like.
-  if (around * radial > perLink || around < 6) return cordChain(metal, curve, lengthMm, w, t, 2, 12);
+  if (around * radial > perLink || (!plan.square && around < 6)) return null;
   // The tilt θ and the link's outer half width B and wire height h from the side, such that
   // 2B·cosθ + h·sinθ = width and 2B·sinθ + h·cosθ = thickness: θ small enough for both to be
   // positive (a chain thicker than wide has tall wire), at most 30°.
@@ -3099,7 +3149,8 @@ function linkChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: num
     const path: Vec3[] = [];
     if (plan.square) {
       const k = 0.6;
-      const corners: Array<[number, number]> = [[1, k], [k, 1], [-k, 1], [-1, k], [-1, -k], [-k, -1], [k, -1], [1, -k]];
+      const corners: Array<[number, number]> =
+        around === 8 ? [[1, k], [k, 1], [-k, 1], [-1, k], [-1, -k], [-k, -1], [k, -1], [1, -k]] : [[1, 1], [-1, 1], [-1, -1], [1, -1]];
       corners.forEach(([x, y]) => path.push(add(p, add(scale(tangent, x * a), scale(side, y * b)))));
     } else {
       for (let s = 0; s < around; s++) {
@@ -3146,14 +3197,23 @@ function ovalLoop(mesh: MeshBuilder, path: Vec3[], normal: Vec3, across: number,
  * every `turnWidths` widths: as wide and as thick as chosen. Too fine to be drawn within today's
  * weight: the cord it looks like.
  */
-function strandChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, w: number, t: number, count: number, turnWidths: number, budget: number): Vec3[] {
+function strandChain(
+  metal: MeshBuilder,
+  curve: (u: number) => Vec3,
+  lengthMm: number,
+  w: number,
+  t: number,
+  count: number,
+  turnWidths: number,
+  budget: number,
+): Vec3[] | null {
   const twist = w * turnWidths;
   const turns = Math.max(6, Math.round(lengthMm / twist));
   // Points a turn and round each strand: as many as the budget allows, 6 to 12 a turn, 6 or 4 round.
-  const radial = Math.floor(budget / (turns * count * 6)) >= 6 ? 6 : 4;
+  const radial = Math.floor(budget / (turns * count * 6)) >= 6 ? 6 : Math.floor(budget / (turns * count * 4)) >= 6 ? 4 : 3;
   const perTurn = Math.min(12, Math.floor(budget / (turns * count * radial)));
-  // Too fine: the cord it looks like, its edge as many sides as it has strands (no two alike).
-  if (perTurn < 6) return cordChain(metal, curve, lengthMm, w, t, 2, 8 + count);
+  // Too fine: the cord it looks like.
+  if (perTurn < 6) return null;
   const strand = Math.min(w, t) * (count <= 2 ? 0.55 : 1.3 / count);
   const across = (w - strand) / 2;
   const up = (t - strand) / 2;
@@ -3201,13 +3261,13 @@ function cordChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: num
 }
 
 /** A ball chain: balls as wide and as thick as chosen on a fine wire, their centres 1.3 widths apart. */
-function ballChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, w: number, t: number, budget: number): Vec3[] {
+function ballChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: number, w: number, t: number, budget: number): Vec3[] | null {
   const { points } = resampleClosed(curve, Math.max(12, Math.round(lengthMm / (w * 1.3))));
   const wireQuads = points.length * 2 * 4;
   // As fine a ball as the budget allows: 6 to 10 points round it.
   const perBall = (budget - wireQuads) / points.length;
   const segments = [10, 8, 6].find((s) => s * Math.round(s / 2) <= perBall);
-  if (!segments) return cordChain(metal, curve, lengthMm, w, t, 2, 12);
+  if (!segments) return null;
   points.forEach((p, i) => {
     const { tangent, inPlane } = alongClosed(points, i);
     ellipsoid(metal, p, [tangent, inPlane, [0, 0, 1]], [w / 2, w / 2, t / 2], segments);
@@ -3415,7 +3475,7 @@ function charm(set: PartSet, element: ElementSpec, anchor: Vec3, down: Vec3, siz
 }
 
 function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3, lengthMm: number, bottom: Vec3, top: Vec3, centre: Vec3): void {
-  chain(set.metal, curve, lengthMm, spec.chain);
+  if (chain(set.metal, curve, lengthMm, spec.chain).asCord) set.chainAsCordMm = lengthMm;
   chainClasp(set.metal, spec.clasp, top);
 
   const pointAt = (angle: number) => {
@@ -3701,7 +3761,9 @@ export function buildJewelry(spec: JewelrySpec): JewelryModel {
   else if (spec.itemType === 'BRACELET') buildBracelet(spec, set);
   else if (spec.itemType === 'EARRINGS') buildEarrings(spec, set);
   else buildRing(spec, set);
-  return { spec, parts: set.parts(spec.metalCode) };
+  const model: JewelryModel = { spec, parts: set.parts(spec.metalCode) };
+  if (set.chainAsCordMm !== null) model.chainAsCordMm = set.chainAsCordMm;
+  return model;
 }
 
 /** Axis-aligned bounds of a model. */

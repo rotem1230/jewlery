@@ -90,6 +90,34 @@ export function specsFromParameters(
   return rows
 }
 
+/** "MJ-3F2A9C1E": a design's number, short enough to read out (its id's first part). */
+export function designNumber(id: unknown): string | null {
+  return typeof id === 'string' && /^[0-9a-f]{8}-/i.test(id) ? `MJ-${id.slice(0, 8).toUpperCase()}` : null
+}
+
+/** The design's number, version and the day it was made (dd.mm.yyyy), those it has. */
+function identityRows(design: Partial<DesignDetail>): SpecRow[] {
+  const rows: SpecRow[] = []
+  const number = designNumber(design.id)
+  if (number) rows.push({ label: 'מספר עיצוב', value: number })
+  if (typeof design.version === 'number') rows.push({ label: 'גרסת עיצוב', value: String(design.version) })
+  const made = typeof design.createdAt === 'string' ? new Date(design.createdAt) : null
+  if (made && !Number.isNaN(made.getTime())) {
+    const two = (n: number) => String(n).padStart(2, '0')
+    rows.push({ label: 'תאריך יצירה', value: `${two(made.getDate())}.${two(made.getMonth() + 1)}.${made.getFullYear()}` })
+  }
+  return rows
+}
+
+/** "3", or "3 + שורת אבנים בטבעת": the stones chosen, and a ring's band of stones as its own. */
+function stoneCountText(parameters: Record<string, unknown> | null | undefined): string | null {
+  const stones = Array.isArray(parameters?.stones) ? parameters.stones.filter((stone) => asRecord(stone)).length : 0
+  const band = asRecord(asRecord(parameters?.setting)?.band)
+  if (!stones && !band) return null
+  if (!band) return String(stones)
+  return stones ? `${stones} + שורת אבנים בטבעת` : 'שורת אבנים בטבעת'
+}
+
 /** "זהב צהוב 14K": the metal of a design, named. */
 export function metalLabel(parameters: Record<string, unknown> | null | undefined): string | null {
   const metal = asRecord(parameters?.metal)
@@ -204,7 +232,18 @@ function elementTextOf(element: Record<string, unknown>, hostName: (index: numbe
 
 export function specsFromDesign(design: DesignDetail): SpecRow[] {
   const itemLabel = design.itemType?.labelHe ?? design.itemType?.code ?? null
-  const rows = specsFromParameters(design.parameters, itemLabel, design.itemType?.code ?? null)
+  // The client's spec card (images, §5): the design's number, version and the day it was made first.
+  const rows: SpecRow[] = [...identityRows(design), ...specsFromParameters(design.parameters, itemLabel, design.itemType?.code ?? null)]
+  const weight = design.metalWeightEstimateG
+  if (typeof weight === 'number' && weight > 0) {
+    const at = rows.findIndex((row) => row.label === 'מתכת')
+    rows.splice(at >= 0 ? at + 1 : rows.length, 0, { label: 'משקל מתכת משוער', value: `כ-${weight} גרם` })
+  }
+  const count = stoneCountText(design.parameters)
+  if (count) {
+    const at = rows.findIndex((row) => row.label === 'אבנים')
+    rows.splice(at >= 0 ? at : rows.length, 0, { label: 'כמות אבנים', value: count })
+  }
   const jewelerNotes = str(design.jewelerNotes)
   if (jewelerNotes) rows.push({ label: 'הערות לצורף', value: jewelerNotes, fullWidth: true })
   return rows

@@ -1,4 +1,4 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Image, Pressable, ScrollView, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native'
 import { colors } from '@/src/theme/tokens'
 
 export type StudioChipItem = {
@@ -6,6 +6,9 @@ export type StudioChipItem = {
   label: string
   selected?: boolean
   swatch?: string
+  /** A small picture before the label (a stone's photo), and its test id. */
+  image?: ImageSourcePropType | null
+  imageTestID?: string
 }
 
 type StudioChipsProps = {
@@ -25,7 +28,11 @@ export function StudioChips({ items, onSelect, disabled, wrap = false }: StudioC
           disabled={disabled}
           style={[styles.chip, item.selected && styles.chipOn, disabled && styles.chipOff]}
         >
-          {item.swatch ? <View style={[styles.swatch, { backgroundColor: item.swatch }]} /> : null}
+          {item.image ? (
+            <Image source={item.image} style={styles.image} testID={item.imageTestID} accessibilityIgnoresInvertColors />
+          ) : item.swatch ? (
+            <View style={[styles.swatch, { backgroundColor: item.swatch }]} />
+          ) : null}
           <Text style={[styles.label, item.selected && styles.labelOn]}>{item.label}</Text>
         </Pressable>
       ))}
@@ -76,6 +83,11 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     borderColor: colors.borderSubtle,
+  },
+  image: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
   },
   label: {
     fontFamily: 'Heebo',

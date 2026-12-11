@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native'
 import { StudioChips } from '@/src/components/studio/StudioChips'
 import { StudioColorGrid } from '@/src/components/studio/StudioColorGrid'
 import { StudioPlacementControls } from '@/src/components/studio/StudioPlacementControls'
@@ -31,6 +31,7 @@ import {
   type StudioPlacement,
   type StudioStone,
 } from '@/src/lib/studioParams'
+import { stonePhoto } from '@/src/lib/stonePhotos'
 import { useTranslation } from '@/src/i18n'
 import { colors } from '@/src/theme/tokens'
 
@@ -144,7 +145,17 @@ export function StudioStonePanel({
       {adding ? (
         <>
           {stones.length > 0 ? <Text style={styles.info}>{t('studioStoneAddHint')}</Text> : null}
-          <StudioChips wrap items={catalog.map((stone) => ({ id: stone.code, label: en ? stone.nameEn : stone.nameHe }))} onSelect={add} />
+          <StudioChips
+            wrap
+            items={catalog.map((stone) => ({
+              id: stone.code,
+              label: en ? stone.nameEn : stone.nameHe,
+              // The client's stone pictures (11.12).
+              image: stonePhoto(stone.code)?.thumb,
+              imageTestID: `stone-thumb-${stone.code}`,
+            }))}
+            onSelect={add}
+          />
         </>
       ) : null}
 
@@ -242,6 +253,8 @@ function StoneEditor({
   const { t, locale } = useTranslation()
   const en = locale === 'en'
   const def = stoneDef(stone.stoneCode)
+  // Three views of the stone (the client's stone pictures, 11.12), where she sent them.
+  const photo = stonePhoto(stone.stoneCode)
   const range = stoneSizeRange(stone.stoneCode, stone.cutCode)
   const size = stone.sizeMm ?? Math.min(range.max, Math.max(range.min, index === 0 ? 5 : 2.5))
   const mm = t('studioMm')
@@ -274,6 +287,16 @@ function StoneEditor({
         </View>
         <Text style={styles.section}>{t('studioStoneKind')}</Text>
       </View>
+      {photo ? (
+        <Image
+          source={photo.strip}
+          style={styles.photo}
+          resizeMode="contain"
+          testID="stone-photo"
+          accessibilityLabel={def ? (en ? def.nameEn : def.nameHe) : stone.stoneCode}
+          accessibilityIgnoresInvertColors
+        />
+      ) : null}
       <StudioChips
         items={catalog.map((item) => ({ ...item, selected: item.id === stone.stoneCode }))}
         onSelect={(code) => onChange(withStoneCode(stone, code))}
@@ -338,6 +361,12 @@ function StoneEditor({
 
 const styles = StyleSheet.create({
   root: { gap: 10 },
+  photo: {
+    width: '100%',
+    height: 110,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+  },
   bandSection: {
     gap: 8,
     marginTop: 6,

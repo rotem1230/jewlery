@@ -22,6 +22,7 @@ import { StateMachineService } from '../common/state-machine/state-machine.servi
 import { PrismaService } from '../database/prisma.service';
 import { stableJson } from './design-fingerprint';
 import { DesignPreviewService } from './design-preview.service';
+import { JewelryRenderService } from '../jewelry/jewelry-render.service';
 import { UploadAccessService } from '../uploads/upload-access.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { WizardEngineService } from '../wizard/wizard-engine.service';
@@ -57,7 +58,9 @@ export class DesignsService {
     private readonly uploads: UploadsService,
     private readonly access: UploadAccessService,
     private readonly previews: DesignPreviewService,
+    private readonly jewelry: JewelryRenderService,
   ) {}
+
 
   private assertOwnerOrAdmin(design: { ownerUserId: string }, user: User): void {
     if (design.ownerUserId !== user.id && !user.roles.includes(UserRole.ADMIN)) {
@@ -314,6 +317,7 @@ export class DesignsService {
       quoteCount: _count.quotes,
       completedBy: this.completedBy(completedBy),
       versions,
+      metalWeightEstimateG: await this.jewelry.metalWeightEstimate(design),
     };
   }
 

@@ -174,7 +174,7 @@ describe('the client catalogue in the geometry', () => {
 
   it('every head of the client pictures holds the centre stone with its own metal', () => {
     const heads = SETTINGS.filter((s) => s.kind === 'HEAD');
-    expect(heads).toHaveLength(11);
+    expect(heads).toHaveLength(14);
     const plain = triangles(ring({}), 'metal');
     const counts = heads.map((h) => {
       const model = ring({ stones: [{ stoneCode: 'DIAMOND', sizeMm: 6 }], setting: { headCode: h.code } });

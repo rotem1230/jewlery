@@ -331,6 +331,8 @@ export type DesignDetail = DesignListItem & {
   lockedFields?: string[]
   lockedAt?: string | null
   versions?: Array<{ id: string; versionNumber: number; status: string; createdAt: string }>
+  /** The metal's estimated weight in grams (from the 3D model), or null when it cannot be worked out. */
+  metalWeightEstimateG?: number | null
 }
 
 export type SettingItem = {

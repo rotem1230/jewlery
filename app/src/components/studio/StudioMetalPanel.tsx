@@ -36,14 +36,18 @@ export function StudioMetalPanel({ metals, itemType, earringStyle, value, onChan
   const chained = itemType === 'NECKLACE' || itemType === 'BRACELET'
   const clasps = claspsFor(itemType, earringStyle ?? undefined)
   const clasp = value.claspCode ?? (chained ? 'SPRING_RING' : null)
-  const chain = value.chain ?? TODAYS_CHAIN
-  const chainStyle = chainStyleDef(chain.styleCode) ?? chainStyleDef('CABLE')!
+  // Until a chain of the client's table is chosen the piece keeps today's chain: none is marked and
+  // its sizes are not offered (moving one would save a chain of the table, drawn otherwise).
+  const chain = value.chain ?? null
+  const chainStyle = chain ? chainStyleDef(chain.styleCode) ?? chainStyleDef('CABLE')! : null
   const setChain = (sizes: { widthMm?: number; thicknessMm?: number }) =>
-    onChange({ ...value, chain: chainForStyle(chainStyle.code, { ...chain, ...sizes }) })
-  const advice = chained ? chainAdvice(itemType, chainStyle.code, carriesPendant) : null
+    chain && chainStyle ? onChange({ ...value, chain: chainForStyle(chainStyle.code, { ...chain, ...sizes }) }) : undefined
+  const advice = chained ? chainAdvice(itemType, chainStyle?.code ?? TODAYS_CHAIN.styleCode, carriesPendant, locale === 'en' ? 'en' : 'he') : null
   // The client's tables (11.12): what the clasp or back chosen suits, and its size.
   const claspDef = CLASPS.find((item) => item.code === clasp && clasps.includes(item.code))
-  const claspNote = claspDef ? `מתאים ל: ${claspDef.useHe} · ${claspDef.sizeMm.min}–${claspDef.sizeMm.max} ${t('studioMm')}` : null
+  const claspSize = claspDef ? `${claspDef.sizeMm.min}–${claspDef.sizeMm.max} ${t('studioMm')}` : null
+  // Its use is in the table's Hebrew only: in English, its size alone.
+  const claspNote = claspDef ? (locale === 'en' ? claspSize : `מתאים ל: ${claspDef.useHe} · ${claspSize}`) : null
 
   return (
     <View style={styles.root}>
@@ -124,7 +128,7 @@ export function StudioMetalPanel({ metals, itemType, earringStyle, value, onChan
           <StudioChips
             disabled={disabled}
             wrap
-            items={OFFERED_CHAINS.map((style) => ({ id: style.code, label: named(style), selected: style.code === chainStyle.code }))}
+            items={OFFERED_CHAINS.map((style) => ({ id: style.code, label: named(style), selected: style.code === chainStyle?.code }))}
             onSelect={(styleCode) => onChange({ ...value, chain: chainForStyle(styleCode) })}
           />
           {advice ? (
@@ -132,26 +136,32 @@ export function StudioMetalPanel({ metals, itemType, earringStyle, value, onChan
               {advice}
             </Text>
           ) : null}
-          <StudioSlider
-            label={t('studioChainWidthLabel')}
-            valueLabel={mmText(chain.widthMm, t('studioMm'))}
-            value={chain.widthMm}
-            min={chainStyle.widthMm.min}
-            max={chainStyle.widthMm.max}
-            step={0.1}
-            disabled={disabled}
-            onChange={(widthMm) => setChain({ widthMm })}
-          />
-          <StudioSlider
-            label={t('studioChainThicknessLabel')}
-            valueLabel={mmText(chain.thicknessMm, t('studioMm'))}
-            value={chain.thicknessMm}
-            min={chainStyle.thicknessMm.min}
-            max={chainStyle.thicknessMm.max}
-            step={0.1}
-            disabled={disabled}
-            onChange={(thicknessMm) => setChain({ thicknessMm })}
-          />
+          {chain && chainStyle ? (
+            <>
+              <StudioSlider
+                label={t('studioChainWidthLabel')}
+                valueLabel={mmText(chain.widthMm, t('studioMm'))}
+                value={chain.widthMm}
+                min={chainStyle.widthMm.min}
+                max={chainStyle.widthMm.max}
+                step={0.1}
+                disabled={disabled}
+                onChange={(widthMm) => setChain({ widthMm })}
+              />
+              <StudioSlider
+                label={t('studioChainThicknessLabel')}
+                valueLabel={mmText(chain.thicknessMm, t('studioMm'))}
+                value={chain.thicknessMm}
+                min={chainStyle.thicknessMm.min}
+                max={chainStyle.thicknessMm.max}
+                step={0.1}
+                disabled={disabled}
+                onChange={(thicknessMm) => setChain({ thicknessMm })}
+              />
+            </>
+          ) : (
+            <Text style={styles.advice}>{t('studioChainPickHint')}</Text>
+          )}
         </>
       ) : null}
     </View>

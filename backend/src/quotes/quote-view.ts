@@ -9,6 +9,9 @@ import { UploadAccessService } from '../uploads/upload-access.service';
 export const QUOTE_DESIGN_SELECT = {
   id: true,
   title: true,
+  // The spec card's version and date (the client's images, §5).
+  version: true,
+  createdAt: true,
   thumbnailUploadId: true,
   previewUploadId: true,
   status: true,

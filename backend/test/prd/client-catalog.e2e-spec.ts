@@ -16,13 +16,15 @@ describe('the client catalogue', () => {
     await t.close();
   });
 
-  it('offers her 24 stones (with their cuts), 11 heads, 11 band styles on rings, and 23 elements', async () => {
+  it('offers her 25 stones (with their cuts), 14 heads, 11 band styles on rings, and 23 elements', async () => {
     const stones = (await t.http.get(`${API}/master-data/stones`).expect(200)).body.data as Array<{
       code: string;
       options: Array<{ kind: string; value: string }>;
     }>;
     expect(stones.map((s) => s.code)).toEqual(expect.arrayContaining(['DIAMOND', 'MOISSANITE', 'TANZANITE', 'LAPIS_LAZULI', 'LABRADORITE']));
-    expect(stones).toHaveLength(24);
+    expect(stones).toHaveLength(25);
+    const coral = stones.find((s) => s.code === 'CORAL')!;
+    expect(coral.options.filter((o) => o.kind === 'SHAPE').map((o) => o.value)).toEqual(['CABOCHON', 'CABOCHON_OVAL']);
     const opal = stones.find((s) => s.code === 'OPAL')!;
     expect(opal.options.filter((o) => o.kind === 'SHAPE').map((o) => o.value)).toEqual(['CABOCHON', 'CABOCHON_OVAL']);
 
@@ -32,7 +34,8 @@ describe('the client catalogue', () => {
     }>;
     const codes = settings.map((s) => s.code);
     expect(codes).not.toContain('4_PRONG');
-    expect(codes).toHaveLength(22);
+    expect(codes).toHaveLength(25);
+    expect(codes).toEqual(expect.arrayContaining(['DOUBLE_PRONG', 'DOUBLE_CLAW_PRONG', 'V_PRONG']));
     const pave = settings.find((s) => s.code === 'PAVE')!;
     expect(pave.itemTypes.map((l) => l.itemType.code)).toEqual(['RING']);
 

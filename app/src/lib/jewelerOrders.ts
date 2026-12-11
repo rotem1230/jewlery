@@ -117,16 +117,25 @@ export function orderActions(request: DesignRequest, now: Date = new Date()): Or
 }
 
 type DesignForSpecs = {
+  id?: string
+  version?: number
+  createdAt?: string
   itemType?: ItemType | null
   parameters?: Record<string, unknown> | null
   jewelerNotes?: string | null
+  metalWeightEstimateG?: number | null
 }
 
 /** The full specification of a design: item type, every parameter, and the notes for the jeweler. */
 export function designSpecRows(design: DesignForSpecs | null | undefined): SpecRow[] {
   if (!design) return []
-  // specsFromDesign reads only the item type, the parameters and the jeweler notes.
+  // specsFromDesign reads the design's number, version and date (those sent), the item type, the
+  // parameters and the jeweler notes.
   return specsFromDesign({
+    id: design.id,
+    version: design.version,
+    createdAt: design.createdAt,
+    metalWeightEstimateG: design.metalWeightEstimateG ?? null,
     itemType: design.itemType ?? null,
     parameters: design.parameters ?? {},
     jewelerNotes: design.jewelerNotes ?? null,

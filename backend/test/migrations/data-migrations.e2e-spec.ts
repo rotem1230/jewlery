@@ -690,11 +690,61 @@ describe('data migrations on existing data', () => {
     expect(after.map(({ previewVersion: _v, ...rest }) => rest)).toEqual(before.map(({ previewVersion: _v, ...rest }) => rest));
 
     // Applied again, nothing changes.
-    const migration = readFileSync(join(__dirname, '../../prisma/migrations/20261207120000_preview_v4/migration.sql'), 'utf8');
+    await applyAgain('20261207120000_preview_v4');
+    expect(await rows()).toEqual(after);
+  });
+
+  it("the client's tables of 11.12: three heads on every piece, coral as cabochons; an admin's choice kept", async () => {
+    db = await scratchDatabase('mig_client_tables');
+    db.migrateTo('20261207120000_preview_v4');
+    for (const code of ['RING', 'NECKLACE', 'BRACELET', 'EARRINGS']) {
+      await db.sql.$executeRawUnsafe(`INSERT INTO "item_types" ("id", "code", "labelHe") VALUES ($1::uuid, $2, $2)`, randomUUID(), code);
+    }
+    // A band style already there (the client catalogue's), and an admin who turned it off.
+    await db.sql.$executeRawUnsafe(`UPDATE "settings" SET "isActive" = false WHERE "code" = 'PAVE'`);
+
+    db.migrateTo('20261211120000_client_tables');
+
+    const settings = await db.sql.$queryRawUnsafe<Array<{ code: string; labelHe: string; isActive: boolean; minBandWidthMm: string | null; sortOrder: number }>>(
+      `SELECT "code", "labelHe", "isActive", "minBandWidthMm"::text AS "minBandWidthMm", "sortOrder" FROM "settings" ORDER BY "sortOrder"`,
+    );
+    const heads = settings.filter((s) => ['DOUBLE_PRONG', 'DOUBLE_CLAW_PRONG', 'V_PRONG'].includes(s.code));
+    expect(heads).toEqual([
+      { code: 'DOUBLE_PRONG', labelHe: 'שיניים כפולות (Double-Prong)', isActive: true, minBandWidthMm: '1.80', sortOrder: 12 },
+      { code: 'DOUBLE_CLAW_PRONG', labelHe: 'טפרים כפולים (Double Claw-Prong)', isActive: true, minBandWidthMm: '1.80', sortOrder: 13 },
+      { code: 'V_PRONG', labelHe: 'שן V (V-Prong)', isActive: true, minBandWidthMm: '1.80', sortOrder: 14 },
+    ]);
+    // The band styles come after the heads; the admin's choice stays.
+    expect(settings.find((s) => s.code === 'PAVE')).toMatchObject({ isActive: false, sortOrder: 16 });
+    const links = await db.sql.$queryRawUnsafe<Array<{ setting: string; type: string }>>(
+      `SELECT s."code" AS "setting", t."code" AS "type" FROM "setting_item_types" l
+       JOIN "settings" s ON s."id" = l."settingId" JOIN "item_types" t ON t."id" = l."itemTypeId"`,
+    );
+    expect(links.filter((l) => l.setting === 'V_PRONG').map((l) => l.type).sort()).toEqual(['BRACELET', 'EARRINGS', 'NECKLACE', 'RING']);
+
+    const coral = await db.sql.$queryRawUnsafe<Array<{ nameHe: string; isActive: boolean; sortOrder: number }>>(
+      `SELECT "nameHe", "isActive", "sortOrder" FROM "stones" WHERE "code" = 'CORAL'`,
+    );
+    expect(coral).toEqual([{ nameHe: 'אלמוג', isActive: true, sortOrder: 25 }]);
+    const shapes = await db.sql.$queryRawUnsafe<Array<{ value: string }>>(
+      `SELECT o."value" FROM "stone_options" o JOIN "stones" s ON s."id" = o."stoneId" WHERE s."code" = 'CORAL' AND o."kind" = 'SHAPE' AND o."isActive" ORDER BY o."sortOrder"`,
+    );
+    expect(shapes.map((s) => s.value)).toEqual(['CABOCHON', 'CABOCHON_OVAL']);
+
+    // Applied again, nothing changes (an admin who turns coral off is not overruled either).
+    await db.sql.$executeRawUnsafe(`UPDATE "stones" SET "isActive" = false WHERE "code" = 'CORAL'`);
+    const before = await db.sql.$queryRawUnsafe(`SELECT "code", "isActive", "sortOrder" FROM "settings" ORDER BY "code"`);
+    await applyAgain('20261211120000_client_tables');
+    expect(await db.sql.$queryRawUnsafe(`SELECT "code", "isActive", "sortOrder" FROM "settings" ORDER BY "code"`)).toEqual(before);
+    expect(await db.sql.$queryRawUnsafe(`SELECT "isActive" FROM "stones" WHERE "code" = 'CORAL'`)).toEqual([{ isActive: false }]);
+  });
+
+  /** A migration's statements once more, as if it ran twice. */
+  async function applyAgain(name: string): Promise<void> {
+    const migration = readFileSync(join(__dirname, `../../prisma/migrations/${name}/migration.sql`), 'utf8');
     for (const statement of migration.split(/;\s*\n/)) {
       const sql = statement.replace(/^\s*--.*$/gm, '').trim();
       if (sql && !/^SET LOCAL/i.test(sql)) await db.sql.$executeRawUnsafe(sql);
     }
-    expect(await rows()).toEqual(after);
-  });
+  }
 });

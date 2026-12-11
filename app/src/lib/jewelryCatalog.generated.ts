@@ -486,6 +486,18 @@ export const STONES: readonly StoneDef[] = [
     defaultColor: 'BLACK_DIAMOND', hardness: null, roundCutHe: null, roundCutEn: null, notesHe: null, notesEn: null,
     cabochonOnly: false, opaque: true, specificGravity: 2.7,
   }),
+  stone({
+    // The client's stone pictures (11.12): a red coral cabochon.
+    code: 'CORAL', nameHe: 'אלמוג', nameEn: 'Coral',
+    marketColorsHe: ['אדום אלמוג', 'כתום-סלמון', 'ורוד'],
+    marketColorsEn: ['Coral red', 'Salmon orange', 'Pink'],
+    defaultColor: 'HYACINTH', hardness: '3 - 4',
+    roundCutHe: 'לא קיימת בחיתוך פסטים / קבושון עגול או אובלי',
+    roundCutEn: 'Not available in faceted cut / Round or oval cabochon',
+    notesHe: 'אבן אורגנית אטומה. משובצת כקבושון חלק בלבד, רגישה לחום ולכימיקלים.',
+    notesEn: 'An opaque organic gem. Set only as a smooth cabochon; sensitive to heat and chemicals.',
+    cabochonOnly: true, opaque: true, specificGravity: 2.65,
+  }),
 ];
 
 export function stoneDef(code: unknown): StoneDef | null {
@@ -580,6 +592,7 @@ export const STONE_CHART_COLORS: Readonly<Record<string, readonly string[]>> = {
   LAPIS_LAZULI: ['COBALT', 'DARK_INDIGO'],
   TURQUOISE: ['LIGHT_TURQUOISE', 'CARIBBEAN_BLUE_OPAL', 'BLUE_ZIRCON'],
   LABRADORITE: ['BLACK_DIAMOND', 'MONTANA'],
+  CORAL: ['HYACINTH', 'PADPARADSCHA', 'ROSE_PEACH', 'LIGHT_PEACH'],
 };
 
 /**
@@ -668,7 +681,10 @@ const band = (code: string, labelHe: string, labelEn: string, minRows = 1, maxRo
   code, kind: 'BAND', labelHe, labelEn, minBandWidthMm: null, minRows, maxRows,
 });
 
-/** The setting styles in the client's pictures: 11 centre-stone heads and 11 band styles. */
+/**
+ * The setting styles in the client's pictures: 14 centre-stone heads (the three last of her sheets
+ * of 11.12) and 11 band styles.
+ */
 export const SETTINGS: readonly SettingDef[] = [
   head('BASKET', 'סל (Basket)', 'Basket', 1.5),
   head('PEG_HEAD', 'ראש פג (Peg Head)', 'Peg Head', 1.5),
@@ -681,6 +697,9 @@ export const SETTINGS: readonly SettingDef[] = [
   head('ILLUSION', 'אילוזיה (Illusion)', 'Illusion', 2.0),
   head('CHANNEL', 'תעלה (Channel)', 'Channel', 2.5),
   head('TRELLIS', 'טרליס (Trellis)', 'Trellis', 1.8),
+  head('DOUBLE_PRONG', 'שיניים כפולות (Double-Prong)', 'Double-Prong', 1.8),
+  head('DOUBLE_CLAW_PRONG', 'טפרים כפולים (Double Claw-Prong)', 'Double Claw-Prong', 1.8),
+  head('V_PRONG', 'שן V (V-Prong)', 'V-Prong', 1.8),
   band('BAND_FRENCH_V_SPLIT', 'פרנץ\' V מפוצל (Delicate French V Split)', 'Delicate French V Split'),
   band('PAVE', 'פאווה – 2 שורות ומעלה (Pavé)', 'Pavé (2 or more rows)', 2, 3),
   band('BAND_SURFACE_PRONG', 'שיניים על פני השטח (Surface Prong)', 'Surface Prong'),
@@ -990,10 +1009,10 @@ export interface ClaspDef {
 }
 
 const CHAINED = ['NECKLACE', 'BRACELET'] as const;
-const chainClasp = (code: string, labelHe: string, labelEn: string, useHe: string, min: number, max: number): ClaspDef => ({
+const claspOfChain = (code: string, labelHe: string, labelEn: string, useHe: string, min: number, max: number): ClaspDef => ({
   code, labelHe, labelEn, useHe, sizeMm: { min, max }, itemTypes: CHAINED,
 });
-const studBack = (code: string, labelHe: string, labelEn: string, useHe: string, min: number, max: number): ClaspDef => ({
+const backOfStud = (code: string, labelHe: string, labelEn: string, useHe: string, min: number, max: number): ClaspDef => ({
   code, labelHe, labelEn, useHe, sizeMm: { min, max }, itemTypes: ['EARRINGS'], earringStyle: 'stud',
 });
 
@@ -1002,20 +1021,20 @@ const studBack = (code: string, labelHe: string, labelEn: string, useHe: string,
  * suits and its estimated size. A drop earring hangs on its hook and a ring has none.
  */
 export const CLASPS: readonly ClaspDef[] = [
-  chainClasp('LOBSTER', 'קרבינה', 'Lobster', 'שרשראות וצמידים', 6, 20),
-  chainClasp('SPRING_RING', 'סוגר קפיצי עגול', 'Spring ring', 'שרשראות וצמידים עדינים', 4, 10),
-  chainClasp('OVAL_TRIGGER', 'קרבינה אובלית', 'Oval trigger', 'שרשראות וצמידים', 8, 20),
-  chainClasp('TOGGLE', 'סוגר מוט וטבעת', 'Toggle', 'שרשראות וצמידים דקורטיביים', 8, 25),
-  chainClasp('BOX_SAFETY', 'סוגר קופסה עם אבטחה', 'Box with safety', 'צמידי טניס, שרשראות וצמידים כבדים', 5, 20),
-  chainClasp('FISHHOOK', 'סוגר פנינים', 'Fishhook', 'שרשראות פנינים ואבני חן', 8, 20),
-  studBack('BUTTERFLY', 'סוגר פרפר', 'Butterfly back', 'עגילים צמודים קלים ובינוניים, עגילי יהלומים ואבני חן', 3, 8),
-  studBack('SCREW_BACK', 'סוגר הברגה', 'Screw back', 'עגילי יהלומים, אבנים יקרות ועגילים הדורשים אבטחה נוספת', 4, 8),
-  studBack('LA_POUSETTE', 'סוגר ביטחון בלחיצה', 'La Pousette locking back', 'עגילים יוקרתיים, יהלומים ואבני חן', 5, 9),
-  studBack('COMFORT_DISC', 'סוגר דיסק רחב', 'Comfort disc back', 'עגילים גדולים וכבדים יחסית, לתמיכה באוזן', 6, 12),
-  studBack('FLAT_BACK', 'סוגר שטוח', 'Flat back', 'עגילים צמודים, פירסינג ועגילים לענידה ממושכת', 3, 5),
-  studBack('SILICONE_GOLD', 'סוגר זהב משולב סיליקון', 'Silicone gold back', 'עגילים קלים ובינוניים, לענידה נוחה', 4, 7),
-  studBack('OMEGA_BACK', 'סוגר אומגה', 'Omega back', 'עגילים צמודים גדולים וכבדים, בעלי שטח פנים רחב', 10, 20),
-  studBack('BULLET_CLUTCH', 'סוגר חבית', 'Bullet clutch back', 'עגילים צמודים קלים ובינוניים', 4, 7),
+  claspOfChain('LOBSTER', 'קרבינה', 'Lobster', 'שרשראות וצמידים', 6, 20),
+  claspOfChain('SPRING_RING', 'סוגר קפיצי עגול', 'Spring ring', 'שרשראות וצמידים עדינים', 4, 10),
+  claspOfChain('OVAL_TRIGGER', 'קרבינה אובלית', 'Oval trigger', 'שרשראות וצמידים', 8, 20),
+  claspOfChain('TOGGLE', 'סוגר מוט וטבעת', 'Toggle', 'שרשראות וצמידים דקורטיביים', 8, 25),
+  claspOfChain('BOX_SAFETY', 'סוגר קופסה עם אבטחה', 'Box with safety', 'צמידי טניס, שרשראות וצמידים כבדים', 5, 20),
+  claspOfChain('FISHHOOK', 'סוגר פנינים', 'Fishhook', 'שרשראות פנינים ואבני חן', 8, 20),
+  backOfStud('BUTTERFLY', 'סוגר פרפר', 'Butterfly back', 'עגילים צמודים קלים ובינוניים, עגילי יהלומים ואבני חן', 3, 8),
+  backOfStud('SCREW_BACK', 'סוגר הברגה', 'Screw back', 'עגילי יהלומים, אבנים יקרות ועגילים הדורשים אבטחה נוספת', 4, 8),
+  backOfStud('LA_POUSETTE', 'סוגר ביטחון בלחיצה', 'La Pousette locking back', 'עגילים יוקרתיים, יהלומים ואבני חן', 5, 9),
+  backOfStud('COMFORT_DISC', 'סוגר דיסק רחב', 'Comfort disc back', 'עגילים גדולים וכבדים יחסית, לתמיכה באוזן', 6, 12),
+  backOfStud('FLAT_BACK', 'סוגר שטוח', 'Flat back', 'עגילים צמודים, פירסינג ועגילים לענידה ממושכת', 3, 5),
+  backOfStud('SILICONE_GOLD', 'סוגר זהב משולב סיליקון', 'Silicone gold back', 'עגילים קלים ובינוניים, לענידה נוחה', 4, 7),
+  backOfStud('OMEGA_BACK', 'סוגר אומגה', 'Omega back', 'עגילים צמודים גדולים וכבדים, בעלי שטח פנים רחב', 10, 20),
+  backOfStud('BULLET_CLUTCH', 'סוגר חבית', 'Bullet clutch back', 'עגילים צמודים קלים ובינוניים', 4, 7),
 ];
 
 /** The clasps a piece can take; earrings with no style saved are studs (as the geometry draws them). */
@@ -1056,7 +1075,7 @@ export interface ChainStyleDef {
   priority: 1 | 2;
 }
 
-const chainStyle = (
+const chainStyleOf = (
   code: string,
   labelHe: string,
   labelEn: string,
@@ -1081,27 +1100,27 @@ const chainStyle = (
  * max, default) in mm, how each carries a pendant, whether it makes a bracelet, and its priority.
  */
 export const CHAIN_STYLES: readonly ChainStyleDef[] = [
-  chainStyle('CABLE', 'פורצטינה', 'Cable', [0.8, 5.0, 1.5], [0.5, 3.0, 0.9], 'HIGH', 'YES', 1),
-  chainStyle('ROLO', 'רולו', 'Rolo', [1.0, 6.0, 2.0], [0.8, 5.0, 1.6], 'HIGH', 'YES', 1),
-  chainStyle('BOX', 'ונציה', 'Box', [0.6, 4.0, 1.2], [0.6, 4.0, 1.2], 'HIGH', 'YES', 1),
-  chainStyle('WHEAT', 'ספיגה – שיבולת', 'Wheat', [0.8, 5.0, 1.5], [0.8, 5.0, 1.5], 'HIGH', 'YES', 1),
-  chainStyle('SINGAPORE', 'סינגפור', 'Singapore', [0.8, 4.0, 1.5], [0.6, 3.5, 1.2], 'LIGHT', 'YES', 1),
-  chainStyle('ROPE', 'חבל', 'Rope', [1.0, 8.0, 2.0], [1.0, 8.0, 2.0], 'HIGH', 'YES', 1),
-  chainStyle('TWISTED_CURB', 'מסובבת', 'Twisted Curb', [1.0, 6.0, 2.0], [0.6, 4.0, 1.2], 'GOOD', 'YES', 1),
-  chainStyle('CURB', 'גורמט', 'Curb', [1.0, 12.0, 3.0], [0.4, 5.0, 1.2], 'BY_THICKNESS', 'YES', 1),
-  chainStyle('FIGARO', 'פיגארו', 'Figaro', [1.5, 10.0, 3.0], [0.5, 4.0, 1.2], 'BY_THICKNESS', 'YES', 1),
-  chainStyle('PAPERCLIP', 'מהדקים', 'Paperclip', [1.5, 10.0, 3.0], [0.5, 3.0, 0.9], 'CONDITIONAL', 'YES', 1),
-  chainStyle('CUBAN', 'קובנית', 'Cuban', [2.0, 15.0, 5.0], [1.0, 7.0, 2.5], 'LIMITED', 'YES', 2),
-  chainStyle('SNAKE', 'נחש', 'Snake', [0.8, 5.0, 1.5], [0.8, 5.0, 1.5], 'SUITABLE', 'YES', 1),
-  chainStyle('HERRINGBONE', 'עצם דג', 'Herringbone', [2.0, 10.0, 4.0], [0.3, 1.5, 0.6], 'MOSTLY_NONE', 'YES', 2),
-  chainStyle('MARINER', 'עוגן', 'Mariner', [1.5, 10.0, 3.0], [0.6, 4.0, 1.2], 'CONDITIONAL', 'YES', 2),
-  chainStyle('BALL', 'כדורים', 'Ball', [0.8, 5.0, 1.5], [0.8, 5.0, 1.5], 'LIGHT', 'YES', 1),
-  chainStyle('POPCORN', 'פופקורן', 'Popcorn', [1.0, 6.0, 2.0], [1.0, 6.0, 2.0], 'CONDITIONAL', 'YES', 2),
-  chainStyle('BYZANTINE', 'ביזנטית', 'Byzantine', [2.0, 10.0, 4.0], [1.5, 8.0, 3.0], 'MOSTLY_NONE', 'YES', 2),
-  chainStyle('FRANCO', 'פרנקו', 'Franco', [1.5, 8.0, 3.0], [1.5, 8.0, 3.0], 'GOOD', 'YES', 2),
-  chainStyle('OMEGA', 'אומגה שטוחה', 'Omega', [2.0, 10.0, 4.0], [0.5, 2.0, 0.8], 'SPECIAL', 'LIMITED', 2),
-  chainStyle('FOXTAIL', 'זנב שועל', 'Foxtail', [1.0, 6.0, 2.0], [1.0, 6.0, 2.0], 'GOOD', 'YES', 2),
-  chainStyle('SATELLITE', 'חוליות וכדוריות', 'Satellite', [1.0, 4.0, 2.0], [1.0, 4.0, 2.0], 'CONDITIONAL', 'YES', 2),
+  chainStyleOf('CABLE', 'פורצטינה', 'Cable', [0.8, 5.0, 1.5], [0.5, 3.0, 0.9], 'HIGH', 'YES', 1),
+  chainStyleOf('ROLO', 'רולו', 'Rolo', [1.0, 6.0, 2.0], [0.8, 5.0, 1.6], 'HIGH', 'YES', 1),
+  chainStyleOf('BOX', 'ונציה', 'Box', [0.6, 4.0, 1.2], [0.6, 4.0, 1.2], 'HIGH', 'YES', 1),
+  chainStyleOf('WHEAT', 'ספיגה – שיבולת', 'Wheat', [0.8, 5.0, 1.5], [0.8, 5.0, 1.5], 'HIGH', 'YES', 1),
+  chainStyleOf('SINGAPORE', 'סינגפור', 'Singapore', [0.8, 4.0, 1.5], [0.6, 3.5, 1.2], 'LIGHT', 'YES', 1),
+  chainStyleOf('ROPE', 'חבל', 'Rope', [1.0, 8.0, 2.0], [1.0, 8.0, 2.0], 'HIGH', 'YES', 1),
+  chainStyleOf('TWISTED_CURB', 'מסובבת', 'Twisted Curb', [1.0, 6.0, 2.0], [0.6, 4.0, 1.2], 'GOOD', 'YES', 1),
+  chainStyleOf('CURB', 'גורמט', 'Curb', [1.0, 12.0, 3.0], [0.4, 5.0, 1.2], 'BY_THICKNESS', 'YES', 1),
+  chainStyleOf('FIGARO', 'פיגארו', 'Figaro', [1.5, 10.0, 3.0], [0.5, 4.0, 1.2], 'BY_THICKNESS', 'YES', 1),
+  chainStyleOf('PAPERCLIP', 'מהדקים', 'Paperclip', [1.5, 10.0, 3.0], [0.5, 3.0, 0.9], 'CONDITIONAL', 'YES', 1),
+  chainStyleOf('CUBAN', 'קובנית', 'Cuban', [2.0, 15.0, 5.0], [1.0, 7.0, 2.5], 'LIMITED', 'YES', 2),
+  chainStyleOf('SNAKE', 'נחש', 'Snake', [0.8, 5.0, 1.5], [0.8, 5.0, 1.5], 'SUITABLE', 'YES', 1),
+  chainStyleOf('HERRINGBONE', 'עצם דג', 'Herringbone', [2.0, 10.0, 4.0], [0.3, 1.5, 0.6], 'MOSTLY_NONE', 'YES', 2),
+  chainStyleOf('MARINER', 'עוגן', 'Mariner', [1.5, 10.0, 3.0], [0.6, 4.0, 1.2], 'CONDITIONAL', 'YES', 2),
+  chainStyleOf('BALL', 'כדורים', 'Ball', [0.8, 5.0, 1.5], [0.8, 5.0, 1.5], 'LIGHT', 'YES', 1),
+  chainStyleOf('POPCORN', 'פופקורן', 'Popcorn', [1.0, 6.0, 2.0], [1.0, 6.0, 2.0], 'CONDITIONAL', 'YES', 2),
+  chainStyleOf('BYZANTINE', 'ביזנטית', 'Byzantine', [2.0, 10.0, 4.0], [1.5, 8.0, 3.0], 'MOSTLY_NONE', 'YES', 2),
+  chainStyleOf('FRANCO', 'פרנקו', 'Franco', [1.5, 8.0, 3.0], [1.5, 8.0, 3.0], 'GOOD', 'YES', 2),
+  chainStyleOf('OMEGA', 'אומגה שטוחה', 'Omega', [2.0, 10.0, 4.0], [0.5, 2.0, 0.8], 'SPECIAL', 'LIMITED', 2),
+  chainStyleOf('FOXTAIL', 'זנב שועל', 'Foxtail', [1.0, 6.0, 2.0], [1.0, 6.0, 2.0], 'GOOD', 'YES', 2),
+  chainStyleOf('SATELLITE', 'חוליות וכדוריות', 'Satellite', [1.0, 4.0, 2.0], [1.0, 4.0, 2.0], 'CONDITIONAL', 'YES', 2),
 ];
 
 /** A chain style of the catalogue by its code (any case), or null. */
@@ -1117,9 +1136,10 @@ export function chainStyleDef(code: unknown): ChainStyleDef | null {
  * limited, conditional, special or depends on its thickness; a bracelet on a chain the table limits
  * for bracelets. Null when there is nothing to say.
  */
-export function chainAdvice(itemType: string, styleCode: unknown, carriesPendant: boolean): string | null {
+export function chainAdvice(itemType: string, styleCode: unknown, carriesPendant: boolean, locale: 'he' | 'en' = 'he'): string | null {
   const style = chainStyleDef(styleCode);
   if (!style) return null;
+  if (locale === 'en') return chainAdviceEn(itemType, style, carriesPendant);
   const name = `שרשרת ${style.labelHe}`;
   const check = 'כדאי לבדוק עם צורף.';
   if (itemType === 'BRACELET') return style.bracelet === 'LIMITED' ? `${name} מוגבלת לצמיד. ${check}` : null;
@@ -1137,6 +1157,31 @@ export function chainAdvice(itemType: string, styleCode: unknown, carriesPendant
       return `התאמת ${name} לתליון תלויה בעובי. ${check}`;
     case 'SPECIAL':
       return `${name} מתאימה לתליון ייעודי בלבד. ${check}`;
+    default:
+      return null;
+  }
+}
+
+/** chainAdvice in English. */
+function chainAdviceEn(itemType: string, style: ChainStyleDef, carriesPendant: boolean): string | null {
+  const article = /^[AEIOU]/i.test(style.labelEn) ? 'An' : 'A';
+  const name = `${article} ${style.labelEn} chain`;
+  const check = 'Worth checking with a jeweler.';
+  if (itemType === 'BRACELET') return style.bracelet === 'LIMITED' ? `${name} is limited as a bracelet. ${check}` : null;
+  if (itemType !== 'NECKLACE' || !carriesPendant) return null;
+  switch (style.pendant) {
+    case 'MOSTLY_NONE':
+      return `${name} mostly takes no pendant. ${check}`;
+    case 'LIGHT':
+      return `${name} suits a light pendant only.`;
+    case 'LIMITED':
+      return `${name} carries a pendant only in a limited way. ${check}`;
+    case 'CONDITIONAL':
+      return `${name} carries a pendant only under conditions. ${check}`;
+    case 'BY_THICKNESS':
+      return `How well a ${style.labelEn} chain carries a pendant depends on its thickness. ${check}`;
+    case 'SPECIAL':
+      return `${name} takes a purpose-made pendant only. ${check}`;
     default:
       return null;
   }

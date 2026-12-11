@@ -4,6 +4,7 @@ import {
   CHAIN_STYLES,
   CLASPS,
   CUTS,
+  SETTINGS,
   SHANK_PROFILES,
   STONES,
   STONE_MIN_MM,
@@ -18,10 +19,40 @@ import {
   shankProfileOf,
   stoneClearness,
   stoneMaxMm,
+  stoneDef,
   stoneOptics,
 } from './catalog';
 
 /** The client's notes of 23.11.2026 on the stone tab: colours per stone, more shapes. */
+/** The client's setting sheet (11.12): the heads it shows, the three it added among them. */
+describe("the heads of the client's setting sheets (11.12)", () => {
+  it('14 heads: the 11 of before, then double prong, double claw prong and V prong; the band styles after them', () => {
+    const heads = SETTINGS.filter((s) => s.kind === 'HEAD');
+    expect(heads.map((s) => s.code)).toEqual([
+      'BASKET', 'PEG_HEAD', 'DECORATIVE', 'BEZEL', 'HALF_BEZEL', 'BAR_CHANNEL', 'BRIGHT_CUT', 'BRIDGE_ACCENT', 'ILLUSION', 'CHANNEL', 'TRELLIS',
+      'DOUBLE_PRONG', 'DOUBLE_CLAW_PRONG', 'V_PRONG',
+    ]);
+    expect(heads.slice(11).map((s) => [s.labelHe, s.labelEn, s.minBandWidthMm])).toEqual([
+      ['שיניים כפולות (Double-Prong)', 'Double-Prong', 1.8],
+      ['טפרים כפולים (Double Claw-Prong)', 'Double Claw-Prong', 1.8],
+      ['שן V (V-Prong)', 'V-Prong', 1.8],
+    ]);
+    expect(SETTINGS.filter((s) => s.kind === 'BAND')).toHaveLength(11);
+    expect(SETTINGS.findIndex((s) => s.kind === 'BAND')).toBe(14);
+  });
+});
+
+/** The client's stone pictures (11.12): coral, the one stone she pictured that the catalogue lacked. */
+describe('coral (11.12)', () => {
+  it('an opaque stone, cut as a cabochon only, in coral red, salmon and pink', () => {
+    expect(stoneDef('CORAL')).toMatchObject({ nameHe: 'אלמוג', nameEn: 'Coral', cabochonOnly: true, opaque: true, defaultColor: 'HYACINTH' });
+    expect(allowedCuts('CORAL')).toEqual(['CABOCHON', 'CABOCHON_OVAL']);
+    expect(allowedColors('CORAL')).toEqual(['HYACINTH', 'PADPARADSCHA', 'ROSE_PEACH', 'LIGHT_PEACH']);
+    expect(STONES.map((s) => s.code).slice(-1)).toEqual(['CORAL']);
+    expect(STONES).toHaveLength(25);
+  });
+});
+
 describe('stone colours (each stone in its own market colours)', () => {
   it('a diamond is white / clear only', () => {
     expect(allowedColors('DIAMOND')).toEqual(['CRYSTAL']);
@@ -218,6 +249,14 @@ describe('chainAdvice: a recommendation, not a rule', () => {
     expect(chainAdvice('NECKLACE', 'HERRINGBONE', false)).toBeNull();
     expect(chainAdvice('NECKLACE', 'NOPE', true)).toBeNull();
     expect(chainAdvice('NECKLACE', undefined, true)).toBeNull();
+  });
+
+  it('in English too', () => {
+    expect(chainAdvice('NECKLACE', 'HERRINGBONE', true, 'en')).toBe('A Herringbone chain mostly takes no pendant. Worth checking with a jeweler.');
+    expect(chainAdvice('NECKLACE', 'BALL', true, 'en')).toBe('A Ball chain suits a light pendant only.');
+    expect(chainAdvice('NECKLACE', 'CURB', true, 'en')).toBe("How well a Curb chain carries a pendant depends on its thickness. Worth checking with a jeweler.");
+    expect(chainAdvice('BRACELET', 'OMEGA', false, 'en')).toBe('An Omega chain is limited as a bracelet. Worth checking with a jeweler.');
+    expect(chainAdvice('NECKLACE', 'CABLE', true, 'en')).toBeNull();
   });
 
   it('a bracelet: only a chain the table limits for bracelets; what hangs on it is not a pendant', () => {

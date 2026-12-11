@@ -8,7 +8,11 @@ import { modelToObj } from './obj';
 import { RgbaImage, decodePng, encodePngAsync } from './png';
 import { RenderOptions, renderModelAsync } from './renderer';
 import { modelToStl } from './stl';
+import { metalWeightGrams } from './weight';
 import { TryOnView, tryOnPose } from './try-on-pose';
+
+/** How many designs' weights are kept. */
+const WEIGHT_CACHE_SIZE = 300;
 
 /** What a design is built from. */
 export type DesignShape = { id: string; itemTypeId: string; parameters: Prisma.JsonValue; version?: number };
@@ -70,6 +74,37 @@ export class JewelryRenderService {
 
   async model(design: DesignShape): Promise<JewelryModel> {
     return buildJewelry(await this.spec(design));
+  }
+
+  /** Weights already worked out, by the design's item type and parameters (most recent last). */
+  private readonly weights = new Map<string, number | null>();
+
+  /**
+   * The metal's estimated weight in grams (the client's spec card, images §5), or null when it
+   * cannot be worked out. Building the model is the costly part: each state of a design is built
+   * once, the last few hundred kept.
+   */
+  async metalWeightEstimate(design: DesignShape): Promise<number | null> {
+    // No metal chosen yet: no weight (the model's default metal is not the designer's).
+    const metal = (design.parameters as { metal?: { metalCode?: unknown } } | null)?.metal;
+    if (typeof metal?.metalCode !== 'string') return null;
+    const key = `${design.itemTypeId}:${JSON.stringify(design.parameters ?? null)}`;
+    if (this.weights.has(key)) {
+      const known = this.weights.get(key)!;
+      this.weights.delete(key);
+      this.weights.set(key, known);
+      return known;
+    }
+    let grams: number | null = null;
+    try {
+      const spec = await this.spec(design);
+      grams = metalWeightGrams(buildJewelry(spec), spec.metalCode, spec.purityCode);
+    } catch (error) {
+      this.logger.warn(`metal weight of design ${design.id} not worked out: ${(error as Error).message}`);
+    }
+    this.weights.set(key, grams);
+    if (this.weights.size > WEIGHT_CACHE_SIZE) this.weights.delete(this.weights.keys().next().value as string);
+    return grams;
   }
 
   private header(design: DesignShape): string {

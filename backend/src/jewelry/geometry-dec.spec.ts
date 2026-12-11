@@ -1,5 +1,6 @@
 import { createHash } from 'crypto';
 import { CHAIN_STYLES, CLASPS, RING_TOP_DEG, SETTINGS, STONES } from './catalog';
+import { metalVolumeMm3 } from './weight';
 import { buildJewelry, earringItemOffset, modelBounds, outerRadiusAt, ringLayout, specFromParameters, JewelryModel, MeshData, Vec3 } from './geometry';
 
 /** The client's notes of 7.12.2026. */
@@ -570,6 +571,17 @@ describe('chains, clasps and stud backs (notes 6, 11)', () => {
     expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('01cee8d875b1e8c9');
     // Choosing the cable chain is the table's cable (1.5 × 0.9), not today's.
     expect(meshHash(necklace({ claspCode: 'SPRING_RING', chain: { styleCode: 'CABLE' } }))).not.toBe('523c685eec51b51a');
+  });
+
+  it('every chain of links, strands or balls is drawn as such at its default size, not as the cord it falls back to when too fine', () => {
+    const solid = ['SNAKE', 'HERRINGBONE', 'OMEGA'];
+    for (const style of CHAIN_STYLES.filter((s) => !solid.includes(s.code))) {
+      const sizes = { widthMm: style.widthMm.default, thicknessMm: style.thicknessMm.default };
+      // A cord of the same width and thickness is solid; links, strands and balls hold far less metal.
+      const chainVolume = metalVolumeMm3(necklace(chainOf(style, sizes)));
+      const cordVolume = metalVolumeMm3(necklace({ chain: { styleCode: 'SNAKE', ...sizes } }));
+      expect([style.code, chainVolume < cordVolume * 0.85]).toEqual([style.code, true]);
+    }
   });
 
   it('each chain of the table draws a chain of its own', () => {

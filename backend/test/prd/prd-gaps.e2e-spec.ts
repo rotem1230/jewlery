@@ -98,6 +98,25 @@ describe('PRD gaps', () => {
       expect(res.body.data.completedBy.name).toEqual(expect.any(String));
     });
 
+    it("a design comes with its metal's estimated weight for the spec card (client images §5)", async () => {
+      const s = await marketplaceScenario(t);
+      const res = await t.http.get(`${API}/designs/${s.design.id}`).set(s.designer.auth).expect(200);
+      expect(res.body.data.metalWeightEstimateG).toBeGreaterThan(0);
+      // The jeweler reads the published design with the same weight.
+      const listed = await t.http.get(`${API}/atelier/designs/${s.design.id}`).set(s.jeweler.auth).expect(200);
+      expect(listed.body.data.metalWeightEstimateG).toBe(res.body.data.metalWeightEstimateG);
+      // And the design's version and the day it was made, for the number, version and date on the card.
+      expect(listed.body.data).toMatchObject({ version: res.body.data.version, createdAt: res.body.data.createdAt });
+      // As does a quote on it, as the jeweler reads it.
+      const quote = await createQuote(t, s.jeweler, s.conversation.id, s.design.id);
+      const quoted = await t.http.get(`${API}/quotes/${quote.id}`).set(s.jeweler.auth).expect(200);
+      expect(quoted.body.data.design).toMatchObject({ version: res.body.data.version, createdAt: res.body.data.createdAt });
+      // A design the model cannot be worked out for has none, and still opens.
+      await t.prisma.design.update({ where: { id: s.design.id }, data: { parameters: { metal: { metalCode: 'PLATINUM', purityCode: '950' } } } });
+      const none = await t.http.get(`${API}/designs/${s.design.id}`).set(s.designer.auth).expect(200);
+      expect(none.body.data.metalWeightEstimateG).toBeNull();
+    });
+
     it('the designer lists every quote a design received, with its status', async () => {
       const s = await marketplaceScenario(t);
       const first = await createQuote(t, s.jeweler, s.conversation.id, s.design.id);
