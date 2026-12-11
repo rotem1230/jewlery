@@ -499,6 +499,25 @@ describe('leaving the studio with changes not saved', () => {
     expect(alert).toHaveBeenCalledWith(t('authErrorTitle'), t('studioFinishFailed'))
   })
 
+  it("the gold tab knows whether something hangs on the necklace, for the chain table's advice (11.12)", async () => {
+    const necklace = (extra: Record<string, unknown>) => ({
+      ...ring(),
+      itemType: { id: 'neck-type', code: 'NECKLACE', labelHe: 'שרשרת', labelEn: 'Necklace' },
+      parameters: { size: { necklaceLengthCm: 45 }, metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K' }, ...extra },
+    })
+    for (const [extra, hangs] of [
+      [{}, false],
+      [{ stones: [{ stoneCode: 'DIAMOND', cutCode: 'ROUND', colorCode: 'CRYSTAL', sizeMm: 6 }] }, true],
+      [{ elements: [{ elementCode: 'HEART', sizeMm: 8 }] }, true],
+    ] as const) {
+      saved = necklace(extra)
+      const tree = await renderStudio()
+      await openTab(tree, 'metal')
+      expect([extra, tree.root.findByType(StudioMetalPanel).props.carriesPendant]).toEqual([extra, hangs])
+      tree.unmount()
+    }
+  })
+
   it('a band profile chosen in the gold tab is saved, the rest of the saved metal kept (notes of 7.12)', async () => {
     const base = ring()
     saved = { ...base, parameters: { ...base.parameters, metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K', kept: 'as saved' } } }

@@ -1,3 +1,4 @@
+import { CHAIN_STYLES } from './catalog';
 import { catalogErrors } from './parameters-check';
 
 /** The client's catalogue rules, checked on every saved design (the studio keeps to them too). */
@@ -181,8 +182,14 @@ describe('catalogErrors: the new choices in "gold"', () => {
 
   it('the choices on offer pass', () => {
     expect(check('RING', { shankProfile: 'HALF_ROUND' })).toEqual([]);
-    expect(check('NECKLACE', { claspCode: 'LOBSTER', chain: { styleCode: 'CURB', wireMm: 1, linkWidthMm: 4 } })).toEqual([]);
-    expect(check('BRACELET', { claspCode: 'TOGGLE', chain: { styleCode: 'SNAKE', linkWidthMm: 2 } })).toEqual([]);
+    expect(check('NECKLACE', { claspCode: 'LOBSTER', chain: { styleCode: 'CURB', widthMm: 4, thicknessMm: 1 } })).toEqual([]);
+    expect(check('BRACELET', { claspCode: 'TOGGLE', chain: { styleCode: 'SNAKE', widthMm: 2 } })).toEqual([]);
+    // Every chain of the client's table, at its defaults and the ends of its ranges.
+    for (const style of CHAIN_STYLES) {
+      for (const [widthMm, thicknessMm] of [[style.widthMm.default, style.thicknessMm.default], [style.widthMm.min, style.thicknessMm.min], [style.widthMm.max, style.thicknessMm.max]]) {
+        expect([style.code, check('NECKLACE', { chain: { styleCode: style.code, widthMm, thicknessMm } })]).toEqual([style.code, []]);
+      }
+    }
     expect(check('EARRINGS', { claspCode: 'SCREW_BACK' }, { earringStyleCode: 'stud' })).toEqual([]);
     expect(check('EARRINGS', { claspCode: 'BUTTERFLY' })).toEqual([]);
   });
@@ -208,30 +215,29 @@ describe('catalogErrors: the new choices in "gold"', () => {
     expect(check('BRACELET', { claspCode: 'MAGNET' })).toEqual(wrong);
   });
 
-  it('a chain on necklaces and bracelets only, of the catalogue, within its ranges', () => {
+  it("a chain on necklaces and bracelets only, of the catalogue, within the table's ranges", () => {
     expect(check('RING', { chain: { styleCode: 'CABLE' } })).toEqual(['/metal/chain is for necklaces and bracelets only']);
     expect(check('EARRINGS', { chain: {} })).toEqual(['/metal/chain is for necklaces and bracelets only']);
-    expect(check('NECKLACE', { chain: { styleCode: 'FIGARO' } })).toEqual(['/metal/chain/styleCode is not a chain of the catalogue']);
-    expect(check('NECKLACE', { chain: { styleCode: 'CABLE', wireMm: 2.5 } })).toEqual(['/metal/chain/wireMm must be 0.5–2']);
-    expect(check('NECKLACE', { chain: { styleCode: 'BOX', linkWidthMm: 5 } })).toEqual(['/metal/chain/linkWidthMm must be 1.5–4']);
-    expect(check('NECKLACE', { chain: { styleCode: 'CABLE', wireMm: 'x' } })).toEqual(['/metal/chain/wireMm must be a number']);
-    // A style not saved is the cable chain (as the geometry draws it).
-    expect(check('BRACELET', { chain: { linkWidthMm: 7 } })).toEqual(['/metal/chain/linkWidthMm must be 2–6']);
-    expect(check('NECKLACE', { chain: { styleCode: 'CABLE', wireMm: 1.8, linkWidthMm: 3 } })).toEqual(['/metal/chain/wireMm must be at most half the link width']);
-    // The default link width counts when none is given.
-    expect(check('NECKLACE', { chain: { styleCode: 'CABLE', wireMm: 1.6 } })).toEqual(['/metal/chain/wireMm must be at most half the link width']);
-    // A solid chain has no wire to check.
-    expect(check('NECKLACE', { chain: { styleCode: 'BALL', wireMm: 9, linkWidthMm: 3 } })).toEqual([]);
+    expect(check('NECKLACE', { chain: { styleCode: 'CHAIN_MAIL' } })).toEqual(['/metal/chain/styleCode is not a chain of the catalogue']);
+    expect(check('NECKLACE', { chain: { styleCode: 'CABLE', thicknessMm: 3.5 } })).toEqual(['/metal/chain/thicknessMm must be 0.5–3']);
+    expect(check('NECKLACE', { chain: { styleCode: 'BOX', widthMm: 5 } })).toEqual(['/metal/chain/widthMm must be 0.6–4']);
+    expect(check('NECKLACE', { chain: { styleCode: 'CUBAN', widthMm: 1.5 } })).toEqual(['/metal/chain/widthMm must be 2–15']);
+    expect(check('NECKLACE', { chain: { styleCode: 'HERRINGBONE', thicknessMm: 2 } })).toEqual(['/metal/chain/thicknessMm must be 0.3–1.5']);
+    expect(check('NECKLACE', { chain: { styleCode: 'CABLE', thicknessMm: 'x' } })).toEqual(['/metal/chain/thicknessMm must be a number']);
+    // A style not saved is the table's cable chain.
+    expect(check('BRACELET', { chain: { widthMm: 7 } })).toEqual(['/metal/chain/widthMm must be 0.8–5']);
+    // The old wire and link fields are not the table's: they say nothing.
+    expect(check('NECKLACE', { chain: { styleCode: 'BALL', wireMm: 9, linkWidthMm: 30 } })).toEqual([]);
     expect(check('NECKLACE', { chain: 'CABLE' })).toEqual(['/metal/chain must be an object']);
   });
 
   it('a saved metal passes even when the catalogue would refuse it now', () => {
-    const saved = { shankProfile: 'OVAL', claspCode: 'MAGNET', chain: { styleCode: 'FIGARO', wireMm: 3, linkWidthMm: 9 } };
+    const saved = { shankProfile: 'OVAL', claspCode: 'MAGNET', chain: { styleCode: 'CHAIN_MAIL', widthMm: 30, thicknessMm: 9 } };
     expect(check('RING', { shankProfile: 'OVAL' }, {}, { metal: saved })).toEqual([]);
     expect(check('NECKLACE', { claspCode: 'MAGNET', chain: saved.chain }, {}, { metal: saved })).toEqual([]);
     // Only what is the same as saved: a field changed now is checked.
-    expect(check('NECKLACE', { claspCode: 'MAGNET', chain: { ...saved.chain, linkWidthMm: 8.5 } }, {}, { metal: saved })).toEqual([
-      '/metal/chain/linkWidthMm must be 2–6',
+    expect(check('NECKLACE', { claspCode: 'MAGNET', chain: { ...saved.chain, widthMm: 8.5 } }, {}, { metal: saved })).toEqual([
+      '/metal/chain/widthMm must be 0.8–5',
     ]);
     expect(check('NECKLACE', { claspCode: 'OTHER' }, {}, { metal: saved })).toEqual(['/metal/claspCode is not a clasp for this piece']);
   });

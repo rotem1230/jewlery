@@ -75,7 +75,7 @@ describe('try-on placement', () => {
 
 describe("the gold tab's options of the client notes of 7.12 (notes 3, 6, 11)", () => {
   const old = { metalCode: 'YELLOW_GOLD', purityCode: '14K' }
-  const chained = { ...old, claspCode: 'LOBSTER', chain: { styleCode: 'CURB', wireMm: 1, linkWidthMm: 4 } }
+  const chained = { ...old, claspCode: 'LOBSTER', chain: { styleCode: 'CURB', widthMm: 4, thicknessMm: 1 } }
 
   it('an old design re-saved without touching the new options keeps its metal object equal', () => {
     for (const itemType of ['RING', 'NECKLACE', 'BRACELET', 'EARRINGS'] as const) {
@@ -92,7 +92,7 @@ describe("the gold tab's options of the client notes of 7.12 (notes 3, 6, 11)", 
 
   it('a chosen option is written, and only on a piece that takes it', () => {
     expect(metalPayload('RING', { ...old, shankProfile: 'HALF_ROUND' }, old)).toEqual({ ...old, shankProfile: 'HALF_ROUND' })
-    const necklace = { ...old, claspCode: 'TOGGLE', chain: { styleCode: 'ROPE', wireMm: 1, linkWidthMm: 3 } }
+    const necklace = { ...old, claspCode: 'TOGGLE', chain: { styleCode: 'ROPE', widthMm: 3, thicknessMm: 3 } }
     expect(metalPayload('NECKLACE', necklace, old)).toEqual(necklace)
     expect(metalPayload('EARRINGS', { ...old, claspCode: 'BUTTERFLY' }, old)).toEqual({ ...old, claspCode: 'BUTTERFLY' })
     // A ring takes no clasp or chain; a necklace no band profile.
@@ -106,18 +106,19 @@ describe("the gold tab's options of the client notes of 7.12 (notes 3, 6, 11)", 
   it('reads the options saved, only those the catalogue knows', () => {
     expect(metalFromParameters({ metal: old })).toEqual(old)
     expect(metalFromParameters({ metal: { ...chained, shankProfile: 'HALF_ROUND' } })).toEqual({ ...chained, shankProfile: 'HALF_ROUND' })
-    expect(metalFromParameters({ metal: { ...old, shankProfile: 'OVAL', claspCode: 'MAGNET', chain: { styleCode: 'FIGARO' } } })).toEqual(old)
-    // A chain saved without its sizes reads its style's; a solid chain has no wire.
-    expect(metalFromParameters({ metal: { ...old, chain: { styleCode: 'BOX' } } }).chain).toEqual({ styleCode: 'BOX', wireMm: 0.6, linkWidthMm: 2 })
-    expect(metalFromParameters({ metal: { ...old, chain: { styleCode: 'SNAKE', wireMm: 1, linkWidthMm: 3 } } }).chain).toEqual({ styleCode: 'SNAKE', linkWidthMm: 3 })
+    expect(metalFromParameters({ metal: { ...old, shankProfile: 'OVAL', claspCode: 'MAGNET', chain: { styleCode: 'CHAIN_MAIL' } } })).toEqual(old)
+    // A chain saved without its sizes reads its style's (the client's table, 11.12).
+    expect(metalFromParameters({ metal: { ...old, chain: { styleCode: 'BOX' } } }).chain).toEqual({ styleCode: 'BOX', widthMm: 1.2, thicknessMm: 1.2 })
+    expect(metalFromParameters({ metal: { ...old, chain: { styleCode: 'figaro', widthMm: 5 } } }).chain).toEqual({ styleCode: 'FIGARO', widthMm: 5, thicknessMm: 1.2 })
   })
 
-  it('a chain of another style starts at its own sizes; the wire stays within half the link', () => {
-    expect(chainForStyle('BOX')).toEqual({ styleCode: 'BOX', wireMm: 0.6, linkWidthMm: 2 })
-    expect(chainForStyle('BALL')).toEqual({ styleCode: 'BALL', linkWidthMm: 2 })
-    // New sizes are kept to the style's ranges, the wire to half the link.
-    expect(chainForStyle('CURB', { wireMm: 1.8, linkWidthMm: 2.5 })).toEqual({ styleCode: 'CURB', wireMm: 1.25, linkWidthMm: 2.5 })
-    expect(chainForStyle('CABLE', { wireMm: 0.1, linkWidthMm: 99 })).toEqual({ styleCode: 'CABLE', wireMm: 0.5, linkWidthMm: 6 })
+  it("a chain of another style starts at the table's default; sizes are kept to its ranges", () => {
+    expect(chainForStyle('BOX')).toEqual({ styleCode: 'BOX', widthMm: 1.2, thicknessMm: 1.2 })
+    expect(chainForStyle('CUBAN')).toEqual({ styleCode: 'CUBAN', widthMm: 5, thicknessMm: 2.5 })
+    expect(chainForStyle('CURB', { widthMm: 0.2, thicknessMm: 9 })).toEqual({ styleCode: 'CURB', widthMm: 1, thicknessMm: 5 })
+    expect(chainForStyle('HERRINGBONE', { widthMm: 'x', thicknessMm: 0.1 })).toEqual({ styleCode: 'HERRINGBONE', widthMm: 4, thicknessMm: 0.3 })
+    // A code the table does not know is its cable.
+    expect(chainForStyle('CHAIN_MAIL')).toEqual({ styleCode: 'CABLE', widthMm: 1.5, thicknessMm: 0.9 })
   })
 })
 

@@ -1093,6 +1093,7 @@ export function DesignStudioScreen() {
                   earringStyle={previewSize.earringStyleCode}
                   value={metalDraft}
                   onChange={setMetalDraft}
+                  carriesPendant={stonesCount > 0 || elementsFromParameters(previewParameters).length > 0}
                 />
               ) : null}
               {tab === 'setting' && settingDraft ? (

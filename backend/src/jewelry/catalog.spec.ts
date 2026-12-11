@@ -1,5 +1,6 @@
 import {
   CHAIN_BOTTOM_DEG,
+  CHAIN_PENDANT_FIT_HE,
   CHAIN_STYLES,
   CLASPS,
   CUTS,
@@ -9,6 +10,7 @@ import {
   allowedColors,
   allowedCuts,
   caratEstimate,
+  chainAdvice,
   chainAutoAngleDeg,
   chainStyleDef,
   claspsFor,
@@ -104,51 +106,124 @@ describe('a ring shank flat or half round (note 3)', () => {
   });
 });
 
-describe('clasps and earring backs (note 6)', () => {
-  it("a chain's clasps, a stud's backs; a drop earring and a ring take none", () => {
-    expect(CLASPS.map((c) => [c.code, c.labelHe])).toEqual([
-      ['SPRING_RING', 'טבעת קפיץ'],
-      ['LOBSTER', 'לובסטר'],
-      ['TOGGLE', 'סוגר T'],
-      ['BUTTERFLY', 'פרפר'],
-      ['SCREW_BACK', 'הברגה'],
+describe("clasps and earring backs: the client's tables (11.12)", () => {
+  it("a chain's six clasps and a stud's eight backs, in the tables' order, with their use and size", () => {
+    expect(CLASPS.map((c) => [c.code, c.labelHe, c.labelEn, c.useHe, c.sizeMm.min, c.sizeMm.max])).toEqual([
+      ['LOBSTER', 'קרבינה', 'Lobster', 'שרשראות וצמידים', 6, 20],
+      ['SPRING_RING', 'סוגר קפיצי עגול', 'Spring ring', 'שרשראות וצמידים עדינים', 4, 10],
+      ['OVAL_TRIGGER', 'קרבינה אובלית', 'Oval trigger', 'שרשראות וצמידים', 8, 20],
+      ['TOGGLE', 'סוגר מוט וטבעת', 'Toggle', 'שרשראות וצמידים דקורטיביים', 8, 25],
+      ['BOX_SAFETY', 'סוגר קופסה עם אבטחה', 'Box with safety', 'צמידי טניס, שרשראות וצמידים כבדים', 5, 20],
+      ['FISHHOOK', 'סוגר פנינים', 'Fishhook', 'שרשראות פנינים ואבני חן', 8, 20],
+      ['BUTTERFLY', 'סוגר פרפר', 'Butterfly back', 'עגילים צמודים קלים ובינוניים, עגילי יהלומים ואבני חן', 3, 8],
+      ['SCREW_BACK', 'סוגר הברגה', 'Screw back', 'עגילי יהלומים, אבנים יקרות ועגילים הדורשים אבטחה נוספת', 4, 8],
+      ['LA_POUSETTE', 'סוגר ביטחון בלחיצה', 'La Pousette locking back', 'עגילים יוקרתיים, יהלומים ואבני חן', 5, 9],
+      ['COMFORT_DISC', 'סוגר דיסק רחב', 'Comfort disc back', 'עגילים גדולים וכבדים יחסית, לתמיכה באוזן', 6, 12],
+      ['FLAT_BACK', 'סוגר שטוח', 'Flat back', 'עגילים צמודים, פירסינג ועגילים לענידה ממושכת', 3, 5],
+      ['SILICONE_GOLD', 'סוגר זהב משולב סיליקון', 'Silicone gold back', 'עגילים קלים ובינוניים, לענידה נוחה', 4, 7],
+      ['OMEGA_BACK', 'סוגר אומגה', 'Omega back', 'עגילים צמודים גדולים וכבדים, בעלי שטח פנים רחב', 10, 20],
+      ['BULLET_CLUTCH', 'סוגר חבית', 'Bullet clutch back', 'עגילים צמודים קלים ובינוניים', 4, 7],
     ]);
-    expect(claspsFor('NECKLACE')).toEqual(['SPRING_RING', 'LOBSTER', 'TOGGLE']);
-    expect(claspsFor('BRACELET')).toEqual(['SPRING_RING', 'LOBSTER', 'TOGGLE']);
-    expect(claspsFor('EARRINGS', 'stud')).toEqual(['BUTTERFLY', 'SCREW_BACK']);
+    const chainClasps = ['LOBSTER', 'SPRING_RING', 'OVAL_TRIGGER', 'TOGGLE', 'BOX_SAFETY', 'FISHHOOK'];
+    const studBacks = ['BUTTERFLY', 'SCREW_BACK', 'LA_POUSETTE', 'COMFORT_DISC', 'FLAT_BACK', 'SILICONE_GOLD', 'OMEGA_BACK', 'BULLET_CLUTCH'];
+    expect(claspsFor('NECKLACE')).toEqual(chainClasps);
+    expect(claspsFor('BRACELET')).toEqual(chainClasps);
+    expect(claspsFor('EARRINGS', 'stud')).toEqual(studBacks);
     // No style saved is a stud (as the geometry draws it).
-    expect(claspsFor('EARRINGS')).toEqual(['BUTTERFLY', 'SCREW_BACK']);
+    expect(claspsFor('EARRINGS')).toEqual(studBacks);
     expect(claspsFor('EARRINGS', 'drop')).toEqual([]);
     expect(claspsFor('RING')).toEqual([]);
   });
 });
 
-describe('chain styles, wire and link width (note 11)', () => {
-  it('six styles with their ranges; solid ones have no wire', () => {
-    expect(CHAIN_STYLES.map((c) => [c.code, c.labelHe, c.solid])).toEqual([
-      ['CABLE', 'רולו', false],
-      ['CURB', 'גורמט', false],
-      ['BOX', 'ונציה', false],
-      ['ROPE', 'חבל', false],
-      ['SNAKE', 'נחש', true],
-      ['BALL', 'כדורים', true],
-    ]);
-    expect(chainStyleDef('CABLE')).toMatchObject({ wireMm: { min: 0.5, max: 2, default: 0.8 }, linkWidthMm: { min: 2, max: 6, default: 3.1 } });
-    expect(chainStyleDef('curb')?.linkWidthMm).toEqual({ min: 2.5, max: 8, default: 3.6 });
-    expect(chainStyleDef('SNAKE')).toMatchObject({ wireMm: null, linkWidthMm: { min: 1, max: 4, default: 1.6 } });
-    expect(chainStyleDef('BALL')?.linkWidthMm).toEqual({ min: 1.5, max: 4, default: 2 });
-    expect(chainStyleDef('FIGARO')).toBeNull();
+/**
+ * The client's chain table (11.12.2026): 21 chains, each its width (seen from above) and thickness
+ * (its height seen from the side, not the wire's), in mm: range and default; how it carries a
+ * pendant, whether it makes a bracelet, and whether the app offers it first or second.
+ */
+describe("the client's chain table (11.12): 21 chains, width × thickness", () => {
+  // code, Hebrew, English, width min–max, thickness min–max, default width × thickness, pendant, bracelet, priority
+  const TABLE: Array<[string, string, string, number, number, number, number, number, number, string, string, number]> = [
+    ['CABLE', 'פורצטינה', 'Cable', 0.8, 5.0, 0.5, 3.0, 1.5, 0.9, 'HIGH', 'YES', 1],
+    ['ROLO', 'רולו', 'Rolo', 1.0, 6.0, 0.8, 5.0, 2.0, 1.6, 'HIGH', 'YES', 1],
+    ['BOX', 'ונציה', 'Box', 0.6, 4.0, 0.6, 4.0, 1.2, 1.2, 'HIGH', 'YES', 1],
+    ['WHEAT', 'ספיגה – שיבולת', 'Wheat', 0.8, 5.0, 0.8, 5.0, 1.5, 1.5, 'HIGH', 'YES', 1],
+    ['SINGAPORE', 'סינגפור', 'Singapore', 0.8, 4.0, 0.6, 3.5, 1.5, 1.2, 'LIGHT', 'YES', 1],
+    ['ROPE', 'חבל', 'Rope', 1.0, 8.0, 1.0, 8.0, 2.0, 2.0, 'HIGH', 'YES', 1],
+    ['TWISTED_CURB', 'מסובבת', 'Twisted Curb', 1.0, 6.0, 0.6, 4.0, 2.0, 1.2, 'GOOD', 'YES', 1],
+    ['CURB', 'גורמט', 'Curb', 1.0, 12.0, 0.4, 5.0, 3.0, 1.2, 'BY_THICKNESS', 'YES', 1],
+    ['FIGARO', 'פיגארו', 'Figaro', 1.5, 10.0, 0.5, 4.0, 3.0, 1.2, 'BY_THICKNESS', 'YES', 1],
+    ['PAPERCLIP', 'מהדקים', 'Paperclip', 1.5, 10.0, 0.5, 3.0, 3.0, 0.9, 'CONDITIONAL', 'YES', 1],
+    ['CUBAN', 'קובנית', 'Cuban', 2.0, 15.0, 1.0, 7.0, 5.0, 2.5, 'LIMITED', 'YES', 2],
+    ['SNAKE', 'נחש', 'Snake', 0.8, 5.0, 0.8, 5.0, 1.5, 1.5, 'SUITABLE', 'YES', 1],
+    ['HERRINGBONE', 'עצם דג', 'Herringbone', 2.0, 10.0, 0.3, 1.5, 4.0, 0.6, 'MOSTLY_NONE', 'YES', 2],
+    ['MARINER', 'עוגן', 'Mariner', 1.5, 10.0, 0.6, 4.0, 3.0, 1.2, 'CONDITIONAL', 'YES', 2],
+    ['BALL', 'כדורים', 'Ball', 0.8, 5.0, 0.8, 5.0, 1.5, 1.5, 'LIGHT', 'YES', 1],
+    ['POPCORN', 'פופקורן', 'Popcorn', 1.0, 6.0, 1.0, 6.0, 2.0, 2.0, 'CONDITIONAL', 'YES', 2],
+    ['BYZANTINE', 'ביזנטית', 'Byzantine', 2.0, 10.0, 1.5, 8.0, 4.0, 3.0, 'MOSTLY_NONE', 'YES', 2],
+    ['FRANCO', 'פרנקו', 'Franco', 1.5, 8.0, 1.5, 8.0, 3.0, 3.0, 'GOOD', 'YES', 2],
+    ['OMEGA', 'אומגה שטוחה', 'Omega', 2.0, 10.0, 0.5, 2.0, 4.0, 0.8, 'SPECIAL', 'LIMITED', 2],
+    ['FOXTAIL', 'זנב שועל', 'Foxtail', 1.0, 6.0, 1.0, 6.0, 2.0, 2.0, 'GOOD', 'YES', 2],
+    ['SATELLITE', 'חוליות וכדוריות', 'Satellite', 1.0, 4.0, 1.0, 4.0, 2.0, 2.0, 'CONDITIONAL', 'YES', 2],
+  ];
+
+  it('every chain of the table, in its order, with its ranges and defaults', () => {
+    expect(
+      CHAIN_STYLES.map((c) => [c.code, c.labelHe, c.labelEn, c.widthMm.min, c.widthMm.max, c.thicknessMm.min, c.thicknessMm.max, c.widthMm.default, c.thicknessMm.default, c.pendant, c.bracelet, c.priority]),
+    ).toEqual(TABLE);
   });
 
-  it("every style's defaults are inside its ranges, the wire at most half the link", () => {
+  it("every default is within its range; a code is read in any case; an unknown one is none", () => {
     for (const style of CHAIN_STYLES) {
-      const { linkWidthMm: w, wireMm } = style;
-      expect([style.code, w.min <= w.default && w.default <= w.max]).toEqual([style.code, true]);
-      if (wireMm) {
-        expect([style.code, wireMm.min <= wireMm.default && wireMm.default <= wireMm.max]).toEqual([style.code, true]);
-        expect([style.code, wireMm.default <= w.default / 2]).toEqual([style.code, true]);
-      }
+      const inRange = (r: { min: number; max: number; default: number }) => r.min < r.max && r.min <= r.default && r.default <= r.max;
+      expect([style.code, inRange(style.widthMm), inRange(style.thicknessMm)]).toEqual([style.code, true, true]);
     }
+    expect(chainStyleDef(' figaro ')?.code).toBe('FIGARO');
+    expect(chainStyleDef('CHAIN_MAIL')).toBeNull();
+    expect(chainStyleDef(7)).toBeNull();
+  });
+
+  it('the pendant fit and the bracelet fit read as the table does', () => {
+    expect(CHAIN_PENDANT_FIT_HE).toEqual({
+      HIGH: 'גבוהה',
+      GOOD: 'טובה',
+      LIGHT: 'לתליון קל',
+      SUITABLE: 'לתליון מתאים',
+      BY_THICKNESS: 'תלוי בעובי',
+      CONDITIONAL: 'מותנית',
+      LIMITED: 'מוגבלת',
+      MOSTLY_NONE: 'לרוב ללא תליון',
+      SPECIAL: 'לתליון ייעודי',
+    });
+  });
+});
+
+/** The professional rules (client's images, §2): a chain that does not suit what hangs on it, or a bracelet. */
+describe('chainAdvice: a recommendation, not a rule', () => {
+  it('a necklace with a pendant on a chain that mostly takes none, a light one, or one that depends', () => {
+    expect(chainAdvice('NECKLACE', 'HERRINGBONE', true)).toBe('שרשרת עצם דג מתאימה לרוב ללא תליון. כדאי לבדוק עם צורף.');
+    expect(chainAdvice('NECKLACE', 'BYZANTINE', true)).toBe('שרשרת ביזנטית מתאימה לרוב ללא תליון. כדאי לבדוק עם צורף.');
+    expect(chainAdvice('NECKLACE', 'BALL', true)).toBe('שרשרת כדורים מתאימה לתליון קל בלבד.');
+    expect(chainAdvice('NECKLACE', 'SINGAPORE', true)).toBe('שרשרת סינגפור מתאימה לתליון קל בלבד.');
+    expect(chainAdvice('NECKLACE', 'CUBAN', true)).toBe('התאמת שרשרת קובנית לתליון מוגבלת. כדאי לבדוק עם צורף.');
+    expect(chainAdvice('NECKLACE', 'PAPERCLIP', true)).toBe('התאמת שרשרת מהדקים לתליון מותנית. כדאי לבדוק עם צורף.');
+    expect(chainAdvice('NECKLACE', 'CURB', true)).toBe('התאמת שרשרת גורמט לתליון תלויה בעובי. כדאי לבדוק עם צורף.');
+    expect(chainAdvice('NECKLACE', 'OMEGA', true)).toBe('שרשרת אומגה שטוחה מתאימה לתליון ייעודי בלבד. כדאי לבדוק עם צורף.');
+  });
+
+  it('none for a chain that carries a pendant well, for a necklace with nothing hanging, or no chain', () => {
+    for (const code of ['CABLE', 'ROLO', 'BOX', 'WHEAT', 'ROPE', 'TWISTED_CURB', 'SNAKE', 'FRANCO', 'FOXTAIL']) {
+      expect([code, chainAdvice('NECKLACE', code, true)]).toEqual([code, null]);
+    }
+    expect(chainAdvice('NECKLACE', 'HERRINGBONE', false)).toBeNull();
+    expect(chainAdvice('NECKLACE', 'NOPE', true)).toBeNull();
+    expect(chainAdvice('NECKLACE', undefined, true)).toBeNull();
+  });
+
+  it('a bracelet: only a chain the table limits for bracelets; what hangs on it is not a pendant', () => {
+    expect(chainAdvice('BRACELET', 'OMEGA', false)).toBe('שרשרת אומגה שטוחה מוגבלת לצמיד. כדאי לבדוק עם צורף.');
+    expect(chainAdvice('BRACELET', 'HERRINGBONE', true)).toBeNull();
+    expect(chainAdvice('RING', 'OMEGA', true)).toBeNull();
   });
 });
 

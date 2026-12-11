@@ -973,16 +973,45 @@ export function shankProfileOf(value: unknown): ShankProfile {
   return SHANK_PROFILES.some((p) => p.code === code) ? (code as ShankProfile) : 'FLAT';
 }
 
+export interface ClaspDef {
+  code: string;
+  labelHe: string;
+  labelEn: string;
+  /** What it suits, in the words of the client's table. */
+  useHe: string;
+  /** Its estimated size, in mm. */
+  sizeMm: { min: number; max: number };
+  itemTypes: readonly string[];
+  earringStyle?: 'stud';
+}
+
+const CHAINED = ['NECKLACE', 'BRACELET'] as const;
+const chainClasp = (code: string, labelHe: string, labelEn: string, useHe: string, min: number, max: number): ClaspDef => ({
+  code, labelHe, labelEn, useHe, sizeMm: { min, max }, itemTypes: CHAINED,
+});
+const studBack = (code: string, labelHe: string, labelEn: string, useHe: string, min: number, max: number): ClaspDef => ({
+  code, labelHe, labelEn, useHe, sizeMm: { min, max }, itemTypes: ['EARRINGS'], earringStyle: 'stud',
+});
+
 /**
- * A chain's clasps and a stud's backs (the client's notes of 7.12.2026, note 6). A drop earring
- * hangs on its hook and a ring has none.
+ * A chain's clasps and a stud's backs, the client's tables (11.12.2026) in their order: what each
+ * suits and its estimated size. A drop earring hangs on its hook and a ring has none.
  */
-export const CLASPS: ReadonlyArray<{ code: string; labelHe: string; labelEn: string; itemTypes: readonly string[]; earringStyle?: 'stud' }> = [
-  { code: 'SPRING_RING', labelHe: 'טבעת קפיץ', labelEn: 'Spring ring', itemTypes: ['NECKLACE', 'BRACELET'] },
-  { code: 'LOBSTER', labelHe: 'לובסטר', labelEn: 'Lobster', itemTypes: ['NECKLACE', 'BRACELET'] },
-  { code: 'TOGGLE', labelHe: 'סוגר T', labelEn: 'Toggle', itemTypes: ['NECKLACE', 'BRACELET'] },
-  { code: 'BUTTERFLY', labelHe: 'פרפר', labelEn: 'Butterfly back', itemTypes: ['EARRINGS'], earringStyle: 'stud' },
-  { code: 'SCREW_BACK', labelHe: 'הברגה', labelEn: 'Screw back', itemTypes: ['EARRINGS'], earringStyle: 'stud' },
+export const CLASPS: readonly ClaspDef[] = [
+  chainClasp('LOBSTER', 'קרבינה', 'Lobster', 'שרשראות וצמידים', 6, 20),
+  chainClasp('SPRING_RING', 'סוגר קפיצי עגול', 'Spring ring', 'שרשראות וצמידים עדינים', 4, 10),
+  chainClasp('OVAL_TRIGGER', 'קרבינה אובלית', 'Oval trigger', 'שרשראות וצמידים', 8, 20),
+  chainClasp('TOGGLE', 'סוגר מוט וטבעת', 'Toggle', 'שרשראות וצמידים דקורטיביים', 8, 25),
+  chainClasp('BOX_SAFETY', 'סוגר קופסה עם אבטחה', 'Box with safety', 'צמידי טניס, שרשראות וצמידים כבדים', 5, 20),
+  chainClasp('FISHHOOK', 'סוגר פנינים', 'Fishhook', 'שרשראות פנינים ואבני חן', 8, 20),
+  studBack('BUTTERFLY', 'סוגר פרפר', 'Butterfly back', 'עגילים צמודים קלים ובינוניים, עגילי יהלומים ואבני חן', 3, 8),
+  studBack('SCREW_BACK', 'סוגר הברגה', 'Screw back', 'עגילי יהלומים, אבנים יקרות ועגילים הדורשים אבטחה נוספת', 4, 8),
+  studBack('LA_POUSETTE', 'סוגר ביטחון בלחיצה', 'La Pousette locking back', 'עגילים יוקרתיים, יהלומים ואבני חן', 5, 9),
+  studBack('COMFORT_DISC', 'סוגר דיסק רחב', 'Comfort disc back', 'עגילים גדולים וכבדים יחסית, לתמיכה באוזן', 6, 12),
+  studBack('FLAT_BACK', 'סוגר שטוח', 'Flat back', 'עגילים צמודים, פירסינג ועגילים לענידה ממושכת', 3, 5),
+  studBack('SILICONE_GOLD', 'סוגר זהב משולב סיליקון', 'Silicone gold back', 'עגילים קלים ובינוניים, לענידה נוחה', 4, 7),
+  studBack('OMEGA_BACK', 'סוגר אומגה', 'Omega back', 'עגילים צמודים גדולים וכבדים, בעלי שטח פנים רחב', 10, 20),
+  studBack('BULLET_CLUTCH', 'סוגר חבית', 'Bullet clutch back', 'עגילים צמודים קלים ובינוניים', 4, 7),
 ];
 
 /** The clasps a piece can take; earrings with no style saved are studs (as the geometry draws them). */
@@ -993,23 +1022,120 @@ export function claspsFor(itemType: string, earringStyle?: string): string[] {
 
 type MmRange = { min: number; max: number; default: number };
 
+/** How a chain carries a pendant, in the words of the client's chain table (11.12.2026). */
+export type ChainPendantFit = 'HIGH' | 'GOOD' | 'LIGHT' | 'SUITABLE' | 'BY_THICKNESS' | 'CONDITIONAL' | 'LIMITED' | 'MOSTLY_NONE' | 'SPECIAL';
+
+export const CHAIN_PENDANT_FIT_HE: Readonly<Record<ChainPendantFit, string>> = {
+  HIGH: 'גבוהה',
+  GOOD: 'טובה',
+  LIGHT: 'לתליון קל',
+  SUITABLE: 'לתליון מתאים',
+  BY_THICKNESS: 'תלוי בעובי',
+  CONDITIONAL: 'מותנית',
+  LIMITED: 'מוגבלת',
+  MOSTLY_NONE: 'לרוב ללא תליון',
+  SPECIAL: 'לתליון ייעודי',
+};
+
+export interface ChainStyleDef {
+  code: string;
+  labelHe: string;
+  labelEn: string;
+  /** The chain's width seen from above, in mm. */
+  widthMm: MmRange;
+  /** The chain's height seen from the side, in mm: not the thickness of the wire its links are made of. */
+  thicknessMm: MmRange;
+  pendant: ChainPendantFit;
+  /** Whether it makes a bracelet: YES, or LIMITED (the table's "מוגבלת"). */
+  bracelet: 'YES' | 'LIMITED';
+  /** The app offers the first ones first, the second ones after them. */
+  priority: 1 | 2;
+}
+
+const chainStyle = (
+  code: string,
+  labelHe: string,
+  labelEn: string,
+  width: [number, number, number],
+  thickness: [number, number, number],
+  pendant: ChainPendantFit,
+  bracelet: 'YES' | 'LIMITED',
+  priority: 1 | 2,
+): ChainStyleDef => ({
+  code,
+  labelHe,
+  labelEn,
+  widthMm: { min: width[0], max: width[1], default: width[2] },
+  thicknessMm: { min: thickness[0], max: thickness[1], default: thickness[2] },
+  pendant,
+  bracelet,
+  priority,
+});
+
 /**
- * The chains of the catalogue (the client's notes of 7.12.2026, note 11): the wire's thickness and
- * the link's width, in mm. A solid chain (snake, balls) has no wire, only its width.
+ * The chains of the client's chain table (11.12.2026), in its order: width and thickness (min,
+ * max, default) in mm, how each carries a pendant, whether it makes a bracelet, and its priority.
  */
-export const CHAIN_STYLES: ReadonlyArray<{ code: string; labelHe: string; labelEn: string; wireMm: MmRange | null; linkWidthMm: MmRange; solid: boolean }> = [
-  { code: 'CABLE', labelHe: 'רולו', labelEn: 'Cable', wireMm: { min: 0.5, max: 2, default: 0.8 }, linkWidthMm: { min: 2, max: 6, default: 3.1 }, solid: false },
-  { code: 'CURB', labelHe: 'גורמט', labelEn: 'Curb', wireMm: { min: 0.5, max: 2, default: 0.8 }, linkWidthMm: { min: 2.5, max: 8, default: 3.6 }, solid: false },
-  { code: 'BOX', labelHe: 'ונציה', labelEn: 'Box', wireMm: { min: 0.5, max: 1.5, default: 0.6 }, linkWidthMm: { min: 1.5, max: 4, default: 2 }, solid: false },
-  { code: 'ROPE', labelHe: 'חבל', labelEn: 'Rope', wireMm: { min: 0.5, max: 2, default: 0.7 }, linkWidthMm: { min: 1.5, max: 5, default: 2.5 }, solid: false },
-  { code: 'SNAKE', labelHe: 'נחש', labelEn: 'Snake', wireMm: null, linkWidthMm: { min: 1, max: 4, default: 1.6 }, solid: true },
-  { code: 'BALL', labelHe: 'כדורים', labelEn: 'Ball', wireMm: null, linkWidthMm: { min: 1.5, max: 4, default: 2 }, solid: true },
+export const CHAIN_STYLES: readonly ChainStyleDef[] = [
+  chainStyle('CABLE', 'פורצטינה', 'Cable', [0.8, 5.0, 1.5], [0.5, 3.0, 0.9], 'HIGH', 'YES', 1),
+  chainStyle('ROLO', 'רולו', 'Rolo', [1.0, 6.0, 2.0], [0.8, 5.0, 1.6], 'HIGH', 'YES', 1),
+  chainStyle('BOX', 'ונציה', 'Box', [0.6, 4.0, 1.2], [0.6, 4.0, 1.2], 'HIGH', 'YES', 1),
+  chainStyle('WHEAT', 'ספיגה – שיבולת', 'Wheat', [0.8, 5.0, 1.5], [0.8, 5.0, 1.5], 'HIGH', 'YES', 1),
+  chainStyle('SINGAPORE', 'סינגפור', 'Singapore', [0.8, 4.0, 1.5], [0.6, 3.5, 1.2], 'LIGHT', 'YES', 1),
+  chainStyle('ROPE', 'חבל', 'Rope', [1.0, 8.0, 2.0], [1.0, 8.0, 2.0], 'HIGH', 'YES', 1),
+  chainStyle('TWISTED_CURB', 'מסובבת', 'Twisted Curb', [1.0, 6.0, 2.0], [0.6, 4.0, 1.2], 'GOOD', 'YES', 1),
+  chainStyle('CURB', 'גורמט', 'Curb', [1.0, 12.0, 3.0], [0.4, 5.0, 1.2], 'BY_THICKNESS', 'YES', 1),
+  chainStyle('FIGARO', 'פיגארו', 'Figaro', [1.5, 10.0, 3.0], [0.5, 4.0, 1.2], 'BY_THICKNESS', 'YES', 1),
+  chainStyle('PAPERCLIP', 'מהדקים', 'Paperclip', [1.5, 10.0, 3.0], [0.5, 3.0, 0.9], 'CONDITIONAL', 'YES', 1),
+  chainStyle('CUBAN', 'קובנית', 'Cuban', [2.0, 15.0, 5.0], [1.0, 7.0, 2.5], 'LIMITED', 'YES', 2),
+  chainStyle('SNAKE', 'נחש', 'Snake', [0.8, 5.0, 1.5], [0.8, 5.0, 1.5], 'SUITABLE', 'YES', 1),
+  chainStyle('HERRINGBONE', 'עצם דג', 'Herringbone', [2.0, 10.0, 4.0], [0.3, 1.5, 0.6], 'MOSTLY_NONE', 'YES', 2),
+  chainStyle('MARINER', 'עוגן', 'Mariner', [1.5, 10.0, 3.0], [0.6, 4.0, 1.2], 'CONDITIONAL', 'YES', 2),
+  chainStyle('BALL', 'כדורים', 'Ball', [0.8, 5.0, 1.5], [0.8, 5.0, 1.5], 'LIGHT', 'YES', 1),
+  chainStyle('POPCORN', 'פופקורן', 'Popcorn', [1.0, 6.0, 2.0], [1.0, 6.0, 2.0], 'CONDITIONAL', 'YES', 2),
+  chainStyle('BYZANTINE', 'ביזנטית', 'Byzantine', [2.0, 10.0, 4.0], [1.5, 8.0, 3.0], 'MOSTLY_NONE', 'YES', 2),
+  chainStyle('FRANCO', 'פרנקו', 'Franco', [1.5, 8.0, 3.0], [1.5, 8.0, 3.0], 'GOOD', 'YES', 2),
+  chainStyle('OMEGA', 'אומגה שטוחה', 'Omega', [2.0, 10.0, 4.0], [0.5, 2.0, 0.8], 'SPECIAL', 'LIMITED', 2),
+  chainStyle('FOXTAIL', 'זנב שועל', 'Foxtail', [1.0, 6.0, 2.0], [1.0, 6.0, 2.0], 'GOOD', 'YES', 2),
+  chainStyle('SATELLITE', 'חוליות וכדוריות', 'Satellite', [1.0, 4.0, 2.0], [1.0, 4.0, 2.0], 'CONDITIONAL', 'YES', 2),
 ];
 
 /** A chain style of the catalogue by its code (any case), or null. */
-export function chainStyleDef(code: unknown): (typeof CHAIN_STYLES)[number] | null {
+export function chainStyleDef(code: unknown): ChainStyleDef | null {
   const key = typeof code === 'string' ? code.trim().toUpperCase() : '';
   return CHAIN_STYLES.find((c) => c.code === key) ?? null;
+}
+
+/**
+ * The professional rules of the client's images (§2) for a chain, from her chain table: a
+ * recommendation to show, not a rule that refuses. A necklace with something hanging on it
+ * (`carriesPendant`) on a chain that mostly takes none, a light one only, or one whose fit is
+ * limited, conditional, special or depends on its thickness; a bracelet on a chain the table limits
+ * for bracelets. Null when there is nothing to say.
+ */
+export function chainAdvice(itemType: string, styleCode: unknown, carriesPendant: boolean): string | null {
+  const style = chainStyleDef(styleCode);
+  if (!style) return null;
+  const name = `שרשרת ${style.labelHe}`;
+  const check = 'כדאי לבדוק עם צורף.';
+  if (itemType === 'BRACELET') return style.bracelet === 'LIMITED' ? `${name} מוגבלת לצמיד. ${check}` : null;
+  if (itemType !== 'NECKLACE' || !carriesPendant) return null;
+  switch (style.pendant) {
+    case 'MOSTLY_NONE':
+      return `${name} מתאימה לרוב ללא תליון. ${check}`;
+    case 'LIGHT':
+      return `${name} מתאימה לתליון קל בלבד.`;
+    case 'LIMITED':
+      return `התאמת ${name} לתליון מוגבלת. ${check}`;
+    case 'CONDITIONAL':
+      return `התאמת ${name} לתליון מותנית. ${check}`;
+    case 'BY_THICKNESS':
+      return `התאמת ${name} לתליון תלויה בעובי. ${check}`;
+    case 'SPECIAL':
+      return `${name} מתאימה לתליון ייעודי בלבד. ${check}`;
+    default:
+      return null;
+  }
 }
 
 /** The PRD's ring sizes (5.4) as the PRD gives them: IL size → US size and inner diameter (mm). */

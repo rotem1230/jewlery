@@ -2,8 +2,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { Metal } from '@/src/types/api'
 import { StudioChips } from '@/src/components/studio/StudioChips'
 import { StudioSlider } from '@/src/components/studio/StudioSlider'
-import { CHAIN_STYLES, CLASPS, SHANK_PROFILES, chainStyleDef, claspsFor, type ShankProfile } from '@/src/lib/jewelryCatalog.generated'
-import { chainForStyle, metalHexFromCode, type StudioItemType, type StudioMetal } from '@/src/lib/studioParams'
+import { CHAIN_STYLES, CLASPS, SHANK_PROFILES, chainAdvice, chainStyleDef, claspsFor, type ShankProfile } from '@/src/lib/jewelryCatalog.generated'
+import { TODAYS_CHAIN, chainForStyle, metalHexFromCode, type StudioItemType, type StudioMetal } from '@/src/lib/studioParams'
 import { useTranslation } from '@/src/i18n'
 import { colors } from '@/src/theme/tokens'
 
@@ -16,25 +16,34 @@ type StudioMetalPanelProps = {
   value: StudioMetal
   onChange: (next: StudioMetal) => void
   disabled?: boolean
+  /** A necklace with stones or elements hanging on it: its chain is checked against the client's table. */
+  carriesPendant?: boolean
 }
+
+/** The client's table offers its first chains first, then the second, each in the table's order. */
+const OFFERED_CHAINS = [...CHAIN_STYLES.filter((style) => style.priority === 1), ...CHAIN_STYLES.filter((style) => style.priority === 2)]
 
 /** "0.8 מ״מ". */
 const mmText = (value: number, unit: string) => `${Math.round(value * 100) / 100} ${unit}`
 
-export function StudioMetalPanel({ metals, itemType, earringStyle, value, onChange, disabled }: StudioMetalPanelProps) {
+export function StudioMetalPanel({ metals, itemType, earringStyle, value, onChange, disabled, carriesPendant = false }: StudioMetalPanelProps) {
   const { t, locale } = useTranslation()
   const selected = metals.find((metal) => metal.code === value.metalCode) ?? metals[0]
   const purities = selected?.purities ?? []
   const named = (item: { labelHe: string; labelEn: string }) => (locale === 'en' ? item.labelEn : item.labelHe)
   // The client's notes of 7.12 (notes 3, 6, 11): what is drawn until another is chosen is selected
-  // (a flat band, a spring ring and a cable chain 0.8 / 3.1; a stud has no back).
+  // (a flat band, a spring ring and today's cable chain; a stud has no back).
   const chained = itemType === 'NECKLACE' || itemType === 'BRACELET'
   const clasps = claspsFor(itemType, earringStyle ?? undefined)
   const clasp = value.claspCode ?? (chained ? 'SPRING_RING' : null)
-  const chain = value.chain ?? chainForStyle('CABLE')
+  const chain = value.chain ?? TODAYS_CHAIN
   const chainStyle = chainStyleDef(chain.styleCode) ?? chainStyleDef('CABLE')!
-  const setChain = (sizes: { wireMm?: number; linkWidthMm?: number }) =>
+  const setChain = (sizes: { widthMm?: number; thicknessMm?: number }) =>
     onChange({ ...value, chain: chainForStyle(chainStyle.code, { ...chain, ...sizes }) })
+  const advice = chained ? chainAdvice(itemType, chainStyle.code, carriesPendant) : null
+  // The client's tables (11.12): what the clasp or back chosen suits, and its size.
+  const claspDef = CLASPS.find((item) => item.code === clasp && clasps.includes(item.code))
+  const claspNote = claspDef ? `מתאים ל: ${claspDef.useHe} · ${claspDef.sizeMm.min}–${claspDef.sizeMm.max} ${t('studioMm')}` : null
 
   return (
     <View style={styles.root}>
@@ -106,6 +115,7 @@ export function StudioMetalPanel({ metals, itemType, earringStyle, value, onChan
             }))}
             onSelect={(claspCode) => onChange({ ...value, claspCode })}
           />
+          {claspNote ? <Text style={styles.advice}>{claspNote}</Text> : null}
         </>
       ) : null}
       {chained ? (
@@ -114,30 +124,33 @@ export function StudioMetalPanel({ metals, itemType, earringStyle, value, onChan
           <StudioChips
             disabled={disabled}
             wrap
-            items={CHAIN_STYLES.map((style) => ({ id: style.code, label: named(style), selected: style.code === chainStyle.code }))}
+            items={OFFERED_CHAINS.map((style) => ({ id: style.code, label: named(style), selected: style.code === chainStyle.code }))}
             onSelect={(styleCode) => onChange({ ...value, chain: chainForStyle(styleCode) })}
           />
-          {chainStyle.wireMm && chain.wireMm !== undefined ? (
-            <StudioSlider
-              label={t('studioChainWireLabel')}
-              valueLabel={mmText(chain.wireMm, t('studioMm'))}
-              value={chain.wireMm}
-              min={chainStyle.wireMm.min}
-              max={Math.min(chainStyle.wireMm.max, chain.linkWidthMm / 2)}
-              step={0.1}
-              disabled={disabled}
-              onChange={(wireMm) => setChain({ wireMm })}
-            />
+          {advice ? (
+            <Text style={styles.advice} accessibilityRole="alert">
+              {advice}
+            </Text>
           ) : null}
           <StudioSlider
             label={t('studioChainWidthLabel')}
-            valueLabel={mmText(chain.linkWidthMm, t('studioMm'))}
-            value={chain.linkWidthMm}
-            min={chainStyle.linkWidthMm.min}
-            max={chainStyle.linkWidthMm.max}
+            valueLabel={mmText(chain.widthMm, t('studioMm'))}
+            value={chain.widthMm}
+            min={chainStyle.widthMm.min}
+            max={chainStyle.widthMm.max}
             step={0.1}
             disabled={disabled}
-            onChange={(linkWidthMm) => setChain({ linkWidthMm })}
+            onChange={(widthMm) => setChain({ widthMm })}
+          />
+          <StudioSlider
+            label={t('studioChainThicknessLabel')}
+            valueLabel={mmText(chain.thicknessMm, t('studioMm'))}
+            value={chain.thicknessMm}
+            min={chainStyle.thicknessMm.min}
+            max={chainStyle.thicknessMm.max}
+            step={0.1}
+            disabled={disabled}
+            onChange={(thicknessMm) => setChain({ thicknessMm })}
           />
         </>
       ) : null}
@@ -147,6 +160,12 @@ export function StudioMetalPanel({ metals, itemType, earringStyle, value, onChan
 
 const styles = StyleSheet.create({
   root: { gap: 12 },
+  advice: {
+    color: colors.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+    textAlign: 'right',
+  },
   swatches: {
     flexDirection: 'row-reverse',
     justifyContent: 'space-between',

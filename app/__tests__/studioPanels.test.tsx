@@ -774,7 +774,8 @@ describe('the gold tab (notes of 7.12: 3, 6, 11)', () => {
   const goldPanel = (props: Partial<React.ComponentProps<typeof StudioMetalPanel>> = {}) => (
     <StudioMetalPanel metals={FALLBACK_METALS} itemType="RING" value={metal} onChange={jest.fn()} {...props} />
   )
-  const has = (tree: ReactTestRenderer, label: string) => tree.root.findAll((node) => node.type === Text && node.props.children === label).length > 0
+  const has = (tree: ReactTestRenderer, label: string, starts = false) =>
+    tree.root.findAll((node) => node.type === Text && (starts ? typeof node.props.children === 'string' && node.props.children.startsWith(label) : node.props.children === label)).length > 0
   /** A slider's props (its range and value). */
   const sliderProps = (tree: ReactTestRenderer, label: string) => {
     const found = tree.root.findAll((node) => node.type === StudioSlider && node.props.label === label)
@@ -787,58 +788,90 @@ describe('the gold tab (notes of 7.12: 3, 6, 11)', () => {
     const tree = await render(goldPanel({ onChange }))
     await press(pressableWithText(tree, 'חצי עגול'))
     expect(onChange).toHaveBeenLastCalledWith({ ...metal, shankProfile: 'HALF_ROUND' })
-    expect([has(tree, 'שטוח'), has(tree, 'לובסטר'), has(tree, 'גורמט'), has(tree, 'פרפר')]).toEqual([true, false, false, false])
+    expect([has(tree, 'שטוח'), has(tree, 'קרבינה'), has(tree, 'גורמט'), has(tree, 'סוגר פרפר')]).toEqual([true, false, false, false])
   })
 
-  it("a necklace or a bracelet: its clasp, its chain, and the chain's two sizes in the style's range", async () => {
+  /** The chain chips' labels, in the order offered. */
+  const chainChips = (tree: ReactTestRenderer) =>
+    (tree.root.findAll((node) => Array.isArray(node.props.items) && node.props.items.some((item: { id: string }) => item.id === 'CURB'))[0].props.items as Array<{ label: string }>).map(
+      (item) => item.label,
+    )
+
+  it("a necklace or a bracelet: its clasp, a chain of the client's table, its width and thickness in the chain's ranges", async () => {
     for (const itemType of ['NECKLACE', 'BRACELET'] as const) {
       const onChange = jest.fn()
       const tree = await render(goldPanel({ itemType, onChange }))
-      expect([has(tree, 'חצי עגול'), has(tree, 'פרפר')]).toEqual([false, false])
-      await press(pressableWithText(tree, 'לובסטר'))
+      expect([has(tree, 'חצי עגול'), has(tree, 'סוגר פרפר')]).toEqual([false, false])
+      await press(pressableWithText(tree, 'קרבינה'))
       expect(onChange).toHaveBeenLastCalledWith({ ...metal, claspCode: 'LOBSTER' })
       await press(pressableWithText(tree, 'גורמט'))
-      expect(onChange).toHaveBeenLastCalledWith({ ...metal, chain: { styleCode: 'CURB', wireMm: 0.8, linkWidthMm: 3.6 } })
+      expect(onChange).toHaveBeenLastCalledWith({ ...metal, chain: { styleCode: 'CURB', widthMm: 3, thicknessMm: 1.2 } })
     }
-    // Until another is chosen: today's cable chain, 0.8 / 3.1, the wire at most half the link.
+    // All 21 chains, the table's first priority first, each part in the table's order.
     const plain = await render(goldPanel({ itemType: 'NECKLACE' }))
-    expect(sliderProps(plain, 'עובי החוט')).toMatchObject({ min: 0.5, max: 1.55, value: 0.8 })
-    expect(sliderProps(plain, 'רוחב החוליה')).toMatchObject({ min: 2, max: 6, value: 3.1 })
+    expect(chainChips(plain)).toEqual([
+      'פורצטינה', 'רולו', 'ונציה', 'ספיגה – שיבולת', 'סינגפור', 'חבל', 'מסובבת', 'גורמט', 'פיגארו', 'מהדקים', 'נחש', 'כדורים',
+      'קובנית', 'עצם דג', 'עוגן', 'פופקורן', 'ביזנטית', 'פרנקו', 'אומגה שטוחה', 'זנב שועל', 'חוליות וכדוריות',
+    ])
+    // Until another is chosen: today's chain, a cable 3.1 mm wide and 0.8 mm thick, in the cable's ranges.
+    expect(sliderProps(plain, 'רוחב השרשרת')).toMatchObject({ min: 0.8, max: 5, value: 3.1 })
+    expect(sliderProps(plain, 'עובי השרשרת')).toMatchObject({ min: 0.5, max: 3, value: 0.8 })
 
-    const curb: StudioMetal = { ...metal, chain: { styleCode: 'CURB', wireMm: 1.5, linkWidthMm: 3 } }
+    const curb: StudioMetal = { ...metal, chain: { styleCode: 'CURB', widthMm: 4, thicknessMm: 1.5 } }
     const onChange = jest.fn()
     const tree = await render(goldPanel({ itemType: 'BRACELET', value: curb, onChange }))
-    expect(sliderProps(tree, 'רוחב החוליה')).toMatchObject({ min: 2.5, max: 8, value: 3 })
-    // A narrower link takes the wire down with it.
+    expect(sliderProps(tree, 'רוחב השרשרת')).toMatchObject({ min: 1, max: 12, value: 4 })
+    expect(sliderProps(tree, 'עובי השרשרת')).toMatchObject({ min: 0.4, max: 5, value: 1.5 })
     await act(async () => {
-      sliderProps(tree, 'רוחב החוליה').onChange(2.6)
+      sliderProps(tree, 'רוחב השרשרת').onChange(6)
     })
-    expect(onChange).toHaveBeenLastCalledWith({ ...curb, chain: { styleCode: 'CURB', wireMm: 1.3, linkWidthMm: 2.6 } })
+    expect(onChange).toHaveBeenLastCalledWith({ ...curb, chain: { styleCode: 'CURB', widthMm: 6, thicknessMm: 1.5 } })
     await act(async () => {
-      sliderProps(tree, 'עובי החוט').onChange(1.1)
+      sliderProps(tree, 'עובי השרשרת').onChange(2)
     })
-    expect(onChange).toHaveBeenLastCalledWith({ ...curb, chain: { styleCode: 'CURB', wireMm: 1.1, linkWidthMm: 3 } })
-    // A solid chain has no wire.
-    const snake = await render(goldPanel({ itemType: 'NECKLACE', value: { ...metal, chain: { styleCode: 'SNAKE', linkWidthMm: 2 } } }))
-    expect(() => sliderProps(snake, 'עובי החוט')).toThrow()
-    expect(sliderProps(snake, 'רוחב החוליה')).toMatchObject({ min: 1, max: 4, value: 2 })
+    expect(onChange).toHaveBeenLastCalledWith({ ...curb, chain: { styleCode: 'CURB', widthMm: 4, thicknessMm: 2 } })
+  })
+
+  it("a chain that does not suit what hangs on it: the client's advice, not a refusal (images §2)", async () => {
+    const herringbone: StudioMetal = { ...metal, chain: { styleCode: 'HERRINGBONE', widthMm: 4, thicknessMm: 0.6 } }
+    const advice = 'שרשרת עצם דג מתאימה לרוב ללא תליון. כדאי לבדוק עם צורף.'
+    expect(has(await render(goldPanel({ itemType: 'NECKLACE', value: herringbone, carriesPendant: true })), advice)).toBe(true)
+    // Nothing hanging on it: nothing to say.
+    expect(has(await render(goldPanel({ itemType: 'NECKLACE', value: herringbone, carriesPendant: false })), advice)).toBe(false)
+    // A bracelet on a chain the table limits for bracelets.
+    const omega: StudioMetal = { ...metal, chain: { styleCode: 'OMEGA', widthMm: 4, thicknessMm: 0.8 } }
+    expect(has(await render(goldPanel({ itemType: 'BRACELET', value: omega })), 'שרשרת אומגה שטוחה מוגבלת לצמיד. כדאי לבדוק עם צורף.')).toBe(true)
+  })
+
+  it("every clasp and back of the client's tables, the one chosen with what it suits and its size", async () => {
+    const labels = (tree: ReactTestRenderer) =>
+      (tree.root.findAll((node) => Array.isArray(node.props.items) && node.props.items.some((item: { id: string }) => item.id === 'LOBSTER' || item.id === 'BUTTERFLY'))[0].props
+        .items as Array<{ label: string }>).map((item) => item.label)
+    const necklace = await render(goldPanel({ itemType: 'NECKLACE', value: { ...metal, claspCode: 'BOX_SAFETY' } }))
+    expect(labels(necklace)).toEqual(['קרבינה', 'סוגר קפיצי עגול', 'קרבינה אובלית', 'סוגר מוט וטבעת', 'סוגר קופסה עם אבטחה', 'סוגר פנינים'])
+    expect(has(necklace, 'מתאים ל: צמידי טניס, שרשראות וצמידים כבדים · 5–20 מ״מ')).toBe(true)
+    const stud = await render(goldPanel({ itemType: 'EARRINGS', earringStyle: 'stud', value: { ...metal, claspCode: 'COMFORT_DISC' } }))
+    expect(labels(stud)).toEqual(['סוגר פרפר', 'סוגר הברגה', 'סוגר ביטחון בלחיצה', 'סוגר דיסק רחב', 'סוגר שטוח', 'סוגר זהב משולב סיליקון', 'סוגר אומגה', 'סוגר חבית'])
+    expect(has(stud, 'מתאים ל: עגילים גדולים וכבדים יחסית, לתמיכה באוזן · 6–12 מ״מ')).toBe(true)
+    // A stud with no back chosen: none drawn, nothing said.
+    expect(has(await render(goldPanel({ itemType: 'EARRINGS', earringStyle: 'stud' })), 'מתאים ל:', true)).toBe(false)
   })
 
   it('a stud: its back; a drop: none', async () => {
     const onChange = jest.fn()
     const stud = await render(goldPanel({ itemType: 'EARRINGS', earringStyle: 'stud', onChange }))
-    await press(pressableWithText(stud, 'פרפר'))
+    await press(pressableWithText(stud, 'סוגר פרפר'))
     expect(onChange).toHaveBeenLastCalledWith({ ...metal, claspCode: 'BUTTERFLY' })
-    expect([has(stud, 'הברגה'), has(stud, 'לובסטר'), has(stud, 'גורמט'), has(stud, 'חצי עגול')]).toEqual([true, false, false, false])
+    expect([has(stud, 'סוגר הברגה'), has(stud, 'קרבינה'), has(stud, 'גורמט'), has(stud, 'חצי עגול')]).toEqual([true, false, false, false])
     // Earrings with no style saved are studs, as the model draws them.
-    expect(has(await render(goldPanel({ itemType: 'EARRINGS' })), 'פרפר')).toBe(true)
+    expect(has(await render(goldPanel({ itemType: 'EARRINGS' })), 'סוגר פרפר')).toBe(true)
     const drop = await render(goldPanel({ itemType: 'EARRINGS', earringStyle: 'drop' }))
-    expect([has(drop, 'פרפר'), has(drop, 'הברגה')]).toEqual([false, false])
+    expect([has(drop, 'סוגר פרפר'), has(drop, 'סוגר הברגה')]).toEqual([false, false])
   })
 
   it('another metal keeps the options chosen', async () => {
     const onChange = jest.fn()
-    const value: StudioMetal = { ...metal, claspCode: 'LOBSTER', chain: { styleCode: 'CURB', wireMm: 1, linkWidthMm: 4 } }
+    const value: StudioMetal = { ...metal, claspCode: 'LOBSTER', chain: { styleCode: 'CURB', widthMm: 4, thicknessMm: 1 } }
     const tree = await render(goldPanel({ itemType: 'NECKLACE', value, onChange }))
     await press(pressableWithText(tree, 'כסף'))
     expect(onChange).toHaveBeenLastCalledWith({ ...value, metalCode: 'SILVER', purityCode: '925' })

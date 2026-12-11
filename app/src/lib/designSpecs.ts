@@ -119,9 +119,9 @@ function metalPartRows(params: Record<string, unknown>): SpecRow[] {
   const style = chain ? chainStyleDef(chain.styleCode) : null
   if (chain && style) {
     const mm = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : null)
-    const wire = style.solid ? null : mm(chain.wireMm)
-    const width = mm(chain.linkWidthMm)
-    const parts = [style.labelHe, wire !== null ? `עובי ${wire} מ״מ` : null, width !== null ? `רוחב ${width} מ״מ` : null]
+    const width = mm(chain.widthMm)
+    const thickness = mm(chain.thicknessMm)
+    const parts = [style.labelHe, width !== null ? `רוחב ${width} מ״מ` : null, thickness !== null ? `עובי ${thickness} מ״מ` : null]
     rows.push({ label: 'שרשרת', value: parts.filter(Boolean).join(', ') })
   }
   return rows

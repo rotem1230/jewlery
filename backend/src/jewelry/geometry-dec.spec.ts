@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import { CHAIN_STYLES, RING_TOP_DEG, SETTINGS, STONES } from './catalog';
+import { CHAIN_STYLES, CLASPS, RING_TOP_DEG, SETTINGS, STONES } from './catalog';
 import { buildJewelry, earringItemOffset, modelBounds, outerRadiusAt, ringLayout, specFromParameters, JewelryModel, MeshData, Vec3 } from './geometry';
 
 /** The client's notes of 7.12.2026. */
@@ -336,39 +336,43 @@ describe('elements not placed on a chain hang beside the pendant (notes 2, 9)', 
   });
 });
 
+/** No chain chosen: today's chain, as every necklace and bracelet was drawn before the notes of 7.12. */
+const TODAYS_CHAIN = { style: 'LEGACY_CABLE', widthMm: 3.1, thicknessMm: 0.8 };
+
 describe('the spec reads the new choices in "gold" (notes 3, 6, 11)', () => {
-  it("none chosen is today's piece: a flat band, the clasp it has, a cable chain 0.8 / 3.1", () => {
+  it("none chosen is today's piece: a flat band, the clasp it has, today's chain (a cable 3.1 wide of 0.8 mm wire)", () => {
     for (const itemType of ['RING', 'NECKLACE', 'BRACELET', 'EARRINGS']) {
       const spec = specFromParameters(itemType, { metal: { metalCode: 'YELLOW_GOLD' } });
-      expect([itemType, spec.ring.profile, spec.clasp, spec.chain]).toEqual([itemType, 'FLAT', null, { style: 'CABLE', wireMm: 0.8, linkWidthMm: 3.1 }]);
+      expect([itemType, spec.ring.profile, spec.clasp, spec.chain]).toEqual([itemType, 'FLAT', null, TODAYS_CHAIN]);
     }
-    expect(specFromParameters('NECKLACE', null).chain).toEqual({ style: 'CABLE', wireMm: 0.8, linkWidthMm: 3.1 });
+    expect(specFromParameters('NECKLACE', null).chain).toEqual(TODAYS_CHAIN);
+    // A chain that is not a record is none chosen.
+    expect(specFromParameters('NECKLACE', { metal: { chain: 'CURB' } }).chain).toEqual(TODAYS_CHAIN);
   });
 
-  it('reads each choice', () => {
+  it("reads each choice: the chain's width and thickness (the client's table, 11.12)", () => {
     expect(specFromParameters('RING', { metal: { shankProfile: 'HALF_ROUND' } }).ring.profile).toBe('HALF_ROUND');
-    expect(specFromParameters('NECKLACE', { metal: { claspCode: 'LOBSTER', chain: { styleCode: 'CURB', wireMm: 1.2, linkWidthMm: 5 } } })).toMatchObject({
+    expect(specFromParameters('NECKLACE', { metal: { claspCode: 'LOBSTER', chain: { styleCode: 'CURB', widthMm: 5, thicknessMm: 1.2 } } })).toMatchObject({
       clasp: 'LOBSTER',
-      chain: { style: 'CURB', wireMm: 1.2, linkWidthMm: 5 },
+      chain: { style: 'CURB', widthMm: 5, thicknessMm: 1.2 },
     });
-    // A solid chain has no wire.
-    expect(specFromParameters('BRACELET', { metal: { claspCode: 'TOGGLE', chain: { styleCode: 'SNAKE', wireMm: 1, linkWidthMm: 2 } } })).toMatchObject({
+    expect(specFromParameters('BRACELET', { metal: { claspCode: 'TOGGLE', chain: { styleCode: 'SNAKE', widthMm: 2, thicknessMm: 2 } } })).toMatchObject({
       clasp: 'TOGGLE',
-      chain: { style: 'SNAKE', wireMm: 0, linkWidthMm: 2 },
+      chain: { style: 'SNAKE', widthMm: 2, thicknessMm: 2 },
     });
     expect(specFromParameters('EARRINGS', { size: { earringStyleCode: 'stud' }, metal: { claspCode: 'SCREW_BACK' } }).clasp).toBe('SCREW_BACK');
   });
 
-  it("unknown codes fall back to today's; sizes are kept within the style's ranges, the wire within half the link", () => {
+  it("an unknown chain is the table's cable; sizes are kept within the chain's ranges, a size not a number its default", () => {
     expect(specFromParameters('RING', { metal: { shankProfile: 'OVAL' } }).ring.profile).toBe('FLAT');
     expect(specFromParameters('NECKLACE', { metal: { claspCode: 'MAGNET' } }).clasp).toBeNull();
-    expect(specFromParameters('NECKLACE', { metal: { chain: { styleCode: 'FIGARO', wireMm: 9, linkWidthMm: 0.1 } } }).chain).toEqual({
+    expect(specFromParameters('NECKLACE', { metal: { chain: { styleCode: 'CHAIN_MAIL', widthMm: 9, thicknessMm: 0.1 } } }).chain).toEqual({
       style: 'CABLE',
-      wireMm: 1,
-      linkWidthMm: 2,
+      widthMm: 5,
+      thicknessMm: 0.5,
     });
-    expect(specFromParameters('NECKLACE', { metal: { chain: 'CURB' } }).chain).toEqual({ style: 'CABLE', wireMm: 0.8, linkWidthMm: 3.1 });
-    expect(specFromParameters('NECKLACE', { metal: { chain: { styleCode: 'box', wireMm: 'x' } } }).chain).toEqual({ style: 'BOX', wireMm: 0.6, linkWidthMm: 2 });
+    expect(specFromParameters('NECKLACE', { metal: { chain: { styleCode: 'box', widthMm: 'x' } } }).chain).toEqual({ style: 'BOX', widthMm: 1.2, thicknessMm: 1.2 });
+    expect(specFromParameters('NECKLACE', { metal: { chain: { styleCode: 'cuban' } } }).chain).toEqual({ style: 'CUBAN', widthMm: 5, thicknessMm: 2.5 });
   });
 
   it('a shank profile on rings only; studs take stud backs only, drops and rings none', () => {
@@ -546,7 +550,9 @@ const metalArea = (model: JewelryModel) => {
 };
 const necklace = (metal: Record<string, unknown> = {}) => build('NECKLACE', { size: { necklaceLengthCm: 45 }, metal });
 const bracelet = (metal: Record<string, unknown> = {}) => build('BRACELET', { size: { wristCircumferenceCm: 16 }, metal });
-const chainOf = (style: (typeof CHAIN_STYLES)[number], sizes: { wireMm?: number; linkWidthMm?: number } = {}) => ({ chain: { styleCode: style.code, ...sizes } });
+const chainOf = (style: (typeof CHAIN_STYLES)[number], sizes: { widthMm?: number; thicknessMm?: number } = {}) => ({ chain: { styleCode: style.code, ...sizes } });
+/** The chain's metal away from its clasp (the bottom half of the necklace), its points. */
+const chainPoints = (model: JewelryModel) => metalPoints(model).filter((p) => p[1] < 0);
 /** The top of a 45 cm necklace's oval (buildNecklace: 1.3 times taller than wide, the chain its perimeter). */
 const necklaceTop = () => {
   const perimeter = Math.PI * (3 * (1 + 1.3) - Math.sqrt((3 + 1.3) * (1 + 3 * 1.3)));
@@ -554,7 +560,7 @@ const necklaceTop = () => {
 };
 
 describe('chains, clasps and stud backs (notes 6, 11)', () => {
-  it("none chosen is today's piece: a cable chain 0.8 / 3.1 on a spring ring, a stud with no back", () => {
+  it("none chosen is today's piece: today's cable chain on a spring ring, a stud with no back", () => {
     // Hashes of the pieces as drawn before the notes of 7.12 (580d014).
     expect(meshHash(necklace())).toBe('523c685eec51b51a');
     expect(meshHash(bracelet())).toBe('358f0b14ea0752c3');
@@ -562,63 +568,74 @@ describe('chains, clasps and stud backs (notes 6, 11)', () => {
     const metalHash = (model: JewelryModel) => meshHash({ ...model, parts: [metalOf(model)] });
     expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('8371b76dce8de800');
     expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('01cee8d875b1e8c9');
-    // Chosen as they are, the same piece.
-    expect(meshHash(necklace({ claspCode: 'SPRING_RING', chain: { styleCode: 'CABLE', wireMm: 0.8, linkWidthMm: 3.1 } }))).toBe('523c685eec51b51a');
+    // Choosing the cable chain is the table's cable (1.5 × 0.9), not today's.
+    expect(meshHash(necklace({ claspCode: 'SPRING_RING', chain: { styleCode: 'CABLE' } }))).not.toBe('523c685eec51b51a');
   });
 
-  it('each chain style draws a chain of its own', () => {
+  it('each chain of the table draws a chain of its own', () => {
     const hashes = CHAIN_STYLES.map((style) => meshHash(necklace(chainOf(style))));
     expect(new Set(hashes).size).toBe(CHAIN_STYLES.length);
   });
 
-  it("no chain is heavier per cm than today's cable, at any width and wire", () => {
+  it("no chain is heavier per cm than today's cable, at any width and thickness of its ranges", () => {
     const today = triangles(necklace());
     for (const style of CHAIN_STYLES) {
-      const { min, max, default: usual } = style.linkWidthMm;
-      for (const linkWidthMm of [min, usual, max]) {
-        const wires = style.wireMm ? [style.wireMm.min, style.wireMm.default, Math.min(style.wireMm.max, linkWidthMm / 2)] : [undefined];
-        for (const wireMm of wires) {
-          const n = triangles(necklace(chainOf(style, { linkWidthMm, wireMm })));
+      for (const widthMm of [style.widthMm.min, style.widthMm.default, style.widthMm.max]) {
+        for (const thicknessMm of [style.thicknessMm.min, style.thicknessMm.default, style.thicknessMm.max]) {
+          const n = triangles(necklace(chainOf(style, { widthMm, thicknessMm })));
           // Within 1 %: the links are counted to the length, rounded.
-          expect([style.code, linkWidthMm, wireMm, n <= today * 1.01]).toEqual([style.code, linkWidthMm, wireMm, true]);
+          expect([style.code, widthMm, thicknessMm, n <= today * 1.01]).toEqual([style.code, widthMm, thicknessMm, true]);
         }
       }
     }
   });
 
-  it('a thicker wire is more metal', () => {
-    for (const style of CHAIN_STYLES.filter((s) => s.wireMm)) {
-      const wire = style.wireMm!;
-      const areas = [wire.min, wire.default, Math.min(wire.max, style.linkWidthMm.default / 2)].map((wireMm) => metalArea(necklace(chainOf(style, { wireMm }))));
-      expect([style.code, areas[0] < areas[1], areas[1] < areas[2]]).toEqual([style.code, true, true]);
+  it('a thicker chain is more metal, a wider one too', () => {
+    for (const style of CHAIN_STYLES) {
+      const t = style.thicknessMm;
+      const byThickness = [t.min, t.default, t.max].map((thicknessMm) => metalArea(necklace(chainOf(style, { thicknessMm }))));
+      expect([style.code, byThickness[0] < byThickness[1], byThickness[1] < byThickness[2]]).toEqual([style.code, true, true]);
+      const w = style.widthMm;
+      const byWidth = [w.min, w.max].map((widthMm) => metalArea(necklace(chainOf(style, { widthMm }))));
+      expect([style.code, byWidth[0] < byWidth[1]]).toEqual([style.code, true]);
+    }
+  });
+
+  it("seen from the side the chain is as thick as chosen: the thickness is the chain's height, not its wire", () => {
+    for (const style of CHAIN_STYLES) {
+      for (const thicknessMm of [style.thicknessMm.min, style.thicknessMm.default, style.thicknessMm.max]) {
+        const zs = chainPoints(necklace(chainOf(style, { thicknessMm }))).map((p) => p[2]);
+        const height = Math.max(...zs) - Math.min(...zs);
+        expect([style.code, thicknessMm, height <= thicknessMm + 0.02, height >= thicknessMm * 0.8]).toEqual([style.code, thicknessMm, true, true]);
+      }
     }
   });
 
   it('a bracelet is as wide as the wrist and its chain, whatever the chain', () => {
     for (const style of CHAIN_STYLES) {
-      for (const linkWidthMm of [style.linkWidthMm.default, style.linkWidthMm.max]) {
-        const { min, max } = modelBounds(bracelet(chainOf(style, { linkWidthMm })));
+      for (const widthMm of [style.widthMm.default, style.widthMm.max]) {
+        const { min, max } = modelBounds(bracelet(chainOf(style, { widthMm })));
         const width = max[0] - min[0];
-        // Inner circumference = wrist + 15 mm ease; the chain adds its width (its straight links a little more).
-        expect([style.code, linkWidthMm, width > 175 / Math.PI, width < 175 / Math.PI + linkWidthMm + 0.5]).toEqual([style.code, linkWidthMm, true, true]);
+        // Inner circumference = wrist + 15 mm ease; the chain adds its width.
+        expect([style.code, widthMm, width > 175 / Math.PI, width < 175 / Math.PI + widthMm + 0.5]).toEqual([style.code, widthMm, true, true]);
       }
-      // At its own width, as narrow as today's.
-      const { min, max } = modelBounds(bracelet(chainOf(style)));
-      expect([style.code, max[0] - min[0] < 175 / Math.PI + 6]).toEqual([style.code, true]);
     }
   });
 
-  it('each clasp is drawn at the top of the chain; a lobster and a toggle each their own', () => {
+  it("each of the table's clasps is drawn at the top of the chain, each its own", () => {
     const top = necklaceTop();
     const hashes = new Set<string>();
-    for (const claspCode of ['SPRING_RING', 'LOBSTER', 'TOGGLE']) {
+    const clasps = ['LOBSTER', 'SPRING_RING', 'OVAL_TRIGGER', 'TOGGLE', 'BOX_SAFETY', 'FISHHOOK'];
+    for (const claspCode of clasps) {
       const model = necklace({ claspCode });
       // Above the chain's links (3.1 mm wide): only the clasp, at the middle.
       const above = metalPoints(model).filter((p) => p[1] > top + 3.1 / 2 + 0.05);
       expect([claspCode, above.length > 0, above.every((p) => Math.abs(p[0]) < 8)]).toEqual([claspCode, true, true]);
       hashes.add(meshHash(model));
     }
-    expect(hashes.size).toBe(3);
+    expect(hashes.size).toBe(clasps.length);
+    // None chosen is today's spring ring.
+    expect(meshHash(necklace())).toBe(meshHash(necklace({ claspCode: 'SPRING_RING' })));
     // A bracelet's too.
     const r = 175 / (2 * Math.PI);
     const above = metalPoints(bracelet({ claspCode: 'LOBSTER' })).filter((p) => p[1] > r + 3.1 / 2 + 0.05);
@@ -632,14 +649,16 @@ describe('chains, clasps and stud backs (notes 6, 11)', () => {
       const stud = (claspCode?: string) => build('EARRINGS', { size: { earringStyleCode: 'stud' }, stones, metal: claspCode ? { claspCode } : {} });
       expect(behind(stud())).toEqual([]);
       const hashes = new Set<string>();
-      for (const claspCode of ['BUTTERFLY', 'SCREW_BACK']) {
+      const backs = CLASPS.filter((c) => c.earringStyle === 'stud');
+      for (const { code: claspCode, sizeMm } of backs) {
         const back = behind(stud(claspCode));
         expect([claspCode, back.some((p) => p[0] < 0), back.some((p) => p[0] > 0)]).toEqual([claspCode, true, true]);
-        const onPost = back.every((p) => p[2] >= -10 && p[2] <= -7 && Math.hypot(Math.abs(p[0]) - 11, p[1]) < 4);
+        // Round the post, no wider than the table's size for the back.
+        const onPost = back.every((p) => p[2] >= -10.5 && p[2] <= -7 && Math.hypot(Math.abs(p[0]) - 11, p[1]) <= sizeMm.max / 2 + 0.05);
         expect([claspCode, onPost]).toEqual([claspCode, true]);
         hashes.add(meshHash(stud(claspCode)));
       }
-      expect(hashes.size).toBe(2);
+      expect(hashes.size).toBe(backs.length);
     }
   });
 });

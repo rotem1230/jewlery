@@ -106,9 +106,9 @@ export function describeChoices(parameters: unknown, catalog: ChoiceCatalog): De
   const chainStyle = chain ? chainStyleDef(chain.styleCode) : null;
   if (chain && chainStyle) {
     const mm = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : null);
-    const wire = chainStyle.solid ? null : mm(chain.wireMm);
-    const width = mm(chain.linkWidthMm);
-    const sizes = [wire !== null ? `${wire} mm wire` : null, width !== null ? `${width} mm wide` : null].filter(Boolean);
+    const width = mm(chain.widthMm);
+    const thickness = mm(chain.thicknessMm);
+    const sizes = [width !== null ? `${width} mm wide` : null, thickness !== null ? `${thickness} mm thick` : null].filter(Boolean);
     choices.chain = `${chainStyle.labelEn.toLowerCase()} chain${sizes.length ? ` (${sizes.join(', ')})` : ''}`;
   }
 

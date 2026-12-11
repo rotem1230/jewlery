@@ -81,7 +81,7 @@ function sameValue(a: unknown, b: unknown): boolean {
 /**
  * The new choices in "gold" (the client's notes of 7.12.2026, notes 3, 6, 11): a ring's shank
  * profile, the clasp of a chain or the back of a stud, and a necklace's or a bracelet's chain: its
- * style, wire and link width within the style's ranges, the wire at most half the link. Each is
+ * style, width and thickness within the ranges of the client's chain table (11.12). Each is
  * optional (none is today's piece); a value the same as saved passes as it is.
  */
 export function metalErrors(itemType: string, metal: Record<string, unknown>, earringStyle: unknown, previousMetal: Record<string, unknown> | null): string[] {
@@ -115,22 +115,15 @@ export function metalErrors(itemType: string, metal: Record<string, unknown>, ea
   }
   const savedChain = record(previousMetal?.chain);
   const chainSaved = (...keys: string[]) => savedChain != null && keys.every((key) => sameValue(savedChain[key], chain[key]));
-  // No style is the cable chain, as the geometry draws it; an unknown one is measured as that too.
+  // No style is the table's cable chain, as the geometry draws it; an unknown one is measured as that too.
   const known = given(chain.styleCode) ? chainStyleDef(chain.styleCode) : chainStyleDef('CABLE');
   if (!known && !chainSaved('styleCode')) errors.push('/metal/chain/styleCode is not a chain of the catalogue');
   const style = known ?? chainStyleDef('CABLE')!;
-  const before = errors.length;
   const range = (r: { min: number; max: number }) => `${mm(r.min)}–${mm(r.max)}`;
-  if (style.wireMm && !chainSaved('styleCode', 'wireMm')) {
-    numberErrors(chain.wireMm, '/metal/chain/wireMm', style.wireMm.min, style.wireMm.max, range(style.wireMm), errors);
-  }
-  if (!chainSaved('styleCode', 'linkWidthMm')) {
-    numberErrors(chain.linkWidthMm, '/metal/chain/linkWidthMm', style.linkWidthMm.min, style.linkWidthMm.max, range(style.linkWidthMm), errors);
-  }
-  // A wire thicker than half the link leaves no hole for the next link (a solid chain has none).
-  if (style.wireMm && errors.length === before && typeof chain.wireMm === 'number' && !chainSaved('styleCode', 'wireMm', 'linkWidthMm')) {
-    const width = typeof chain.linkWidthMm === 'number' ? chain.linkWidthMm : style.linkWidthMm.default;
-    if (chain.wireMm > width / 2 + 1e-9) errors.push('/metal/chain/wireMm must be at most half the link width');
+  // The client's chain table (11.12): the chain's width and its thickness (its height from the side).
+  if (!chainSaved('styleCode', 'widthMm')) numberErrors(chain.widthMm, '/metal/chain/widthMm', style.widthMm.min, style.widthMm.max, range(style.widthMm), errors);
+  if (!chainSaved('styleCode', 'thicknessMm')) {
+    numberErrors(chain.thicknessMm, '/metal/chain/thicknessMm', style.thicknessMm.min, style.thicknessMm.max, range(style.thicknessMm), errors);
   }
   return errors;
 }

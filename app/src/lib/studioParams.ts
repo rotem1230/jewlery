@@ -123,8 +123,14 @@ export function metalHexFromCode(code: string | undefined): string {
   return METAL_HEX[code ?? ''] ?? METAL_HEX.YELLOW_GOLD
 }
 
-/** A necklace's or a bracelet's chain: its style and sizes in mm (a solid chain has no wire). */
-export type StudioChain = { styleCode: string; wireMm?: number; linkWidthMm: number }
+/**
+ * A necklace's or a bracelet's chain (the client's chain table, 11.12): its style, its width seen
+ * from above and its thickness (its height seen from the side), in mm.
+ */
+export type StudioChain = { styleCode: string; widthMm: number; thicknessMm: number }
+
+/** Today's chain, drawn while none is chosen: a cable chain 3.1 mm wide and 0.8 mm thick. */
+export const TODAYS_CHAIN: StudioChain = { styleCode: 'CABLE', widthMm: 3.1, thicknessMm: 0.8 }
 
 /**
  * The "gold" tab: the metal and its karat, and the client's notes of 7.12: a ring band's profile
@@ -140,16 +146,14 @@ export type StudioMetal = {
 }
 
 /**
- * A chain of a style of the catalogue (CABLE for one it does not know) at `sizes`, kept to the
- * style's ranges and the wire to half the link; the style's own sizes where none are given.
+ * A chain of the client's table (its cable for a code it does not know) at `sizes`, kept to the
+ * chain's ranges; the table's default where a size is not given.
  */
-export function chainForStyle(styleCode: string, sizes: { wireMm?: unknown; linkWidthMm?: unknown } = {}): StudioChain {
+export function chainForStyle(styleCode: string, sizes: { widthMm?: unknown; thicknessMm?: unknown } = {}): StudioChain {
   const style = chainStyleDef(styleCode) ?? chainStyleDef('CABLE')!
   const within = (value: unknown, range: { min: number; max: number; default: number }) =>
     Math.min(range.max, Math.max(range.min, finiteNumber(value) ?? range.default))
-  const linkWidthMm = within(sizes.linkWidthMm, style.linkWidthMm)
-  if (!style.wireMm) return { styleCode: style.code, linkWidthMm }
-  return { styleCode: style.code, wireMm: Math.min(within(sizes.wireMm, style.wireMm), linkWidthMm / 2), linkWidthMm }
+  return { styleCode: style.code, widthMm: within(sizes.widthMm, style.widthMm), thicknessMm: within(sizes.thicknessMm, style.thicknessMm) }
 }
 
 export function metalFromParameters(parameters: Record<string, unknown> | undefined): StudioMetal {
