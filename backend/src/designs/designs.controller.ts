@@ -55,6 +55,12 @@ export class DesignsController {
     return this.designs.transition(id, req.user, dto.toStatus);
   }
 
+  /** A watermarked picture of the jewel to share, linked for 30 days (the owner only). */
+  @Post(':id/share')
+  share(@Param('id') id: string, @Req() req: AuthedRequest) {
+    return this.designs.share(id, req.user);
+  }
+
   /** The designer finished the design (the end of the studio); it stays a draft. */
   @Post(':id/finish')
   finish(@Param('id') id: string, @Req() req: AuthedRequest) {

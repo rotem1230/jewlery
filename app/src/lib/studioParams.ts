@@ -442,6 +442,32 @@ export function duplicateStone(
   return [...list, withHead({ ...source, placement }, head)]
 }
 
+/**
+ * The list with a mirror copy of the `index`th stone (the client's design experience, images §1:
+ * symmetry): on the other side of the piece's axis (a ring's top, a chain's bottom, an earring's
+ * up-down line), at 180° less the angle it is shown at (`shownDeg`), its turn mirrored, its offset
+ * kept; in its head as duplicateStone puts it. A stone on the axis has no other side, and nothing
+ * is added at the most stones: the list as it was.
+ */
+export function mirrorStone(list: StudioStone[], index: number, centreHead: string | null, shownDeg: number): StudioStone[] {
+  const source = list[index]
+  if (!source || list.length >= STUDIO_MAX_STONES) return list
+  const angleDeg = normalDeg(180 - shownDeg)
+  if (Math.abs(normalDeg(angleDeg - normalDeg(shownDeg) + 180) - 180) < 0.5) return list
+  const head = source.headCode ?? (index === 0 ? centreHead : null)
+  const turn = source.placement.rotationDeg
+  const placement: StudioPlacement = { angleDeg, offsetMm: source.placement.offsetMm, rotationDeg: turn ? -turn : turn }
+  return [...list, withHead({ ...source, placement }, head)]
+}
+
+/**
+ * The piece back at its start (the client's design experience, images §1: reset): no stones, no
+ * elements, no head or band. Its size and metal stay: what it was made in.
+ */
+export function resetPiece(): { setting: StudioSetting; stones: StudioStone[]; elements: StudioElement[] } {
+  return { setting: { headCode: '', band: null }, stones: [], elements: [] }
+}
+
 /** The list with a new stone of `stoneCode`, in its own colour and first cut. */
 export function addStone(itemType: StudioItemType, list: StudioStone[], stoneCode: string): StudioStone[] {
   if (list.length >= STUDIO_MAX_STONES) return list

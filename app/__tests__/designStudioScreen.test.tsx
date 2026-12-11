@@ -1,7 +1,7 @@
-import { Alert, Text, type AlertButton } from 'react-native'
+import { Alert, Share, Text, type AlertButton } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
-import { finishDesign, getDesign, lockDesign, unlockDesign, updateDesign } from '../src/api/designs'
+import { finishDesign, getDesign, lockDesign, shareDesign, unlockDesign, updateDesign } from '../src/api/designs'
 import { DesignStudioScreen } from '../src/screens/designer/DesignStudioScreen'
 import { StudioTabBar, type StudioTabId } from '../src/components/studio/StudioTabBar'
 import { StudioSettingPanel } from '../src/components/studio/StudioSettingPanel'
@@ -79,7 +79,7 @@ jest.mock('@react-navigation/native', () => {
     },
   }
 })
-jest.mock('../src/api/designs', () => ({ finishDesign: jest.fn(), getDesign: jest.fn(), lockDesign: jest.fn(), unlockDesign: jest.fn(), updateDesign: jest.fn() }))
+jest.mock('../src/api/designs', () => ({ finishDesign: jest.fn(), getDesign: jest.fn(), lockDesign: jest.fn(), shareDesign: jest.fn(), unlockDesign: jest.fn(), updateDesign: jest.fn() }))
 jest.mock('../src/api/ai', () => ({ createInspiration: jest.fn(), waitForAiJob: jest.fn() }))
 jest.mock('../src/api/renderJobs', () => ({ createRenderJob: jest.fn(), waitForRenderJob: jest.fn() }))
 jest.mock('../src/api/visualization', () => ({ createVisualizationJob: jest.fn(), getFeatureFlags: jest.fn(), getTryOnOverlay: jest.fn() }))
@@ -903,5 +903,87 @@ describe('stones move with their heads, on the model and with sliders (the meeti
     await openTab(tree, 'setting')
     expect(tree.root.findAllByType(StudioPlacementControls)).toEqual([])
     expect(mockViewer.props.grabStones ?? null).toBeNull()
+  })
+})
+
+describe("undo, redo, reset, a mirror copy and sharing (the client's design experience, images §1)", () => {
+  const withId = (tree: ReactTestRenderer, testID: string) =>
+    tree.root.findAll((node) => node.props.testID === testID && typeof node.props.onPress === 'function')[0]
+  const tap = async (tree: ReactTestRenderer, testID: string) => {
+    const node = withId(tree, testID)
+    if (!node) throw new Error(`no "${testID}"`)
+    await act(async () => {
+      node.props.onPress()
+      await settle()
+    })
+  }
+  const shown = () => mockViewer.props.parameters as { metal?: { metalCode?: string }; stones?: unknown[]; setting?: unknown }
+
+  it('undo takes the model back to what it showed before, redo forward again; each is off when there is nothing to do', async () => {
+    const tree = await renderStudio()
+    expect(withId(tree, 'studio-undo').props.disabled).toBe(true)
+    expect(withId(tree, 'studio-redo').props.disabled).toBe(true)
+    await openTab(tree, 'metal')
+    const panel = tree.root.findByType(StudioMetalPanel)
+    await act(async () => panel.props.onChange({ ...panel.props.value, metalCode: 'WHITE_GOLD' }))
+    expect(shown().metal?.metalCode).toBe('WHITE_GOLD')
+    expect(withId(tree, 'studio-undo').props.disabled).toBe(false)
+    await tap(tree, 'studio-undo')
+    expect(shown().metal?.metalCode).toBe('YELLOW_GOLD')
+    expect(tree.root.findByType(StudioMetalPanel).props.value.metalCode).toBe('YELLOW_GOLD')
+    expect(withId(tree, 'studio-redo').props.disabled).toBe(false)
+    await tap(tree, 'studio-redo')
+    expect(shown().metal?.metalCode).toBe('WHITE_GOLD')
+  })
+
+  it('reset asks first, then takes the stones, elements and setting off (the size and metal stay); undo brings them back', async () => {
+    saved = {
+      ...ring(),
+      parameters: { ...ring().parameters, setting: { headCode: 'BEZEL' }, stones: [{ stoneCode: 'DIAMOND', cutCode: 'ROUND', colorCode: 'CRYSTAL', sizeMm: 6 }] },
+    }
+    const tree = await renderStudio()
+    await tap(tree, 'studio-reset')
+    const [title, , buttons] = alert.mock.calls[alert.mock.calls.length - 1] as [string, string, Array<{ text: string; onPress?: () => void }>]
+    expect(title).toBe(t('studioResetTitle'))
+    // Nothing is taken off until it is confirmed.
+    expect(shown().stones).toHaveLength(1)
+    await act(async () => buttons.find((b) => b.text === t('studioResetConfirm'))!.onPress!())
+    expect(shown().stones ?? []).toHaveLength(0)
+    expect(shown().metal?.metalCode).toBe('YELLOW_GOLD')
+    await tap(tree, 'studio-undo')
+    expect(shown().stones).toHaveLength(1)
+  })
+
+  it('a stone copied to the other side of the piece, mirrored', async () => {
+    saved = {
+      ...ring(),
+      parameters: {
+        ...ring().parameters,
+        stones: [
+          { stoneCode: 'DIAMOND', cutCode: 'ROUND', colorCode: 'CRYSTAL', sizeMm: 5 },
+          { stoneCode: 'RUBY', cutCode: 'ROUND', colorCode: 'RUBY', sizeMm: 2.5, placement: { angleDeg: 60, offsetMm: 0, rotationDeg: 0 } },
+        ],
+      },
+    }
+    const tree = await renderStudio()
+    await openTab(tree, 'stone')
+    const panel = tree.root.findByType(StudioStonePanel)
+    await act(async () => panel.props.onSelect(1))
+    await act(async () => tree.root.findByType(StudioStonePanel).props.onMirror())
+    const stones = shown().stones as Array<{ stoneCode: string; placement?: { angleDeg: number } }>
+    expect(stones).toHaveLength(3)
+    expect(stones[2]).toMatchObject({ stoneCode: 'RUBY', placement: { angleDeg: 120 } })
+  })
+
+  it('share saves first, asks the server for a watermarked picture, and opens the phone\'s share sheet with its link', async () => {
+    ;(shareDesign as jest.Mock).mockResolvedValue({ url: '/uploads/u1/content?exp=1&sig=ab' })
+    const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' })
+    const tree = await renderStudio()
+    await tap(tree, 'studio-share')
+    expect(shareDesign).toHaveBeenCalledWith('design-1')
+    const [content] = share.mock.calls[0] as [{ message: string; url?: string }]
+    expect(content.message).toContain(t('studioShareMessage'))
+    expect(content.message).toContain('/uploads/u1/content?exp=1&sig=ab')
+    share.mockRestore()
   })
 })

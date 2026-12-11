@@ -46,6 +46,10 @@ const DESIGN_IN_WORK_REQUEST_STATUSES: DesignRequestStatus[] = [
   DesignRequestStatus.COMPLETED,
 ];
 
+/** A shared picture: its size, and how long its link opens (30 days). */
+const SHARE_PICTURE_PX = 1024;
+const SHARE_LINK_TTL_SECONDS = 30 * 24 * 3600;
+
 @Injectable()
 export class DesignsService {
   constructor(
@@ -574,6 +578,19 @@ export class DesignsService {
    * (the client meeting of 7.12). Only a draft; it stays a draft, at the same version (no edit
    * of the design itself). Finishing again keeps the first time.
    */
+  /**
+   * A picture of the jewel to share (the client's images §1, QA 02.09): rendered with the MyJewel
+   * watermark, kept as the owner's file, and linked for 30 days. Only the picture leaves the app;
+   * the design is not changed.
+   */
+  async share(id: string, user: User): Promise<{ url: string }> {
+    const design = await this.getOwned(id, user);
+    const png = await this.jewelry.picture(design, { size: SHARE_PICTURE_PX, supersample: 2, background: 'studio', watermark: true });
+    const upload = await this.uploads.createGeneratedLocal(design.ownerUserId, png, 'image/png');
+    await this.audit.log({ actorUserId: user.id, action: 'design.share', entityType: 'Design', entityId: design.id, after: { uploadId: upload.id } });
+    return { url: this.access.signedContentPath(upload.id, SHARE_LINK_TTL_SECONDS) };
+  }
+
   async finish(id: string, user: User): Promise<Design> {
     const design = await this.getOwned(id, user);
     if (design.status !== DesignStatus.DRAFT) {

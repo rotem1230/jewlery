@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Animated, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Alert, Animated, Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native'
 // The panel scrolls in the gesture handler's system, so an add chip's long-press drag takes the touch from it.
 import { ScrollView } from 'react-native-gesture-handler'
 import { useNavigation, usePreventRemove, useRoute, type RouteProp } from '@react-navigation/native'
@@ -25,7 +25,8 @@ import { TryOnPlacement } from '@/src/components/studio/TryOnPlacement'
 import { BrandButton } from '@/src/components/ui/BrandButton'
 import { ErrorState } from '@/src/components/ui/ErrorState'
 import { ChatImageViewer } from '@/src/components/chats/ChatImageViewer'
-import { finishDesign, getDesign, unlockDesign, updateDesign } from '@/src/api/designs'
+import { finishDesign, getDesign, shareDesign, unlockDesign, updateDesign } from '@/src/api/designs'
+import { canRedo, canUndo, emptyHistory, recordState, redoState, undoState, type History } from '@/src/lib/studioHistory'
 import { createInspiration, waitForAiJob } from '@/src/api/ai'
 import { createRenderJob, waitForRenderJob, type RenderExportFormat } from '@/src/api/renderJobs'
 import { createVisualizationJob, getFeatureFlags, getTryOnOverlay } from '@/src/api/visualization'
@@ -50,6 +51,7 @@ import { tryOnRequestPlacement, type TryOnPlacementValue, type TryOnView } from 
 import {
   FALLBACK_METALS,
   STUDIO_MAX_ELEMENTS,
+  STUDIO_MAX_STONES,
   WRIST_MAX_CM,
   WRIST_MIN_CM,
   addElement,
@@ -59,6 +61,8 @@ import {
   copyStepDeg,
   duplicateElement,
   duplicateStone,
+  mirrorStone,
+  resetPiece,
   elementPayload,
   elementsFromParameters,
   grabbableElements,
@@ -150,6 +154,17 @@ function jewelryCategory(code: string | undefined): JewelryCategory {
   return 'ring'
 }
 
+/** What the model shows, for undo / redo: every tab's value. */
+type StudioSnapshot = {
+  size: StudioSize
+  metal: StudioMetal
+  setting: StudioSetting
+  stones: StudioStone[]
+  elements: StudioElement[]
+}
+
+const sameSnapshot = (a: StudioSnapshot, b: StudioSnapshot) => JSON.stringify(a) === JSON.stringify(b)
+
 /**
  * Figma 3D wizard: the piece built from its parameters + six live tabs. PATCH parameters on סיימתי.
  * Inspiration generate is the only path that creates an AI job (an inspiration picture).
@@ -189,6 +204,8 @@ export function DesignStudioScreen() {
   const [previewUri, setPreviewUri] = useState<string | null>(null)
   /** The photo being placed for a try-on (uploaded; removed again if the designer cancels). */
   const [tryOnPhoto, setTryOnPhoto] = useState<{ uri: string; uploadId: string } | null>(null)
+  /** What the model has shown, for undo / redo (the client's design experience, images §1). */
+  const [history, setHistory] = useState<History<StudioSnapshot>>(emptyHistory)
 
   const load = useCallback(
     (signal: AbortSignal) => getDesign(route.params.designId, signal),
@@ -417,6 +434,74 @@ export function DesignStudioScreen() {
       const shown = shownAngleDeg(itemType, 'STONE', stoneIndex, source.placement, previewParameters)
       const next = duplicateStone(list, stoneIndex, step, centreHead, shown)
       if (next !== list) setStoneIndex(next.length - 1)
+      return next
+    })
+    setMoving(false)
+  }
+
+  // Undo / redo (the client's design experience, images §1): every state the model shows is a
+  // step; undoing sets the drafts to the one before (saved or not: leaving then asks, as for any
+  // change). A state the drafts are set back to is the one already in the history: no new step.
+  const snapshot = useMemo<StudioSnapshot | null>(
+    () =>
+      design
+        ? {
+            size: previewSize,
+            metal: metalDraft ?? metalFromParameters(parameters),
+            setting: previewSetting,
+            stones: previewStones,
+            elements: elementsDraft ?? elementsFromParameters(parameters),
+          }
+        : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [design, JSON.stringify([previewSize, metalDraft, previewSetting, previewStones, elementsDraft])],
+  )
+  useEffect(() => {
+    if (snapshot && !readOnly) setHistory((current) => recordState(current, snapshot, sameSnapshot, Date.now()))
+  }, [snapshot, readOnly])
+  const showSnapshot = (state: StudioSnapshot | null) => {
+    if (!state) return
+    setSizeDraft(state.size)
+    setMetalDraft(state.metal)
+    setSettingDraft(state.setting)
+    setStonesDraft(state.stones)
+    setElementsDraft(state.elements)
+    setStoneIndex((index) => Math.max(0, Math.min(index, state.stones.length - 1)))
+    setElementIndex((index) => Math.max(0, Math.min(index, state.elements.length - 1)))
+    setMoving(false)
+  }
+  const onUndo = () => {
+    const back = undoState(history)
+    setHistory(back)
+    showSnapshot(back.present)
+  }
+  const onRedo = () => {
+    const forward = redoState(history)
+    setHistory(forward)
+    showSnapshot(forward.present)
+  }
+  /** Back to the start, once confirmed: no stones, elements or setting; the size and metal stay. */
+  const onReset = () => {
+    Alert.alert(t('studioResetTitle'), t('studioResetBody'), [
+      { text: t('cancel'), style: 'cancel' },
+      {
+        text: t('studioResetConfirm'),
+        style: 'destructive',
+        onPress: () => {
+          if (snapshot) showSnapshot({ ...snapshot, ...resetPiece() })
+        },
+      },
+    ])
+  }
+  /** A mirror copy of the chosen stone, on the other side of the piece (the client's images §1). */
+  const onMirrorStone = () => {
+    setStonesDraft((current) => {
+      const source = current?.[stoneIndex]
+      if (!current || !source) return current
+      const shown = shownAngleDeg(itemType, 'STONE', stoneIndex, source.placement, previewParameters)
+      const next = mirrorStone(current, stoneIndex, centreHeadCode(itemType, previewParameters), shown)
+      if (next === current) Alert.alert(t('studioMirror'), t(next.length >= STUDIO_MAX_STONES ? 'studioMirrorFull' : 'studioMirrorOnAxis'))
+      else setStoneIndex(next.length - 1)
       return next
     })
     setMoving(false)
@@ -988,6 +1073,25 @@ export function DesignStudioScreen() {
     }
   }
 
+  /**
+   * Share (the client's design experience, images §1): the design is saved, the server makes a
+   * picture of it with the MyJewel watermark, and the phone's share sheet opens with its link.
+   */
+  const onShare = async () => {
+    if (!design) return
+    if (!(await flushDrafts())) return
+    try {
+      setBusy(true)
+      const { url } = await shareDesign(design.id)
+      const link = mediaUrl(url) ?? url
+      await Share.share({ message: `${t('studioShareMessage')}\n${link}`, url: link })
+    } catch (err) {
+      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioShareFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const onExport = () => {
     // What each file is, in plain words (the client's notes of 24.11).
     Alert.alert(t('studioExportTitle'), t('studioExportExplain'), [
@@ -1038,6 +1142,45 @@ export function DesignStudioScreen() {
               onSelectStone={onSelectStone}
               onDrop={onDrop}
             />
+            {design && !readOnly ? (
+              <View style={styles.historyRow}>
+                <Pressable
+                  testID="studio-undo"
+                  onPress={onUndo}
+                  disabled={!canUndo(history) || busy}
+                  hitSlop={6}
+                  style={[styles.historyBtn, (!canUndo(history) || busy) && styles.historyOff]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('studioUndo')}
+                  accessibilityState={{ disabled: !canUndo(history) || busy }}
+                >
+                  <Text style={styles.historyMark}>↶</Text>
+                </Pressable>
+                <Pressable
+                  testID="studio-redo"
+                  onPress={onRedo}
+                  disabled={!canRedo(history) || busy}
+                  hitSlop={6}
+                  style={[styles.historyBtn, (!canRedo(history) || busy) && styles.historyOff]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('studioRedo')}
+                  accessibilityState={{ disabled: !canRedo(history) || busy }}
+                >
+                  <Text style={styles.historyMark}>↷</Text>
+                </Pressable>
+                <Pressable
+                  testID="studio-reset"
+                  onPress={onReset}
+                  disabled={busy}
+                  hitSlop={6}
+                  style={[styles.historyBtn, busy && styles.historyOff]}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('studioReset')}
+                >
+                  <Text style={styles.historyMark}>⟲</Text>
+                </Pressable>
+              </View>
+            ) : null}
             {!tab ? (
               <Pressable
                 onPress={onHelp}
@@ -1140,6 +1283,7 @@ export function DesignStudioScreen() {
                   bandName={bandName}
                   onBandChange={onBandChange}
                   onDuplicate={onDuplicateStone}
+                  onMirror={onMirrorStone}
                   offeredHeads={offeredSettingCodes(settingsQuery.data ?? [], itemType)}
                 />
               ) : null}
@@ -1223,6 +1367,13 @@ export function DesignStudioScreen() {
                   disabled={busy}
                   onPress={onExport}
                 />
+                <BrandButton
+                  testID="studio-share"
+                  label={t('studioShareCta')}
+                  variant="outline"
+                  disabled={busy}
+                  onPress={() => void onShare()}
+                />
               </View>
               <BrandButton
                 label={t('studioDoneCta')}
@@ -1295,6 +1446,31 @@ const styles = StyleSheet.create({
     position: 'relative',
     overflow: 'hidden',
     backgroundColor: '#F6F2FF',
+  },
+  historyRow: {
+    position: 'absolute',
+    left: 12,
+    top: 12,
+    zIndex: 3,
+    flexDirection: 'row',
+    gap: 8,
+  },
+  historyBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: colors.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  historyOff: {
+    opacity: 0.35,
+  },
+  historyMark: {
+    fontSize: 18,
+    color: colors.brand,
   },
   helpBtn: {
     position: 'absolute',

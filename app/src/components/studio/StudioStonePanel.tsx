@@ -61,6 +61,8 @@ type StudioStonePanelProps = {
    * along the piece, in a head of its own on a ring.
    */
   onDuplicate?: () => void
+  /** A mirror copy of the chosen stone on the other side of the piece (the client's images §1: symmetry). */
+  onMirror?: () => void
   /** The heads the server offers (codes); empty = every head of the catalogue. */
   offeredHeads?: string[]
 }
@@ -84,6 +86,7 @@ export function StudioStonePanel({
   bandName,
   onBandChange,
   onDuplicate,
+  onMirror,
   offeredHeads = [],
 }: StudioStonePanelProps) {
   const { t, locale } = useTranslation()
@@ -174,6 +177,7 @@ export function StudioStonePanel({
           heads={heads}
           canDuplicate={stones.length < STUDIO_MAX_STONES}
           onDuplicate={() => onDuplicate?.()}
+          onMirror={() => onMirror?.()}
         />
       ) : null}
 
@@ -233,6 +237,7 @@ type StoneEditorProps = {
   heads: ReadonlyArray<{ code: string; labelHe: string; labelEn: string }> | null
   canDuplicate: boolean
   onDuplicate: () => void
+  onMirror: () => void
 }
 
 function StoneEditor({
@@ -249,6 +254,7 @@ function StoneEditor({
   heads,
   canDuplicate,
   onDuplicate,
+  onMirror,
 }: StoneEditorProps) {
   const { t, locale } = useTranslation()
   const en = locale === 'en'
@@ -283,6 +289,15 @@ function StoneEditor({
             accessibilityState={{ disabled: !canDuplicate }}
           >
             <Text style={[styles.remove, !canDuplicate && styles.off]}>{t('studioDuplicate')}</Text>
+          </Pressable>
+          <Pressable
+            testID="stone-mirror"
+            onPress={onMirror}
+            disabled={!canDuplicate}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canDuplicate }}
+          >
+            <Text style={[styles.remove, !canDuplicate && styles.off]}>{t('studioMirror')}</Text>
           </Pressable>
         </View>
         <Text style={styles.section}>{t('studioStoneKind')}</Text>

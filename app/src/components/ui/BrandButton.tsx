@@ -9,6 +9,7 @@ type BrandButtonProps = {
   /** Figma studio sheet CTAs — 111×42 Hug. */
   hug?: boolean
   disabled?: boolean
+  testID?: string
 }
 
 /**
@@ -22,11 +23,13 @@ export function BrandButton({
   flex = true,
   hug = false,
   disabled = false,
+  testID,
 }: BrandButtonProps) {
   const primary = variant === 'primary'
 
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [

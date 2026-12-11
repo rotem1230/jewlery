@@ -93,6 +93,14 @@ export function deleteDesign(id: string): Promise<{ id: string; deleted: true }>
 }
 
 /** The designer finished the draft (the end of the studio); it stays a draft. Again: no change. */
+/**
+ * A watermarked picture of the jewel to share (the client's design experience, images §1): its
+ * link, signed for 30 days (relative: `mediaUrl` makes it whole).
+ */
+export function shareDesign(id: string): Promise<{ url: string }> {
+  return apiPost<{ url: string }>(`/designs/${id}/share`, {})
+}
+
 export function finishDesign(id: string): Promise<DesignDetail> {
   return apiPost<DesignDetail>(`/designs/${id}/finish`, {})
 }
