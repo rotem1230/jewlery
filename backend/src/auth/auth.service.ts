@@ -444,6 +444,8 @@ export class AuthService implements OnModuleDestroy {
         success: false,
         message: 'Account is not active',
         code: AUTH_ERROR.ACCOUNT_SUSPENDED,
+        // The reason the admin gave (message 09.45), to the account's own holder only.
+        ...(updated.status === UserStatus.SUSPENDED && updated.suspensionReason ? { reason: updated.suspensionReason } : {}),
       });
     }
     if (updated.status === UserStatus.PENDING_VERIFICATION) {

@@ -7,17 +7,7 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { ageStatus } from '../users/age';
-import {
-  DesignRequestStatus,
-  JewelerOnboardingDraft,
-  JewelerProfile,
-  Prisma,
-  ProfilePublishStatus,
-  User,
-  UserRole,
-  QuoteStatus,
-  RequestTargetStatus,
-} from '@prisma/client';
+import { DesignRequestStatus, JewelerOnboardingDraft, JewelerProfile, Prisma, ProfilePublishStatus, User, UserRole, QuoteStatus, RequestTargetStatus, UserStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { toJsonValue } from '../audit/json.util';
 import { AppConfigService } from '../cms/app-config.service';
@@ -278,7 +268,7 @@ export class JewelerProfilesService {
 
   async findPublic(id: string) {
     const profile = await this.prisma.jewelerProfile.findFirst({
-      where: { id, publishStatus: ProfilePublishStatus.PUBLISHED, user: { deletedAt: null } },
+      where: { id, publishStatus: ProfilePublishStatus.PUBLISHED, user: { deletedAt: null, status: { not: UserStatus.SUSPENDED } } },
       include: {
         region: true,
         logoUpload: { select: { id: true, mimeType: true } },

@@ -14,9 +14,13 @@ import { MasterDataModule } from '../master-data/master-data.module';
 import { AdminPromotionsController } from '../promotions/admin-promotions.controller';
 import { PromotionsModule } from '../promotions/promotions.module';
 import { AdminController } from './admin.controller';
+import { AdminUsersController } from './admin-users.controller';
+import { AdminUsersService } from './admin-users.service';
+import { AuthModule } from '../auth/auth.module';
 
 @Module({
   imports: [
+    AuthModule,
     CmsModule,
     FeatureFlagsModule,
     DesignsModule,
@@ -34,6 +38,8 @@ import { AdminController } from './admin.controller';
     AdminMasterDataController,
     AdminJewelerProfilesController,
     AdminPromotionsController,
+    AdminUsersController,
   ],
+  providers: [AdminUsersService],
 })
 export class AdminModule {}

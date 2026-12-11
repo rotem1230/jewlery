@@ -314,6 +314,15 @@ const ERROR_CODE_MESSAGES = new Map<string, TranslationKey>([
 /** The localized explanation of a known error `code`, or undefined (callers pick their fallback). */
 export function knownApiErrorMessage(err: unknown): string | undefined {
   const code = apiErrorCode(err)
+  // A suspended account, with the reason the admin gave (the client's message 09.45).
+  if (code === 'ACCOUNT_SUSPENDED' && err instanceof ApiError) {
+    try {
+      const reason = (JSON.parse(err.body) as { reason?: unknown }).reason
+      if (typeof reason === 'string' && reason.trim()) return t('accountSuspended').replace('{{reason}}', reason.trim())
+    } catch {
+      // No reason: the generic message.
+    }
+  }
   const key = code ? ERROR_CODE_MESSAGES.get(code) : undefined
   return key ? t(key) : undefined
 }

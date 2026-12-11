@@ -1,5 +1,6 @@
 import {
   Body,
+  ConflictException,
   Controller,
   Get,
   NotFoundException,
@@ -107,15 +108,34 @@ export class AdminCmsController {
     });
   }
 
+  /**
+   * Publishes a version: it becomes the one in force (the highest published), and the page's older
+   * published versions are archived (kept for the record). A version older than the one in force
+   * is refused: it would publish nothing.
+   */
   @Post('content/:id/publish')
   async publishContent(@Param('id') id: string) {
     const existing = await this.prisma.contentPage.findUnique({ where: { id } });
     if (!existing) {
       throw new NotFoundException({ success: false, message: 'Content page not found' });
     }
-    return this.prisma.contentPage.update({
-      where: { id },
-      data: { status: ContentPageStatus.PUBLISHED, publishedAt: new Date() },
+    const live = await this.prisma.contentPage.findFirst({
+      where: { slug: existing.slug, locale: existing.locale, status: ContentPageStatus.PUBLISHED },
+      orderBy: { version: 'desc' },
+      select: { version: true },
+    });
+    if (live && live.version > existing.version) {
+      throw new ConflictException({ success: false, message: 'A newer version is published; edit that one', code: 'VERSION_NOT_LATEST' });
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await tx.contentPage.updateMany({
+        where: { slug: existing.slug, locale: existing.locale, status: ContentPageStatus.PUBLISHED, id: { not: id } },
+        data: { status: ContentPageStatus.ARCHIVED },
+      });
+      return tx.contentPage.update({
+        where: { id },
+        data: { status: ContentPageStatus.PUBLISHED, publishedAt: existing.status === ContentPageStatus.PUBLISHED ? existing.publishedAt : new Date() },
+      });
     });
   }
 }

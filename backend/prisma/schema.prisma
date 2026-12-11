@@ -207,6 +207,9 @@ model User {
   /// When the parent approved the design tools; and every part approved (USE, GALLERY, JEWELERS).
   guardianConsentAt DateTime?
   guardianScopes    String[]  @default([])
+  /// Why the admin suspended the account (told to the user, message 09.45), and when.
+  suspensionReason  String?
+  suspendedAt       DateTime?
   loginAttempts   Int          @default(0)
   lockedUntil     DateTime?
   /// Bumped whenever all sessions end (sign out everywhere, password change or reset, deletion):
@@ -288,6 +291,23 @@ model PasswordResetToken {
 
   @@index([userId])
   @@map("password_reset_tokens")
+}
+
+/// What the app reports (the client's images §8; QA 06.03, 06.07): app opens and screens viewed, from an
+/// anonymous install id; the user only when signed in and not a minor. Everything else is counted
+/// from the data the system keeps anyway.
+model AnalyticsEvent {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String // app_open | screen_view
+  installId  String   @db.Uuid
+  userId     String?  @db.Uuid
+  screen     String?
+  occurredAt DateTime
+  createdAt  DateTime @default(now())
+
+  @@index([name, occurredAt])
+  @@index([installId, occurredAt])
+  @@map("analytics_events")
 }
 
 /// A participant's report of a conversation (the client's QA 05.08, message 09.44), for support to review.

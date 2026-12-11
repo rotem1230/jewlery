@@ -1,5 +1,5 @@
 /** Admin endpoints (role ADMIN): plans, reports, payments and refunds, jewelry payouts. */
-import { apiGet, apiPatch, apiPost, buildQuery } from '@/src/lib/api'
+import { apiGet, apiPatch, apiPost, apiPut, buildQuery } from '@/src/lib/api'
 
 export type AdminPlan = {
   id: string
@@ -209,3 +209,98 @@ export function addSubscriptionLeads(id: string, body: AdminAction & { count: nu
 export function endSubscription(id: string, body: AdminAction & { immediately: boolean }): Promise<AdminSubscription> {
   return apiPost<AdminSubscription>(`/admin/subscriptions/${encodeURIComponent(id)}/cancel`, body)
 }
+
+// Users, chat reports and data (the client's QA 08.01, 05.08, 06.05; images §7, §8).
+export type AdminUserRow = {
+  id: string
+  email: string
+  name: string | null
+  roles: string[]
+  status: 'PENDING_VERIFICATION' | 'ACTIVE' | 'SUSPENDED' | 'DEACTIVATED'
+  ageStatus: string
+  createdAt: string
+  suspensionReason?: string | null
+}
+export type AdminUserDetail = AdminUserRow & {
+  designs: number
+  conversations: number
+  reportsAgainst: number
+  subscription: { status: string; plan: { code: string; nameHe: string } | null } | null
+}
+type Page<T> = { items: T[]; pagination: { page: number; pageSize: number; total: number; totalPages: number } }
+
+export const listAdminUsers = (query: { q?: string; role?: string; status?: string; page?: number }, signal?: AbortSignal) =>
+  apiGet<Page<AdminUserRow>>(`/admin/users${buildQuery(query)}`, { signal })
+export const getAdminUser = (id: string, signal?: AbortSignal) => apiGet<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}`, { signal })
+export const suspendUser = (id: string, reason: string) => apiPost<{ ok: true }>(`/admin/users/${encodeURIComponent(id)}/suspend`, { reason })
+export const unsuspendUser = (id: string) => apiPost<{ ok: true }>(`/admin/users/${encodeURIComponent(id)}/unsuspend`, {})
+
+export type ChatReportRow = {
+  id: string
+  conversationId: string
+  reason: string | null
+  createdAt: string
+  reporter: { id: string; name: string | null; email: string; status: string }
+  reported: { id: string; name: string | null; email: string; status: string }
+}
+export const listChatReports = (signal?: AbortSignal) => apiGet<Page<ChatReportRow>>('/admin/chat-reports', { signal })
+export const reviewChatReport = (id: string, decision: { suspendReported: boolean; reason?: string }) =>
+  apiPost<{ ok: true }>(`/admin/chat-reports/${encodeURIComponent(id)}/review`, decision)
+
+export type AnalyticsReport = {
+  from: string
+  to: string
+  downloads: number
+  registrations: number
+  activeUsers: number
+  returningUsers: number
+  itemTypes: Array<{ label: string; count: number }>
+  metals: Array<{ label: string; count: number }>
+  stones: Array<{ label: string; count: number }>
+  designsSaved: number
+  designsNotFinished: number
+  dropOffScreens: Array<{ screen: string; count: number }>
+  renders: number
+  failedRenders: number
+  rendersPerUser: number
+  jewelerContacts: number
+  shares: number
+}
+export const analyticsReport = (range: { from: string; to: string }, signal?: AbortSignal) =>
+  apiGet<AnalyticsReport>(`/admin/reports/analytics${buildQuery(range)}`, { signal })
+/** A ten-minute link the browser downloads a report from, as CSV for Excel. */
+export const reportExportLink = (kind: 'usage' | 'finance' | 'analytics', range: { from: string; to: string }) =>
+  apiPost<{ url: string; expiresAt: string }>('/admin/reports/export-link', { kind, ...range })
+
+// Content pages and the catalog's visibility (the client's images §7).
+export type AdminContentPage = {
+  id: string
+  slug: string
+  locale: string
+  title: string
+  body: unknown
+  version: number
+  status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'
+  requiresAcceptance: boolean
+  changeSummary: string | null
+}
+export const listContentPages = (signal?: AbortSignal) => apiGet<AdminContentPage[]>('/admin/content', { signal })
+export const getAdminContentPage = (id: string, signal?: AbortSignal) => apiGet<AdminContentPage>(`/admin/content/${encodeURIComponent(id)}`, { signal })
+/** A new page, or the next version of one (published or not). */
+export const createContentPage = (page: { slug: string; locale: string; title: string; body: unknown; requiresAcceptance?: boolean; changeSummary?: string }) =>
+  apiPost<AdminContentPage>('/admin/content', page)
+export const updateContentPage = (id: string, page: { title?: string; body?: unknown; requiresAcceptance?: boolean; changeSummary?: string }) =>
+  apiPut<AdminContentPage>(`/admin/content/${encodeURIComponent(id)}`, page)
+export const publishContentPage = (id: string) => apiPost<AdminContentPage>(`/admin/content/${encodeURIComponent(id)}/publish`, {})
+
+export type CatalogKind = 'stones' | 'metals' | 'settings' | 'elements' | 'finish-types'
+export type CatalogRow = { id: string; code: string; labelHe: string; isActive: boolean }
+/** The rows of a catalog, each with its Hebrew name (stones keep it as nameHe, the rest as labelHe). */
+export const listAdminCatalog = async (kind: CatalogKind, signal?: AbortSignal): Promise<CatalogRow[]> => {
+  const rows = await apiGet<Array<{ id: string; code: string; labelHe?: string | null; nameHe?: string | null; isActive: boolean }>>(`/admin/master-data/${kind}`, { signal })
+  return rows.map((row) => ({ id: row.id, code: row.code, labelHe: row.labelHe ?? row.nameHe ?? row.code, isActive: row.isActive }))
+}
+/** Shows or hides a component in the design tools ("hide a component that is unavailable"). */
+export const setCatalogActive = (kind: CatalogKind, id: string, isActive: boolean) =>
+  apiPatch<CatalogRow>(`/admin/master-data/${kind}/${encodeURIComponent(id)}`, { isActive })
+

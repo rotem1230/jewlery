@@ -19,6 +19,8 @@ describe('terms updates', () => {
   afterAll(async () => {
     // The database is shared with the suites that follow (they expect the terms as published).
     await t.prisma.contentPage.deleteMany({ where: { id: { in: added } } });
+    // Version 1 back in force for the suites that follow.
+    await t.prisma.contentPage.updateMany({ where: { slug: 'tos', locale: 'he', version: 1 }, data: { status: 'PUBLISHED' } });
     await t.close();
   });
 
@@ -56,6 +58,9 @@ describe('terms updates', () => {
     expect(told.publishedAt).toBeTruthy();
 
     const major = await publishTerms(boss, true, 'שינוי ברישיון הגלריה');
+    // The older version is archived (kept); it cannot be published over the newer one.
+    expect((await t.prisma.contentPage.findUniqueOrThrow({ where: { id: minor.id } })).status).toBe('ARCHIVED');
+    await t.http.post(`${API}/admin/content/${minor.id}/publish`).set(boss.auth).expect(409);
     const asked = (await t.http.get(`${API}/users/me/terms-status`).set(user.auth).expect(200)).body.data;
     expect(asked).toMatchObject({ mustAccept: true, currentVersion: major.version, changeSummary: 'שינוי ברישיון הגלריה' });
 

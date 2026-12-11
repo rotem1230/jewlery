@@ -628,7 +628,11 @@ export class DesignsService {
     const previousUpload = (previous?.after as { uploadId?: unknown } | null)?.uploadId;
     if (typeof previousUpload === 'string') {
       const kept = await this.prisma.upload.findFirst({ where: { id: previousUpload, deletedAt: null }, select: { id: true } });
-      if (kept) return { url: this.access.signedContentPath(kept.id, SHARE_LINK_TTL_SECONDS) };
+      if (kept) {
+        // Counted as a share too (the client's images §8), apart from the entry that keeps the picture.
+        await this.audit.log({ actorUserId: user.id, action: 'design.share_again', entityType: 'Design', entityId: design.id });
+        return { url: this.access.signedContentPath(kept.id, SHARE_LINK_TTL_SECONDS) };
+      }
     }
     // A new picture: at most SHARE_PER_HOUR an hour for one user (each takes the renderer's lane).
     if (!(await this.limiter.consume(`design-share:${user.id}`, SHARE_PER_HOUR, 60 * 60 * 1000))) {

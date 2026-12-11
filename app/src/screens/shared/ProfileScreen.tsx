@@ -226,7 +226,9 @@ export function ProfileScreen() {
     // While an account action runs (a deletion), the menu waits.
     if (busy) return
     if (item.route) {
-      navigation.navigate(item.route)
+      // A profile-stack screen without params (the menu's routes are typed so); the overloads of
+      // navigate do not take the union itself.
+      ;(navigation.navigate as (screen: string) => void)(item.route)
       return
     }
     if (item.tab) {

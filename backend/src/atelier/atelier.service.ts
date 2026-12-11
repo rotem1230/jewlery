@@ -10,15 +10,7 @@ import {
 import { ConsentContext, ConsentsService } from '../auth/consents.service';
 import { assertGuardianScope } from '../users/age';
 import { ConfigService } from '@nestjs/config';
-import {
-  DesignRequestMode,
-  DesignRequestStatus,
-  DesignStatus,
-  Prisma,
-  ProfilePublishStatus,
-  User,
-  UserRole,
-} from '@prisma/client';
+import { DesignRequestMode, DesignRequestStatus, DesignStatus, Prisma, ProfilePublishStatus, User, UserRole, UserStatus } from '@prisma/client';
 import { AppConfigService } from '../cms/app-config.service';
 import { OutboxService } from '../common/outbox/outbox.service';
 import { PrismaService } from '../database/prisma.service';
@@ -157,7 +149,8 @@ export class AtelierService {
     const page = query.page && query.page > 0 ? query.page : 1;
     const where: Prisma.DesignWhereInput = {
       ...liveListing(),
-      owner: { deletedAt: null },
+      // A suspended owner's designs are not listed (the client's QA 08.01).
+      owner: { deletedAt: null, status: { not: UserStatus.SUSPENDED } },
     };
     if (query.regionId) {
       where.preferredRegionId = query.regionId;
@@ -198,7 +191,8 @@ export class AtelierService {
     const page = query.page && query.page > 0 ? query.page : 1;
     const where: Prisma.JewelerProfileWhereInput = {
       publishStatus: ProfilePublishStatus.PUBLISHED,
-      user: { deletedAt: null },
+      // A suspended jeweler is not listed.
+      user: { deletedAt: null, status: { not: UserStatus.SUSPENDED } },
     };
     if (query.regionId) {
       where.regionId = query.regionId;
@@ -324,7 +318,7 @@ export class AtelierService {
    */
   async design(id: string) {
     const design = await this.prisma.design.findFirst({
-      where: { id, ...liveListing(), owner: { deletedAt: null } },
+      where: { id, ...liveListing(), owner: { deletedAt: null, status: { not: UserStatus.SUSPENDED } } },
       // The spec card's version (the client's images, §5): on the design's own page, not in the feed.
       select: { ...PUBLIC_DESIGN_SELECT, version: true },
     });
@@ -390,6 +384,7 @@ export class AtelierService {
         where: {
           id: { in: dto.targetJewelerProfileIds },
           publishStatus: ProfilePublishStatus.PUBLISHED,
+          user: { status: { not: UserStatus.SUSPENDED } },
         },
         select: { id: true },
       });
@@ -408,6 +403,7 @@ export class AtelierService {
       const profiles = await this.prisma.jewelerProfile.findMany({
         where: {
           publishStatus: ProfilePublishStatus.PUBLISHED,
+          user: { deletedAt: null, status: { not: UserStatus.SUSPENDED } },
           ...(!matchingEnabled && design.preferredRegionId ? { regionId: design.preferredRegionId } : {}),
           targets: { none: { request: { designId: design.id, status: { in: OPEN_REQUEST_STATUSES } } } },
         },
@@ -439,7 +435,7 @@ export class AtelierService {
     const enforceQuota = await this.leadQuotaEnforced();
     // Ordered by account, so simultaneous deliveries lock the jewelers' subscriptions in one order.
     const reachable = await this.prisma.jewelerProfile.findMany({
-      where: { id: { in: targetProfileIds }, userId: { not: user.id }, user: { deletedAt: null } },
+      where: { id: { in: targetProfileIds }, userId: { not: user.id }, user: { deletedAt: null, status: { not: UserStatus.SUSPENDED } } },
       select: { id: true, userId: true },
       orderBy: { userId: 'asc' },
     });

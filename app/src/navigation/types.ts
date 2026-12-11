@@ -76,6 +76,13 @@ export type ProfileStackParamList = {
   AdminPayments: undefined
   AdminJewelry: undefined
   AdminReview: undefined
+  AdminUsers: undefined
+  AdminUser: { userId: string }
+  AdminChatReports: undefined
+  AdminAnalytics: undefined
+  AdminContent: undefined
+  AdminContentEdit: { pageId: string }
+  AdminCatalog: undefined
   RenderBalance: undefined
   NotificationSettings: undefined
   LanguageSettings: undefined

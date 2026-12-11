@@ -372,6 +372,7 @@ export class UsersService {
           guardianEmail: null,
           guardianScopes: [],
           guardianConsentAt: null,
+          suspensionReason: null,
           passwordHash: null,
           authProviderSub: null,
           emailVerifiedAt: null,
@@ -379,6 +380,8 @@ export class UsersService {
           lockedUntil: null,
         },
       });
+      // The app's events stay counted, no longer tied to the person (the client's QA 06.06).
+      await tx.analyticsEvent.updateMany({ where: { userId }, data: { userId: null } });
       // The listing goes offline and its contact details are erased (they would otherwise still
       // reach customers through the post-acceptance handoff).
       await tx.jewelerProfile.updateMany({

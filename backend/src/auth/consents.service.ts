@@ -91,13 +91,15 @@ export class ConsentsService {
    * a version since requires it.
    */
   async termsStatus(db: Tx, userId: string) {
+    // Every version ever published (older ones are archived when a newer one is published): one
+    // since the user's that required acceptance asks for it again.
     const published = await db.contentPage.findMany({
-      where: { slug: TERMS_SLUG, locale: TERMS_LOCALE, status: ContentPageStatus.PUBLISHED },
-      select: { version: true, publishedAt: true, requiresAcceptance: true, changeSummary: true },
-      // The version in force: the highest published (versions are numbered in order; see admin-cms).
+      where: { slug: TERMS_SLUG, locale: TERMS_LOCALE, status: { in: [ContentPageStatus.PUBLISHED, ContentPageStatus.ARCHIVED] }, publishedAt: { not: null } },
+      select: { version: true, publishedAt: true, requiresAcceptance: true, changeSummary: true, status: true },
       orderBy: [{ version: 'desc' }],
     });
-    const current = published[0];
+    // The version in force: the highest published (versions are numbered in order; see admin-cms).
+    const current = published.find((page) => page.status === ContentPageStatus.PUBLISHED);
     const accepted = await db.userConsent.findFirst({
       where: { userId, kind: 'TERMS', granted: true, documentVersion: { not: null } },
       orderBy: [{ documentVersion: 'desc' }],
@@ -108,7 +110,9 @@ export class ConsentsService {
       return { currentVersion: null, acceptedVersion, publishedAt: null, changeSummary: null, mustAccept: false, notice: false };
     }
     const behind = acceptedVersion === null || acceptedVersion < current.version;
-    const mustAccept = behind && published.some((page) => page.requiresAcceptance && (acceptedVersion === null || page.version > acceptedVersion));
+    const mustAccept =
+      behind &&
+      published.some((page) => page.requiresAcceptance && page.version <= current.version && (acceptedVersion === null || page.version > acceptedVersion));
     return {
       currentVersion: current.version,
       acceptedVersion,

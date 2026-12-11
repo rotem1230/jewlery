@@ -15,6 +15,13 @@ import { AdminPlansScreen } from '../screens/admin/AdminPlansScreen'
 import { AdminReviewScreen } from '../screens/admin/AdminReviewScreen'
 import { AdminSubscriptionsScreen } from '../screens/admin/AdminSubscriptionsScreen'
 import { AdminUsageScreen } from '../screens/admin/AdminUsageScreen'
+import { AdminUsersScreen } from '../screens/admin/AdminUsersScreen'
+import { AdminUserScreen } from '../screens/admin/AdminUserScreen'
+import { AdminChatReportsScreen } from '../screens/admin/AdminChatReportsScreen'
+import { AdminAnalyticsScreen } from '../screens/admin/AdminAnalyticsScreen'
+import { AdminContentScreen } from '../screens/admin/AdminContentScreen'
+import { AdminContentEditScreen } from '../screens/admin/AdminContentEditScreen'
+import { AdminCatalogScreen } from '../screens/admin/AdminCatalogScreen'
 import { useAppSelector } from '../store/hooks'
 import { RenderBalanceScreen } from '../screens/shared/settings/RenderBalanceScreen'
 import { NotificationSettingsScreen } from '../screens/shared/settings/NotificationSettingsScreen'
@@ -48,6 +55,13 @@ export function ProfileStack() {
       <Stack.Screen name="BusinessProfilePreview" component={BusinessProfilePreviewScreen} />
       <Stack.Screen name="BusinessProfileView" component={BusinessProfileViewScreen} />
       <Stack.Screen name="AdminHome" component={AdminHomeScreen} />
+      <Stack.Screen name="AdminUsers" component={AdminUsersScreen} />
+      <Stack.Screen name="AdminUser" component={AdminUserScreen} />
+      <Stack.Screen name="AdminChatReports" component={AdminChatReportsScreen} />
+      <Stack.Screen name="AdminAnalytics" component={AdminAnalyticsScreen} />
+      <Stack.Screen name="AdminContent" component={AdminContentScreen} />
+      <Stack.Screen name="AdminContentEdit" component={AdminContentEditScreen} />
+      <Stack.Screen name="AdminCatalog" component={AdminCatalogScreen} />
       <Stack.Screen name="AdminPlans" component={AdminPlansScreen} />
       <Stack.Screen name="AdminPlanEdit" component={AdminPlanEditScreen} />
       <Stack.Screen name="AdminSubscriptions" component={AdminSubscriptionsScreen} />
