@@ -1,5 +1,5 @@
 import { PrismaService } from '../database/prisma.service';
-import { CLASPS, CUTS, DEFAULT_PRONGS, PRONG_COUNTS, chainStyleDef, elementDef, elementText, headHasProngs, paletteColor, settingDef, stoneDef } from '../jewelry/catalog';
+import { CLASPS, CUTS, DEFAULT_PRONGS, LEGACY_SETTINGS, PRONG_COUNTS, chainStyleDef, elementDef, elementText, headHasProngs, paletteColor, settingDef, stoneDef } from '../jewelry/catalog';
 import { MAX_ELEMENTS, MAX_STONES } from '../jewelry/geometry';
 
 /** The designer's choices, in words for the AI picture (only what was chosen; nothing assumed). */
@@ -136,10 +136,13 @@ export function describeChoices(parameters: unknown, catalog: ChoiceCatalog): De
   if (headCode && headCode.toUpperCase() !== 'NONE') {
     // A head with prongs says how many (chosen, else the usual 4): the picture keeps the count
     // (the client's images §3).
-    const count = setting?.prongCount;
+    // An older 4- / 6-prong head is a basket of that many.
+    const legacy = LEGACY_SETTINGS[headCode.toUpperCase()];
+    const head = legacy?.code ?? headCode;
+    const count = legacy?.prongs ?? setting?.prongCount;
     const prongs = typeof count === 'number' && PRONG_COUNTS.includes(count) ? count : DEFAULT_PRONGS;
-    const withProngs = headHasProngs(headCode) ? ` with exactly ${prongs} prongs` : '';
-    choices.setting = `${settingName(catalog.settings, headCode)} setting${withProngs}`;
+    const withProngs = headHasProngs(head) ? ` with exactly ${prongs} prongs` : '';
+    choices.setting = `${settingName(catalog.settings, head)} setting${withProngs}`;
   }
   const band = record(setting?.band);
   const bandCode = code(band?.settingCode);

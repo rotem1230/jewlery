@@ -36,6 +36,32 @@ describe('sharing a picture of the jewel', () => {
     expect(after.body.data.version).toBe((await t.prisma.design.findUniqueOrThrow({ where: { id: design.id } })).version);
   });
 
+  it('shared again while the design is unchanged: the same picture, not drawn again; changed: a new one', async () => {
+    const owner = await registerVerified(t);
+    const design = await createDraftDesign(t, owner);
+    const uploadOf = (url: string) => url.split('/')[2];
+    const first = (await t.http.post(`${API}/designs/${design.id}/share`).set(owner.auth).expect(201)).body.data.url as string;
+    const again = (await t.http.post(`${API}/designs/${design.id}/share`).set(owner.auth).expect(201)).body.data.url as string;
+    expect(uploadOf(again)).toBe(uploadOf(first));
+    await t.prisma.design.update({ where: { id: design.id }, data: { version: { increment: 1 } } });
+    const changed = (await t.http.post(`${API}/designs/${design.id}/share`).set(owner.auth).expect(201)).body.data.url as string;
+    expect(uploadOf(changed)).not.toBe(uploadOf(first));
+    // The picture shared first still opens: whoever received it keeps it.
+    await t.http.get(`${API}${first}`).expect(200);
+  });
+
+  it('at most 10 new pictures an hour for one user', async () => {
+    const owner = await registerVerified(t);
+    const design = await createDraftDesign(t, owner);
+    for (let i = 0; i < 10; i++) {
+      await t.prisma.design.update({ where: { id: design.id }, data: { version: { increment: 1 } } });
+      await t.http.post(`${API}/designs/${design.id}/share`).set(owner.auth).expect(201);
+    }
+    await t.prisma.design.update({ where: { id: design.id }, data: { version: { increment: 1 } } });
+    const refused = await t.http.post(`${API}/designs/${design.id}/share`).set(owner.auth).expect(429);
+    expect(refused.body.code).toBe('SHARE_LIMIT');
+  });
+
   it('nobody else can share it, and a deleted design cannot be shared', async () => {
     const owner = await registerVerified(t);
     const other = await registerVerified(t);

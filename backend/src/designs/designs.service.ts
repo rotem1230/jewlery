@@ -2,6 +2,8 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  HttpException,
+  HttpStatus,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -23,6 +25,7 @@ import { PrismaService } from '../database/prisma.service';
 import { stableJson } from './design-fingerprint';
 import { DesignPreviewService } from './design-preview.service';
 import { JewelryRenderService } from '../jewelry/jewelry-render.service';
+import { RateLimiterService } from '../common/rate-limit/rate-limiter.service';
 import { UploadAccessService } from '../uploads/upload-access.service';
 import { UploadsService } from '../uploads/uploads.service';
 import { WizardEngineService } from '../wizard/wizard-engine.service';
@@ -49,6 +52,8 @@ const DESIGN_IN_WORK_REQUEST_STATUSES: DesignRequestStatus[] = [
 /** A shared picture: its size, and how long its link opens (30 days). */
 const SHARE_PICTURE_PX = 1024;
 const SHARE_LINK_TTL_SECONDS = 30 * 24 * 3600;
+/** New shared pictures one user may have drawn in an hour. */
+const SHARE_PER_HOUR = 10;
 
 @Injectable()
 export class DesignsService {
@@ -63,6 +68,7 @@ export class DesignsService {
     private readonly access: UploadAccessService,
     private readonly previews: DesignPreviewService,
     private readonly jewelry: JewelryRenderService,
+    private readonly limiter: RateLimiterService,
   ) {}
 
 
@@ -574,23 +580,46 @@ export class DesignsService {
   }
 
   /**
-   * The designer finished the design: "continue to the design details" at the end of the studio
-   * (the client meeting of 7.12). Only a draft; it stays a draft, at the same version (no edit
-   * of the design itself). Finishing again keeps the first time.
-   */
-  /**
    * A picture of the jewel to share (the client's images §1, QA 02.09): rendered with the MyJewel
    * watermark, kept as the owner's file, and linked for 30 days. Only the picture leaves the app;
    * the design is not changed.
    */
   async share(id: string, user: User): Promise<{ url: string }> {
     const design = await this.getOwned(id, user);
+    // Shared again while the design is unchanged: the same picture (drawing one is the costly part).
+    const previous = await this.prisma.auditLog.findFirst({
+      where: { action: 'design.share', entityType: 'Design', entityId: design.id, after: { path: ['version'], equals: design.version } },
+      orderBy: { createdAt: 'desc' },
+    });
+    const previousUpload = (previous?.after as { uploadId?: unknown } | null)?.uploadId;
+    if (typeof previousUpload === 'string') {
+      const kept = await this.prisma.upload.findFirst({ where: { id: previousUpload, deletedAt: null }, select: { id: true } });
+      if (kept) return { url: this.access.signedContentPath(kept.id, SHARE_LINK_TTL_SECONDS) };
+    }
+    // A new picture: at most SHARE_PER_HOUR an hour for one user (each takes the renderer's lane).
+    if (!(await this.limiter.consume(`design-share:${user.id}`, SHARE_PER_HOUR, 60 * 60 * 1000))) {
+      throw new HttpException(
+        { success: false, message: 'Too many shared pictures; try again later', code: 'SHARE_LIMIT' },
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     const png = await this.jewelry.picture(design, { size: SHARE_PICTURE_PX, supersample: 2, background: 'studio', watermark: true });
     const upload = await this.uploads.createGeneratedLocal(design.ownerUserId, png, 'image/png');
-    await this.audit.log({ actorUserId: user.id, action: 'design.share', entityType: 'Design', entityId: design.id, after: { uploadId: upload.id } });
+    await this.audit.log({
+      actorUserId: user.id,
+      action: 'design.share',
+      entityType: 'Design',
+      entityId: design.id,
+      after: { uploadId: upload.id, version: design.version },
+    });
     return { url: this.access.signedContentPath(upload.id, SHARE_LINK_TTL_SECONDS) };
   }
 
+  /**
+   * The designer finished the design: "continue to the design details" at the end of the studio
+   * (the client meeting of 7.12). Only a draft; it stays a draft, at the same version (no edit
+   * of the design itself). Finishing again keeps the first time.
+   */
   async finish(id: string, user: User): Promise<Design> {
     const design = await this.getOwned(id, user);
     if (design.status !== DesignStatus.DRAFT) {

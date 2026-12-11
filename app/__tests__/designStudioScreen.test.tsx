@@ -1027,6 +1027,22 @@ describe("before an AI picture: what it costs and what it is (the client's image
     expect(createInspiration).toHaveBeenCalledWith({ designId: 'design-1', prompt: 'a twisted band with a sapphire' })
   })
 
+  it('two quick taps open one dialog', async () => {
+    let answer!: (quota: { remaining: number }) => void
+    ;(getAiQuota as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)))
+    const tree = await withNote()
+    await act(async () => {
+      tree.root.findByType(StudioInspirationPanel).props.onGenerate()
+      tree.root.findByType(StudioInspirationPanel).props.onGenerate()
+    })
+    await act(async () => {
+      answer({ remaining: 5 })
+      await settle()
+    })
+    expect(getAiQuota).toHaveBeenCalledTimes(1)
+    expect(alert.mock.calls.filter((c) => c[0] === t('studioAiConfirmTitle'))).toHaveLength(1)
+  })
+
   it('none left: says so and offers the plan, without making one', async () => {
     ;(getAiQuota as jest.Mock).mockResolvedValue({ limit: 10, used: 10, remaining: 0 })
     const tree = await withNote()
@@ -1058,8 +1074,9 @@ describe("kept on the phone if the app closes, and said when saved (the client's
     const panel = tree.root.findByType(StudioMetalPanel)
     await act(async () => {
       panel.props.onChange({ ...panel.props.value, metalCode: 'WHITE_GOLD' })
-      await settle()
     })
+    // Written a moment after the change stops (not on every step of a drag).
+    await act(async () => new Promise<void>((resolve) => setTimeout(() => resolve(), 700)))
     const kept = await readLocalDraft('design-1')
     expect(kept?.version).toBe(3)
     expect((kept?.state as { metal: { metalCode: string } }).metal.metalCode).toBe('WHITE_GOLD')
@@ -1067,6 +1084,33 @@ describe("kept on the phone if the app closes, and said when saved (the client's
     await act(async () => settle())
     expect(await readLocalDraft('design-1')).toBeNull()
     expect(tree.root.findAll((node) => node.type === Text && node.props.children === t('studioSavedNotice'))).not.toHaveLength(0)
+  })
+
+  it('leaving without saving throws the phone copy away too; a note changed alone is not kept as a copy', async () => {
+    const tree = await renderStudio()
+    await openTab(tree, 'metal')
+    const panel = tree.root.findByType(StudioMetalPanel)
+    await act(async () => {
+      panel.props.onChange({ ...panel.props.value, metalCode: 'WHITE_GOLD' })
+    })
+    await act(async () => new Promise<void>((resolve) => setTimeout(() => resolve(), 700)))
+    expect(await readLocalDraft('design-1')).not.toBeNull()
+    await act(async () => navigation.goBack())
+    const leave = (alert.mock.calls[alert.mock.calls.length - 1][2] as Array<{ text: string; onPress?: () => void }>).find((b) => b.text === 'יציאה בלי לשמור')!
+    await act(async () => {
+      leave.onPress!()
+      await settle()
+    })
+    expect(await readLocalDraft('design-1')).toBeNull()
+
+    // Only the note changed: the copy would bring nothing back, so none is kept.
+    const again = await renderStudio()
+    await openTab(again, 'inspiration')
+    await act(async () => {
+      again.root.findByType(StudioInspirationPanel).props.onChangeNote('just words')
+    })
+    await act(async () => new Promise<void>((resolve) => setTimeout(() => resolve(), 700)))
+    expect(await readLocalDraft('design-1')).toBeNull()
   })
 
   it('opened again with changes kept from before: offered back; taken back, the model shows them', async () => {
@@ -1110,6 +1154,28 @@ describe("kept on the phone if the app closes, and said when saved (the client's
 })
 
 describe("stones that go into one another (the client's professional rules, images §2)", () => {
+  it('a design saved with stones touching before the rule: said, but its size can still be changed and saved', async () => {
+    saved = {
+      ...ring(),
+      parameters: {
+        ...ring().parameters,
+        stones: [
+          { stoneCode: 'DIAMOND', cutCode: 'ROUND', colorCode: 'CRYSTAL', sizeMm: 5 },
+          { stoneCode: 'RUBY', cutCode: 'ROUND', colorCode: 'RUBY', sizeMm: 3, placement: { angleDeg: 200, offsetMm: 0, rotationDeg: 0 } },
+          { stoneCode: 'RUBY', cutCode: 'ROUND', colorCode: 'RUBY', sizeMm: 3, placement: { angleDeg: 201, offsetMm: 0, rotationDeg: 0 } },
+        ],
+      },
+    }
+    const tree = await renderStudio()
+    await openTab(tree, 'size')
+    const said = tree.root.findAll((node) => node.type === Text && typeof node.props.children === 'string' && node.props.children.startsWith(t('studioStoneDoesNotFit')))
+    expect(said).not.toHaveLength(0)
+    const panel = tree.root.findByType(StudioSizePanel)
+    await act(async () => panel.props.onChange({ ...panel.props.value, sizeCode: '58' }))
+    await press(tree, t('studioFinishCta'))
+    expect(updateDesign).toHaveBeenCalledTimes(1)
+  })
+
   it('the stone tab says so in her words and "סיימתי" saves nothing until they are apart', async () => {
     saved = {
       ...ring(),

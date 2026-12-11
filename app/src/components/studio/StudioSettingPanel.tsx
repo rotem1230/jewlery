@@ -79,7 +79,8 @@ export function StudioSettingPanel({ settings, itemTypeCode, value, onChange, sh
               label: String(count),
               selected: count === (value.prongCount ?? DEFAULT_PRONGS),
             }))}
-            onSelect={(id) => onChange({ ...value, prongCount: Number(id.slice('PRONGS_'.length)) })}
+            // The head drawn but not chosen yet (a stud's basket) is chosen with its count, or the count would not be kept.
+            onSelect={(id) => onChange({ ...value, headCode: value.headCode || marked, prongCount: Number(id.slice('PRONGS_'.length)) })}
           />
         </>
       ) : null}

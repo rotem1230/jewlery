@@ -51,6 +51,18 @@ describe('the number of prongs', () => {
     expect(prongChips(await render({ headCode: 'BEZEL', band: null }))).toBeUndefined()
   })
 
+  it('a stud with no head chosen is drawn in a basket: a count picked chooses that basket with it, so it is saved', async () => {
+    const onChange = jest.fn()
+    let tree!: ReactTestRenderer
+    await act(async () => {
+      tree = create(
+        <StudioSettingPanel settings={[]} itemTypeCode="EARRINGS" value={{ headCode: '', band: null }} shownHeadCode="BASKET" onChange={onChange} offeredStones={[]} />,
+      )
+    })
+    await act(async () => prongChips(tree).onSelect('PRONGS_6'))
+    expect(onChange).toHaveBeenLastCalledWith({ headCode: 'BASKET', band: null, prongCount: 6 })
+  })
+
   it("the jeweler's card says how many prongs hold the stone", () => {
     const rows = (setting: Record<string, unknown>) =>
       Object.fromEntries(specsFromParameters({ setting, stones: [{ stoneCode: 'SAPPHIRE' }] }, 'טבעת', 'RING').map((row) => [row.label, row.value]))

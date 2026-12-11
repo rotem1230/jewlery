@@ -21,7 +21,8 @@ describe('describeChoices', () => {
     expect(describeChoices(parameters, catalog)).toEqual({
       metal: '14K yellow gold',
       stones: ['sapphire', 'diamond', 'ruby'],
-      setting: '6-prong setting',
+      // An older six-prong head: a basket of exactly six, so the picture keeps the count.
+      setting: 'basket setting with exactly 6 prongs',
       finish: 'matte finish',
       elements: ['star'],
     });
@@ -81,6 +82,8 @@ describe('describeChoices', () => {
     expect(describeChoices({ setting: { headCode: 'BASKET' } }, { ...catalog, ...sixBasket }).setting).toBe('basket setting with exactly 4 prongs');
     // A head without prongs: no count.
     expect(describeChoices({ setting: { headCode: 'BEZEL' } }, catalog).setting).toBe('bezel setting');
+    // An older six-prong head is a basket of six.
+    expect(describeChoices({ setting: { settingCode: '6_PRONG' } }, { ...catalog, ...sixBasket }).setting).toBe('basket setting with exactly 6 prongs');
   });
 
   it('says nothing the designer did not choose (no assumed defaults)', () => {

@@ -42,6 +42,19 @@ describe('AI pictures: what is left, what was made, and reporting one', () => {
     await t.http.get(`${API}/ai/quota`).expect(401);
   });
 
+  it("what is left today too: the day's limit counts when it is the nearer one", async () => {
+    const user = await registerVerified(t);
+    await t.prisma.appConfig.upsert({ where: { key: 'ai_limits' }, update: { value: { dailyPerUser: 2 } }, create: { key: 'ai_limits', value: { dailyPerUser: 2 } } });
+    try {
+      await t.prisma.aiGenerationJob.create({ data: { requestedById: user.id, prompt: 'today', status: 'SUCCEEDED' } });
+      await t.prisma.aiGenerationJob.create({ data: { requestedById: user.id, prompt: 'today', status: 'FAILED' } });
+      const res = await t.http.get(`${API}/ai/quota`).set(user.auth).expect(200);
+      expect(res.body.data).toMatchObject({ limit: 10, used: 1, remaining: 0 });
+    } finally {
+      await t.prisma.appConfig.delete({ where: { key: 'ai_limits' } }).catch(() => undefined);
+    }
+  });
+
   it("a design's pictures, newest first, only the owner's and only those made", async () => {
     const owner = await registerVerified(t);
     const other = await registerVerified(t);

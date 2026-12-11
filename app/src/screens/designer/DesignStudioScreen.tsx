@@ -281,11 +281,19 @@ export function DesignStudioScreen() {
   // Stones that go into one another (the client's professional rules, images §2): said in her
   // words in the stone and setting tabs, and nothing is saved until they are apart.
   const overlap = stonesOverlapping(itemType, previewStones, previewParameters, pieceRadiusMm(itemType, previewSize, chartDiameter, AUTO_PLACEMENT))
-  const overlapConflict = overlap
-    ? {
-        message: `${t('studioStoneDoesNotFit')} ${t('studioStonesOverlap').replace('{{a}}', String(overlap[0] + 1)).replace('{{b}}', String(overlap[1] + 1))}`,
-      }
+  // A design saved with stones touching before the rule (or by an older studio) is told, not held:
+  // only a new overlap waits for the stones to be apart.
+  const savedOverlap = stonesOverlapping(
+    itemType,
+    stonesFromParameters(parameters),
+    parameters,
+    pieceRadiusMm(itemType, savedSize, ringChartDiameterMm(chartsQuery.data ?? [], savedSize), AUTO_PLACEMENT),
+  )
+  const overlapMessage = overlap
+    ? `${t('studioStoneDoesNotFit')} ${t('studioStonesOverlap').replace('{{a}}', String(overlap[0] + 1)).replace('{{b}}', String(overlap[1] + 1))}`
     : null
+  const overlapConflict = overlapMessage && !savedOverlap ? { message: overlapMessage } : null
+  const overlapNotice = overlapMessage && savedOverlap && (tab === 'size' || tab === 'stone' || tab === 'setting') ? overlapMessage : null
   const panelConflict =
     sizeTypedConflict ??
     (tab === 'size' ? bandConflict : tab === 'setting' ? bandConflict ?? overlapConflict : tab === 'stone' ? stoneHeadConflict ?? overlapConflict : stoneHeadConflict)
@@ -711,6 +719,8 @@ export function DesignStudioScreen() {
         style: 'destructive',
         onPress: () => {
           unsavedRef.current = false
+          // Thrown away: the phone's copy goes too, so it is not offered back next time.
+          if (design) void clearLocalDraft(design.id)
           navigation.dispatch(data.action)
         },
       },
@@ -760,12 +770,19 @@ export function DesignStudioScreen() {
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [design?.id, readOnly])
+  // Kept only when the piece itself changed (the copy holds the five tabs, not the notes), a moment
+  // after the change stops: not on every step of a drag.
+  const pieceChanged = Boolean(design) && !readOnly && Object.values(changes).some(Boolean)
   useEffect(() => {
     if (!design || !localReady || !snapshot) return
-    if (unsaved) void saveLocalDraft(design.id, design.version, snapshot)
-    else void clearLocalDraft(design.id)
+    if (!pieceChanged) {
+      void clearLocalDraft(design.id)
+      return
+    }
+    const timer = setTimeout(() => void saveLocalDraft(design.id, design.version, snapshot), 500)
+    return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, unsaved, localReady])
+  }, [snapshot, pieceChanged, localReady])
   useEffect(() => {
     if (!savedNotice) return
     const timer = setTimeout(() => setSavedNotice(false), 2500)
@@ -915,6 +932,7 @@ export function DesignStudioScreen() {
    * the picture only illustrates (the final spec is the jeweler's), and what goes to the provider;
    * made only once confirmed. None left: said, with the plans, and none made.
    */
+  const askingQuota = useRef(false)
   const onGenerateInspiration = async () => {
     if (!design) return
     const note = previewNote.trim()
@@ -924,11 +942,16 @@ export function DesignStudioScreen() {
       Alert.alert(t('studioInspirationGenerate'), t('studioInspirationNeedInput'))
       return
     }
+    // A second tap while the balance is asked for opens no second dialog.
+    if (askingQuota.current) return
+    askingQuota.current = true
     let remaining: number | null | undefined
     try {
       remaining = (await getAiQuota()).remaining
     } catch {
       remaining = undefined
+    } finally {
+      askingQuota.current = false
     }
     if (remaining === 0) {
       Alert.alert(t('studioAiNoQuotaTitle'), t('studioAiNoQuotaBody'), [
@@ -1465,6 +1488,7 @@ export function DesignStudioScreen() {
               ) : null}
               </ScrollView>
               {panelConflict && !sizeTypedConflict ? <Text style={styles.warning}>{panelConflict.message}</Text> : null}
+              {!panelConflict && overlapNotice ? <Text style={styles.warning}>{overlapNotice}</Text> : null}
               <View style={styles.panelActions}>
                 <BrandButton
                   label={t('studioFinishCta')}

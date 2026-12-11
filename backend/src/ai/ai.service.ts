@@ -309,10 +309,19 @@ export class AiService implements OnModuleDestroy {
    */
   async quota(user: User): Promise<{ limit: number | null; used: number; remaining: number | null; since: string }> {
     const quota = await this.planQuota(this.prisma, user.id, new Date());
-    const used = await this.prisma.aiGenerationJob.count({
-      where: { requestedById: user.id, status: { in: COUNTED_STATUSES }, createdAt: { gte: quota.since } },
-    });
-    return { limit: quota.limit, used, remaining: quota.limit === null ? null : Math.max(0, quota.limit - used), since: quota.since.toISOString() };
+    const [used, today, daily] = await Promise.all([
+      this.prisma.aiGenerationJob.count({
+        where: { requestedById: user.id, status: { in: COUNTED_STATUSES }, createdAt: { gte: quota.since } },
+      }),
+      // The day's limit counts every creation started in the last day, as createInspiration does.
+      this.prisma.aiGenerationJob.count({ where: { requestedById: user.id, createdAt: { gt: new Date(Date.now() - DAY_MS) } } }),
+      this.dailyLimit(),
+    ]);
+    const todayLeft = Math.max(0, daily - today);
+    const planLeft = quota.limit === null ? null : Math.max(0, quota.limit - used);
+    // Whichever is nearer: the plan's for its period, or the day's.
+    const remaining = planLeft === null ? todayLeft : Math.min(planLeft, todayLeft);
+    return { limit: quota.limit, used, remaining, since: quota.since.toISOString() };
   }
 
   /** The pictures the user made for a design, newest first (the last 20). */
