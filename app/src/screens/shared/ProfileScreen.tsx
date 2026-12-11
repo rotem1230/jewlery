@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { Alert, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
+import * as Updates from 'expo-updates'
 import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ChevronLeft, User } from 'lucide-react-native'
@@ -12,11 +13,12 @@ import { useTranslation } from '@/src/i18n'
 import { useAppDispatch, useAppSelector } from '@/src/store/hooks'
 import { listDesigns } from '@/src/api/designs'
 import { listConversations } from '@/src/api/chat'
-import { changePassword, getMe, login, logout, updateMe } from '@/src/api/auth'
+import { changePassword, deleteAccount, getMe, getPreferences, login, logout, updateMe } from '@/src/api/auth'
+import { setRingSizeSystem } from '@/src/lib/ringSizes'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { displayName as formatDisplayName, splitFullName } from '@/src/lib/format'
 import { parseApiError } from '@/src/lib/api'
-import { profileMenuItems, roleToAdd, roleToSwitch, type MarketplaceRole } from '@/src/lib/accountRoles'
+import { profileMenuItems, roleToAdd, roleToSwitch, type MarketplaceRole, type ProfileMenuItem } from '@/src/lib/accountRoles'
 import { sessionFromAuth } from '@/src/lib/session'
 import { passwordIssue, toE164Phone } from '@/src/lib/validation'
 import { addAccountRole, switchAccountRole } from '@/src/store/authActions'
@@ -24,6 +26,11 @@ import { clearSession, setSession } from '@/src/store/store'
 import type { ProfileStackParamList } from '@/src/navigation/types'
 
 type ProfileNav = NativeStackNavigationProp<ProfileStackParamList, 'ProfileHome'>
+
+/** The app in the stores: Google Play by its id; the App Store's id is set once the app is published there. */
+const ANDROID_PACKAGE = 'com.malinvoskyapp'
+const APP_STORE_ID = ''
+const PLAY_URL = `https://play.google.com/store/apps/details?id=${ANDROID_PACKAGE}`
 
 /**
  * Figma פרופיל מעצב — curved header + avatar, stats, menu, logout.
@@ -63,6 +70,10 @@ export function ProfileScreen() {
         setFullName([me.firstName, me.lastName].filter(Boolean).join(' '))
         if (me.phone) setPhone(me.phone.replace(/^\+972/, ''))
       })
+      .catch(() => undefined)
+    // The ring size system chosen in the settings (units), for the size labels.
+    void getPreferences()
+      .then((p) => setRingSizeSystem(p.preferredSizeStandard))
       .catch(() => undefined)
   }, [isDemo, accessToken])
 
@@ -182,6 +193,69 @@ export function ProfileScreen() {
     }
   }
 
+  const scrollRef = useRef<ScrollView>(null)
+
+  /**
+   * Deleting the account (QA 07.08; the client's messages 09.38 and 09.39): first that it does not
+   * by itself cancel a store subscription (with the way to it), then the request received, signed out.
+   */
+  const onDeleteAccount = () => {
+    Alert.alert(t('deleteAccountTitle'), t('deleteAccountBody'), [
+      { text: t('deleteAccountManage'), onPress: () => navigation.navigate('Pricing') },
+      {
+        text: t('deleteAccountContinue'),
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setBusy(true)
+            try {
+              await deleteAccount()
+              Alert.alert(t('deleteAccountTitle'), t('deleteAccountDone'), [{ text: t('commonClose'), onPress: () => dispatch(clearSession()) }])
+            } catch (err) {
+              Alert.alert(t('authErrorTitle'), parseApiError(err))
+            } finally {
+              setBusy(false)
+            }
+          })()
+        },
+      },
+      { text: t('deleteAccountBack'), style: 'cancel' },
+    ])
+  }
+
+  /** What a menu item does (the client's settings menu, images §4). */
+  const onMenu = (item: ProfileMenuItem) => {
+    if (item.route) {
+      navigation.navigate(item.route)
+      return
+    }
+    if (item.tab) {
+      navigation.getParent()?.navigate(item.tab)
+      return
+    }
+    switch (item.action) {
+      case 'profile':
+        scrollRef.current?.scrollTo({ y: 0, animated: true })
+        return
+      case 'shareApp':
+        void Share.share({ message: `${t('shareAppMessage')}\n${PLAY_URL}` }).catch(() => undefined)
+        return
+      case 'rateUs':
+        if (Platform.OS === 'android') void Linking.openURL(`market://details?id=${ANDROID_PACKAGE}`).catch(() => Linking.openURL(PLAY_URL))
+        else if (APP_STORE_ID) void Linking.openURL(`itms-apps://apps.apple.com/app/id${APP_STORE_ID}?action=write-review`)
+        else Alert.alert(t('settingsRateUs'), t('rateUsSoon'))
+        return
+      case 'appVersion': {
+        const update = Updates.updateId ? ` · ${Updates.updateId.slice(0, 8)}` : ''
+        Alert.alert(t('settingsAppVersion'), `${Updates.runtimeVersion ?? ''}${update}`)
+        return
+      }
+      case 'deleteAccount':
+        onDeleteAccount()
+        return
+    }
+  }
+
   const onLogout = async () => {
     const token = refreshToken
     dispatch(clearSession())
@@ -207,6 +281,7 @@ export function ProfileScreen() {
       />
 
       <ScrollView
+        ref={scrollRef}
         style={styles.flex}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
@@ -286,7 +361,7 @@ export function ProfileScreen() {
             {menuItems.map((item) => (
               <Pressable
                 key={item.id}
-                onPress={() => navigation.navigate(item.route)}
+                onPress={() => onMenu(item)}
                 style={({ pressed }) => pressed && styles.pressed}
                 accessibilityRole="button"
               >
@@ -296,7 +371,7 @@ export function ProfileScreen() {
                   <View style={styles.chevronSlot}>
                     <ChevronLeft size={20} color="#767686" strokeWidth={1.75} />
                   </View>
-                  <Text style={styles.menuLabel}>{t(item.labelKey)}</Text>
+                  <Text style={[styles.menuLabel, item.danger && styles.menuDanger]}>{t(item.labelKey)}</Text>
                 </View>
               </Pressable>
             ))}
@@ -444,6 +519,9 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingVertical: 12,
     alignItems: 'stretch',
+  },
+  menuDanger: {
+    color: '#C0392B',
   },
   logout: {
     width: '100%',

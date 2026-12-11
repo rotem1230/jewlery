@@ -52,6 +52,18 @@ export class UsersController {
     return this.usersService.changePassword(req.user, dto);
   }
 
+  @Get('me/preferences')
+  @ApiOperation({ summary: 'The current user notification, locale and size preferences (defaults when none are saved)' })
+  preferences(@Req() req: AuthedRequest) {
+    return this.usersService.preferences(req.user.id);
+  }
+
+  @Get('me/data')
+  @ApiOperation({ summary: 'What is kept about the current user (QA 07.07): account, consents, preferences, counts' })
+  myData(@Req() req: AuthedRequest) {
+    return this.usersService.myData(req.user.id);
+  }
+
   @Patch('me/preferences')
   @ApiOperation({ summary: 'Upsert the current user notification and locale preferences' })
   @ApiResponse({ status: 200, description: 'Preferences saved' })

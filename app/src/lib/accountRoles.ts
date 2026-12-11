@@ -27,23 +27,49 @@ type NoParamProfileRoute = {
   [K in keyof ProfileStackParamList]: undefined extends ProfileStackParamList[K] ? K : never
 }[keyof ProfileStackParamList]
 
+/** What a menu item does when it is not a screen of the profile stack. */
+export type ProfileMenuAction = 'profile' | 'shareApp' | 'rateUs' | 'appVersion' | 'deleteAccount'
+
 export type ProfileMenuItem = {
   id: string
   labelKey: TranslationKey
-  route: NoParamProfileRoute
+  /** A screen of the profile stack. */
+  route?: NoParamProfileRoute
+  /** A tab of the designer's app. */
+  tab?: 'MyDesigns'
+  action?: ProfileMenuAction
+  /** Shown in red (deleting the account). */
+  danger?: boolean
 }
 
-const SHARED_MENU_ITEMS: ProfileMenuItem[] = [
-  { id: 'help', labelKey: 'profileHelp', route: 'Faq' },
-  { id: 'faq', labelKey: 'profileFaq', route: 'Faq' },
-  { id: 'terms', labelKey: 'profileTerms', route: 'Terms' },
-]
-
-/** Both roles reach the plans screen (jewelers subscribe too); "about" is designer copy. */
+/**
+ * The settings menu, in the order of the client's list (images §4): the profile, the designer's
+ * designs, the subscription, the designer's AI renders left, notifications, language, units, the
+ * guide, questions, contact, about, privacy, terms, sharing and rating the app, its version, and
+ * deleting the account (in red). Favourites are not built yet. An admin's account begins with the
+ * admin screens; a jeweler's has no designs or renders of a designer.
+ */
 export function profileMenuItems(activeRole: UserRole | undefined, roles: readonly UserRole[] = []): ProfileMenuItem[] {
-  const pricing: ProfileMenuItem = { id: 'pricing', labelKey: 'profilePricing', route: 'Pricing' }
-  // The admin screens (plans, reports, refunds, payouts), for an account with the admin role.
+  const designer = activeRole !== 'JEWELER'
   const admin: ProfileMenuItem[] = roles.includes('ADMIN') ? [{ id: 'admin', labelKey: 'profileAdmin', route: 'AdminHome' }] : []
-  if (activeRole === 'JEWELER') return [...admin, pricing, ...SHARED_MENU_ITEMS]
-  return [...admin, pricing, { id: 'about', labelKey: 'profileAbout', route: 'Terms' }, ...SHARED_MENU_ITEMS]
+  const items: Array<ProfileMenuItem | null> = [
+    { id: 'profile', labelKey: 'settingsProfile', action: 'profile' },
+    designer ? { id: 'myDesigns', labelKey: 'settingsMyDesigns', tab: 'MyDesigns' } : null,
+    { id: 'subscription', labelKey: 'settingsSubscription', route: 'Pricing' },
+    designer ? { id: 'renderBalance', labelKey: 'settingsRenderBalance', route: 'RenderBalance' } : null,
+    { id: 'notifications', labelKey: 'settingsNotifications', route: 'NotificationSettings' },
+    { id: 'language', labelKey: 'settingsLanguage', route: 'LanguageSettings' },
+    { id: 'units', labelKey: 'settingsUnits', route: 'UnitSettings' },
+    { id: 'userGuide', labelKey: 'settingsUserGuide', route: 'UserGuide' },
+    { id: 'faq', labelKey: 'profileFaq', route: 'Faq' },
+    { id: 'contact', labelKey: 'settingsContact', route: 'ContactSupport' },
+    { id: 'about', labelKey: 'settingsAbout', route: 'About' },
+    { id: 'privacy', labelKey: 'settingsPrivacy', route: 'PrivacyCenter' },
+    { id: 'terms', labelKey: 'settingsTerms', route: 'Terms' },
+    { id: 'shareApp', labelKey: 'settingsShareApp', action: 'shareApp' },
+    { id: 'rateUs', labelKey: 'settingsRateUs', action: 'rateUs' },
+    { id: 'appVersion', labelKey: 'settingsAppVersion', action: 'appVersion' },
+    { id: 'deleteAccount', labelKey: 'settingsDeleteAccount', action: 'deleteAccount', danger: true },
+  ]
+  return [...admin, ...items.filter((item): item is ProfileMenuItem => item !== null)]
 }

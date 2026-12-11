@@ -100,9 +100,21 @@ export function customRingSize(text: string): { standard: 'IL'; sizeCode: string
 }
 
 /** "53.5 · 17.03 מ״מ" for an Israeli size, "US 7.00" for another standard. */
+/**
+ * The ring size system the user chose (the client's settings menu, images §4: units): the Israeli
+ * size is what designs save; with the US system chosen, each size shows its US size beside it.
+ */
+let ringSizeSystem: 'IL' | 'US' = 'IL'
+
+export function setRingSizeSystem(system: string | null | undefined): void {
+  ringSizeSystem = system === 'US' ? 'US' : 'IL'
+}
+
 export function ringSizeLabel(size: { standard?: string; sizeCode?: string }): string {
   if (!size.sizeCode) return ''
   if (size.standard && size.standard !== PRIMARY_STANDARD) return `${size.standard} ${size.sizeCode}`
   const n = toNumber(size.sizeCode)
-  return n === null ? size.sizeCode : `${size.sizeCode} · ${ilDiameterMm(n).toFixed(2)} מ״מ`
+  if (n === null) return size.sizeCode
+  const us = ringSizeSystem === 'US' ? RING_SIZE_CHART.find((row) => row.il === size.sizeCode)?.us : undefined
+  return `${size.sizeCode}${us ? ` · US ${us}` : ''} · ${ilDiameterMm(n).toFixed(2)} מ״מ`
 }

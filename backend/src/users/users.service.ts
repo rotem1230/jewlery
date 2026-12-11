@@ -160,6 +160,43 @@ export class UsersService {
     return { ok: true };
   }
 
+  /** The user's preferences as saved, or the defaults when none are (the settings menu, images §4). */
+  async preferences(userId: string) {
+    const saved = await this.prisma.userPreference.findUnique({ where: { userId } });
+    return {
+      locale: saved?.locale ?? 'he',
+      preferredSizeStandard: saved?.preferredSizeStandard ?? null,
+      preferredRingSizeCode: saved?.preferredRingSizeCode ?? null,
+      notifyPushEnabled: saved?.notifyPushEnabled ?? true,
+      notifyEmailEnabled: saved?.notifyEmailEnabled ?? true,
+      notifyChatEnabled: saved?.notifyChatEnabled ?? true,
+      notifyMarketingEnabled: saved?.notifyMarketingEnabled ?? false,
+    };
+  }
+
+  /**
+   * What is kept about the user (QA 07.07: the right to see it): the account's own fields (never
+   * its password or security fields), its consents, its preferences, and how many designs,
+   * conversations and subscriptions it has.
+   */
+  async myData(userId: string) {
+    const [account, consents, designs, conversations, subscriptions] = await Promise.all([
+      this.prisma.user.findUniqueOrThrow({
+        where: { id: userId },
+        select: { id: true, email: true, firstName: true, lastName: true, phone: true, roles: true, createdAt: true, emailVerifiedAt: true },
+      }),
+      this.prisma.userConsent.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        select: { kind: true, granted: true, documentVersion: true, source: true, createdAt: true },
+      }),
+      this.prisma.design.count({ where: { ownerUserId: userId, deletedAt: null } }),
+      this.prisma.conversationParticipant.count({ where: { userId } }),
+      this.prisma.subscription.count({ where: { userId } }),
+    ]);
+    return { account, consents, preferences: await this.preferences(userId), counts: { designs, conversations, subscriptions } };
+  }
+
   /** Saves the preferences; turning marketing messages on or off is also recorded as consent (or its withdrawal). */
   async upsertPreferences(userId: string, dto: UpdatePreferencesDto): Promise<UserPreference> {
     const save = (tx: Prisma.TransactionClient) =>

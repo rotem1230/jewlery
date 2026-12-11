@@ -76,6 +76,14 @@ export type ProfileStackParamList = {
   AdminPayments: undefined
   AdminJewelry: undefined
   AdminReview: undefined
+  RenderBalance: undefined
+  NotificationSettings: undefined
+  LanguageSettings: undefined
+  UnitSettings: undefined
+  UserGuide: undefined
+  ContactSupport: undefined
+  About: undefined
+  PrivacyCenter: undefined
 }
 
 export type DesignerTabParamList = {

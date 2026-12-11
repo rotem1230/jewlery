@@ -1,5 +1,5 @@
 /** Auth endpoints (anonymous — no session token required). */
-import { apiErrorCode, apiGet, apiPatch, apiPost } from '@/src/lib/api'
+import { apiDelete, apiErrorCode, apiGet, apiPatch, apiPost } from '@/src/lib/api'
 import type { AuthResult, AuthTokens, SafeUser } from '@/src/types/api'
 
 /** Sign-up creates an account that must verify its e-mail before it can sign in. */
@@ -47,6 +47,40 @@ export function updateMe(payload: {
   phone?: string
 }): Promise<SafeUser> {
   return apiPatch<SafeUser>('/users/me', payload)
+}
+
+/** The user's settings (notifications, language, ring size system), or the defaults. */
+export type UserPreferences = {
+  locale: string
+  preferredSizeStandard: string | null
+  notifyPushEnabled: boolean
+  notifyEmailEnabled: boolean
+  notifyChatEnabled: boolean
+  notifyMarketingEnabled: boolean
+}
+
+export function getPreferences(signal?: AbortSignal): Promise<UserPreferences> {
+  return apiGet<UserPreferences>('/users/me/preferences', { signal })
+}
+
+export function updatePreferences(payload: Partial<UserPreferences>): Promise<UserPreferences> {
+  return apiPatch<UserPreferences>('/users/me/preferences', payload)
+}
+
+/** What is kept about the user (QA 07.07). */
+export type MyData = {
+  account: { email: string; firstName: string | null; lastName: string | null; phone: string | null; createdAt: string }
+  consents: Array<{ kind: string; granted: boolean; documentVersion: number | null; createdAt: string }>
+  counts: { designs: number; conversations: number; subscriptions: number }
+}
+
+export function getMyData(signal?: AbortSignal): Promise<MyData> {
+  return apiGet<MyData>('/users/me/data', { signal })
+}
+
+/** Deletes the account (QA 07.08): its personal data anonymized, its sessions ended. */
+export function deleteAccount(): Promise<unknown> {
+  return apiDelete('/users/me')
 }
 
 export function getMe(signal?: AbortSignal): Promise<SafeUser> {

@@ -20,8 +20,8 @@ export type AiGenerationJob = {
 /** How many AI pictures are left this period (null: no limit). */
 export type AiQuota = { limit: number | null; used: number; remaining: number | null }
 
-export function getAiQuota(): Promise<AiQuota> {
-  return apiGet<AiQuota>('/ai/quota')
+export function getAiQuota(signal?: AbortSignal): Promise<AiQuota> {
+  return apiGet<AiQuota>('/ai/quota', { signal })
 }
 
 /** The pictures made for a design, newest first. */

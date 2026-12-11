@@ -1,5 +1,5 @@
 import './global.css'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { StatusBar, View } from 'react-native'
 import { NavigationContainer } from '@react-navigation/native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -10,8 +10,15 @@ import { navigationRef } from '@/src/navigation/navigationRef'
 import { warmUpBackend } from '@/src/lib/api'
 import { setAccessibilityOpener } from '@/src/lib/accessibilityLink'
 import { colors } from '@/src/theme/tokens'
+import { applyStoredLocale } from '@/src/lib/appLocale'
 
 export default function App() {
+  // The language chosen in the settings is set before any screen reads its texts.
+  const [localeReady, setLocaleReady] = useState(false)
+  useEffect(() => {
+    void applyStoredLocale().finally(() => setLocaleReady(true))
+  }, [])
+
   // The hosted API sleeps when idle: start waking it while the session is being restored.
   useEffect(() => {
     void warmUpBackend()
@@ -31,9 +38,7 @@ export default function App() {
         <StoreProvider>
           <StatusBar barStyle="dark-content" backgroundColor={colors.surface} />
           <NavigationContainer ref={navigationRef}>
-            <View style={{ flex: 1 }}>
-              <RootNavigator />
-            </View>
+            <View style={{ flex: 1 }}>{localeReady ? <RootNavigator /> : null}</View>
           </NavigationContainer>
         </StoreProvider>
       </SafeAreaProvider>

@@ -23,6 +23,7 @@ jest.mock('../src/api/designs', () => ({ listDesigns: jest.fn(async () => ({ ite
 jest.mock('../src/api/chat', () => ({ listConversations: jest.fn(async () => ({ items: [], pagination: { total: 0 } })) }))
 jest.mock('../src/api/auth', () => ({
   getMe: jest.fn(async () => ({ firstName: 'Avi', lastName: 'Cohen', phone: null })),
+  getPreferences: jest.fn(async () => ({ preferredSizeStandard: null })),
   changePassword: jest.fn(),
   login: jest.fn(),
   logout: jest.fn(),
@@ -51,6 +52,8 @@ jest.mock('../src/store/hooks', () => ({
     }),
 }))
 
+jest.mock('expo-updates', () => ({ runtimeVersion: '1.0.0', updateId: null }))
+
 jest.setTimeout(60_000)
 
 async function render(element: React.ReactElement): Promise<ReactTestRenderer> {
@@ -76,7 +79,7 @@ function ancestor(node: ReactTestInstance, matches: (candidate: ReactTestInstanc
 describe('profile screen menu (RTL)', () => {
   it('each "<" sits on the same row as its label: the row is laid out by a plain View', async () => {
     const tree = await render(<ProfileScreen />)
-    for (const key of ['profilePricing', 'profileAbout', 'profileHelp'] as const) {
+    for (const key of ['settingsSubscription', 'settingsAbout', 'settingsContact'] as const) {
       const label = textNode(tree, t(key))
       const row = ancestor(label, (node) => node.type === View)
       expect(StyleSheet.flatten(row.props.style)).toMatchObject({ flexDirection: 'row' })

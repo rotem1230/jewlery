@@ -16,6 +16,14 @@ import { AdminReviewScreen } from '../screens/admin/AdminReviewScreen'
 import { AdminSubscriptionsScreen } from '../screens/admin/AdminSubscriptionsScreen'
 import { AdminUsageScreen } from '../screens/admin/AdminUsageScreen'
 import { useAppSelector } from '../store/hooks'
+import { RenderBalanceScreen } from '../screens/shared/settings/RenderBalanceScreen'
+import { NotificationSettingsScreen } from '../screens/shared/settings/NotificationSettingsScreen'
+import { LanguageSettingsScreen } from '../screens/shared/settings/LanguageSettingsScreen'
+import { UnitSettingsScreen } from '../screens/shared/settings/UnitSettingsScreen'
+import { UserGuideScreen } from '../screens/shared/settings/UserGuideScreen'
+import { ContactSupportScreen } from '../screens/shared/settings/ContactSupportScreen'
+import { AboutScreen } from '../screens/shared/settings/AboutScreen'
+import { PrivacyCenterScreen } from '../screens/shared/settings/PrivacyCenterScreen'
 import type { ProfileStackParamList } from './types'
 
 const Stack = createNativeStackNavigator<ProfileStackParamList>()
@@ -48,6 +56,14 @@ export function ProfileStack() {
       <Stack.Screen name="AdminPayments" component={AdminPaymentsScreen} />
       <Stack.Screen name="AdminJewelry" component={AdminJewelryScreen} />
       <Stack.Screen name="AdminReview" component={AdminReviewScreen} />
+      <Stack.Screen name="RenderBalance" component={RenderBalanceScreen} />
+      <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
+      <Stack.Screen name="LanguageSettings" component={LanguageSettingsScreen} />
+      <Stack.Screen name="UnitSettings" component={UnitSettingsScreen} />
+      <Stack.Screen name="UserGuide" component={UserGuideScreen} />
+      <Stack.Screen name="ContactSupport" component={ContactSupportScreen} />
+      <Stack.Screen name="About" component={AboutScreen} />
+      <Stack.Screen name="PrivacyCenter" component={PrivacyCenterScreen} />
     </Stack.Navigator>
   )
 }
