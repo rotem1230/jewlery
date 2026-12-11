@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Alert, StyleSheet, TextInput } from 'react-native'
 import { useRoute } from '@react-navigation/native'
-import { getAdminUser, suspendUser, unsuspendUser } from '@/src/api/admin'
+import { getAdminUser, giftRenders, renderStatement, suspendUser, unsuspendUser, type RenderLedgerKind } from '@/src/api/admin'
 import { AdminCard, AdminRow, AdminScreen, AdminText, AdminTitle } from '@/src/components/admin/AdminLayout'
 import { Button } from '@/src/components/ui/Button'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { parseApiError } from '@/src/lib/api'
-import { useTranslation } from '@/src/i18n'
+import { useTranslation, type TranslationKey } from '@/src/i18n'
 import { colors } from '@/src/theme/tokens'
 
 /** One account's summary (no private content); suspend with a reason the user is told (09.45), or lift it. */
@@ -16,6 +16,10 @@ export function AdminUserScreen() {
   const userId = (route.params as { userId: string }).userId
   const user = useAsyncData((signal) => getAdminUser(userId, signal), { deps: [userId] })
   const [reason, setReason] = useState('')
+  // The render balance and its ledger; a gift (the client's QA 04.05; images §7).
+  const renders = useAsyncData((signal) => renderStatement(userId, signal), { deps: [userId] })
+  const [giftAmount, setGiftAmount] = useState('')
+  const [giftNote, setGiftNote] = useState('')
   const [busy, setBusy] = useState(false)
   const data = user.data
 
@@ -30,6 +34,21 @@ export function AdminUserScreen() {
     } finally {
       setBusy(false)
     }
+  }
+
+  const onGift = () => {
+    const amount = Number(giftAmount)
+    if (!Number.isInteger(amount) || amount < 1 || amount > 500) {
+      Alert.alert(t('admGift'), t('admGiftAmount'))
+      return
+    }
+    void run(async () => {
+      await giftRenders(userId, amount, giftNote.trim() || undefined)
+      setGiftAmount('')
+      setGiftNote('')
+      await renders.refresh()
+      Alert.alert(t('admGift'), t('admGiftDone'))
+    })
   }
 
   const onSuspend = () => {
@@ -57,6 +76,20 @@ export function AdminUserScreen() {
             <AdminRow label={t('admUserReports')} value={String(data.reportsAgainst)} />
             <AdminRow label={t('admUserPlan')} value={data.subscription?.plan?.nameHe ?? '—'} />
             {data.status === 'SUSPENDED' ? <AdminText muted>{`${t('admSuspended')}: ${data.suspensionReason ?? ''}`}</AdminText> : null}
+          </AdminCard>
+          <AdminCard>
+            <AdminTitle>{t('admRenderBalance')}</AdminTitle>
+            <AdminText>{String(renders.data?.balance ?? 0)}</AdminText>
+            {(renders.data?.entries ?? []).slice(0, 20).map((entry) => (
+              <AdminText key={entry.id} muted>
+                {`${t(`admLedger_${entry.kind as RenderLedgerKind}` as TranslationKey)} ${entry.delta > 0 ? `+${entry.delta}` : entry.delta} · ${new Date(entry.createdAt).toLocaleDateString('he-IL')}${entry.note ? ` · ${entry.note}` : ''}`}
+              </AdminText>
+            ))}
+            <TextInput testID="admin-gift-amount" style={styles.input} placeholder={t('admGiftAmount')} keyboardType="number-pad" value={giftAmount} onChangeText={setGiftAmount} />
+            <TextInput testID="admin-gift-note" style={styles.input} placeholder={t('admGiftNote')} value={giftNote} onChangeText={setGiftNote} maxLength={200} />
+            <Button testID="admin-gift" size="sm" variant="outline" disabled={busy} onPress={onGift}>
+              {t('admGift')}
+            </Button>
           </AdminCard>
           {data.status === 'SUSPENDED' ? (
             <Button testID="admin-user-unsuspend" variant="outline" disabled={busy} onPress={() => void run(() => unsuspendUser(userId))}>

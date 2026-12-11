@@ -4,7 +4,10 @@ import { User, UserRole } from '@prisma/client';
 import { Request } from 'express';
 import { Roles } from '../authorization/decorators/roles.decorator';
 import { AdminUsersService } from './admin-users.service';
-import { AdminUsersQueryDto, ReviewChatReportDto, SuspendUserDto } from './dto/admin-users.dto';
+import { AdminUsersQueryDto, GiftRendersDto, ReviewChatReportDto, SuspendUserDto } from './dto/admin-users.dto';
+import { RenderLedgerService } from '../ai/render-ledger.service';
+import { AiService } from '../ai/ai.service';
+import { AuditService } from '../audit/audit.service';
 
 type AuthedRequest = Request & { user: User };
 
@@ -14,7 +17,12 @@ type AuthedRequest = Request & { user: User };
 @Roles(UserRole.ADMIN)
 @Controller('admin')
 export class AdminUsersController {
-  constructor(private readonly users: AdminUsersService) {}
+  constructor(
+    private readonly users: AdminUsersService,
+    private readonly ledger: RenderLedgerService,
+    private readonly ai: AiService,
+    private readonly audit: AuditService,
+  ) {}
 
   @Get('users')
   @ApiOperation({ summary: 'Find users by e-mail or name, role and status' })
@@ -38,6 +46,23 @@ export class AdminUsersController {
   @ApiOperation({ summary: 'Lift a suspension' })
   unsuspend(@Param('id', ParseUUIDPipe) id: string, @Req() req: AuthedRequest) {
     return this.users.unsuspend(req.user.id, id);
+  }
+
+  /** Gift renders (the client's images §7): added to the balance, in the ledger. */
+  @Post('users/:id/renders/gift')
+  @ApiOperation({ summary: 'Gift renders to a user' })
+  async giftRenders(@Param('id', ParseUUIDPipe) id: string, @Body() dto: GiftRendersDto, @Req() req: AuthedRequest) {
+    await this.users.detail(id);
+    await this.ai.giftRenders(req.user.id, id, dto.amount, dto.note?.trim() || null);
+    await this.audit.log({ actorUserId: req.user.id, action: 'admin.renders.gift', entityType: 'User', entityId: id, after: { amount: dto.amount } });
+    return { ok: true };
+  }
+
+  /** A user's render balance and its ledger (the client's QA 04.05). */
+  @Get('users/:id/renders')
+  @ApiOperation({ summary: "A user's render balance and ledger" })
+  renders(@Param('id', ParseUUIDPipe) id: string) {
+    return this.ledger.statement(id);
   }
 
   @Get('chat-reports')

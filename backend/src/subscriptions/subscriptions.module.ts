@@ -1,4 +1,7 @@
 import { Module } from '@nestjs/common';
+import { MailModule } from '../mail/mail.module';
+import { RenewalNoticeService } from './renewal-notice.service';
+import { NoSmsSender, SMS_SENDER } from './sms-sender';
 import { ConsentsService } from '../auth/consents.service';
 import { CardcomClient } from '../common/payments/cardcom.client';
 import { EntitlementsModule } from '../entitlements/entitlements.module';
@@ -18,10 +21,12 @@ import { SubscriptionsService } from './subscriptions.service';
 import { WebhooksController } from './webhooks.controller';
 
 @Module({
-  imports: [EntitlementsModule],
+  imports: [EntitlementsModule, MailModule],
   controllers: [SubscriptionsController, WebhooksController, CardcomReturnController, AdminPaymentsController, AdminPlansController, AdminSubscriptionsController],
   providers: [
     ConsentsService,
+    RenewalNoticeService,
+    { provide: SMS_SENDER, useClass: NoSmsSender },
     SubscriptionsService,
     SubscriptionLifecycleService,
     PaymentWebhookService,
@@ -32,6 +37,6 @@ import { WebhooksController } from './webhooks.controller';
     AdminPlansService,
     AdminSubscriptionsService,
   ],
-  exports: [SubscriptionsService, SubscriptionLifecycleService, CardcomClient, CardcomPaymentsService, RefundsService],
+  exports: [SubscriptionsService, SubscriptionLifecycleService, CardcomClient, CardcomPaymentsService, RefundsService, RenewalNoticeService],
 })
 export class SubscriptionsModule {}

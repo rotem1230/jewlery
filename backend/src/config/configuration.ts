@@ -89,6 +89,8 @@ export const configuration = () => {
        * JWT_SECRET when not set). Changing it forgets which mailboxes already had a trial.
        */
       trialHashSecret: process.env.TRIAL_HASH_SECRET ?? '',
+      /** Days before a paid plan renews by itself that the user is told (the client's QA 04.06). */
+      renewalNoticeDays: int(process.env.RENEWAL_NOTICE_DAYS, 7),
     },
     atelier: {
       /** Design requests one designer may send per 24 hours (each one costs jewelers a lead). */

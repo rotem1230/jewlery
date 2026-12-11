@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { RenewalNoticeService } from '../subscriptions/renewal-notice.service';
 import { ConfigService } from '@nestjs/config';
 import { AiService } from '../ai/ai.service';
 import { OutboxProcessor } from '../common/outbox/outbox.processor';
@@ -31,6 +32,7 @@ export class JobsScheduler implements OnModuleInit, OnModuleDestroy {
     private readonly config: ConfigService,
     private readonly outbox: OutboxProcessor,
     private readonly subscriptions: SubscriptionLifecycleService,
+    private readonly renewalNotices: RenewalNoticeService,
     private readonly visualization: VisualizationService,
     private readonly ai: AiService,
     private readonly quotes: QuotesService,
@@ -45,6 +47,8 @@ export class JobsScheduler implements OnModuleInit, OnModuleDestroy {
     }
     this.schedule('outbox', OUTBOX_MS, () => this.outbox.processPending(), true);
     this.schedule('subscriptions', SUBSCRIPTION_SWEEP_MS, () => this.subscriptions.runOnce(), true);
+    // Told before a paid plan renews by itself (the client's QA 04.06).
+    this.schedule('renewal-notices', SUBSCRIPTION_SWEEP_MS, () => this.renewalNotices.runOnce(), true);
     this.schedule('viz-purge', VIZ_PURGE_MS, () => this.visualization.purgeExpired(), true);
     this.schedule('ai-stale', SUBSCRIPTION_SWEEP_MS, () => this.ai.failStaleJobs(), true);
     this.schedule('quote-expiry', SUBSCRIPTION_SWEEP_MS, () => this.quotes.expireStale(), true);

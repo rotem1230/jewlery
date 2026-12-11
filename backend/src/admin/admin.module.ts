@@ -17,10 +17,12 @@ import { AdminController } from './admin.controller';
 import { AdminUsersController } from './admin-users.controller';
 import { AdminUsersService } from './admin-users.service';
 import { AuthModule } from '../auth/auth.module';
+import { AiModule } from '../ai/ai.module';
 
 @Module({
   imports: [
     AuthModule,
+    AiModule,
     CmsModule,
     FeatureFlagsModule,
     DesignsModule,

@@ -17,6 +17,14 @@ jest.mock('../src/api/admin', () => ({
     createdAt: '2026-12-01T10:00:00.000Z', designs: 3, conversations: 1, reportsAgainst: 0, subscription: null, suspensionReason: null,
   })),
   suspendUser: jest.fn(async () => ({ ok: true })),
+  renderStatement: jest.fn(async () => ({
+    balance: 7,
+    entries: [
+      { id: 'e1', kind: 'PERIOD_GRANT', delta: 10, note: null, createdAt: '2026-12-01T10:00:00.000Z' },
+      { id: 'e2', kind: 'USE', delta: -3, note: null, createdAt: '2026-12-02T10:00:00.000Z' },
+    ],
+  })),
+  giftRenders: jest.fn(async () => ({ ok: true })),
   unsuspendUser: jest.fn(async () => ({ ok: true })),
   listChatReports: jest.fn(async () => ({
     items: [{ id: 'r1', conversationId: 'c1', reason: 'ספאם', createdAt: '2026-12-11T10:00:00.000Z', reporter: { id: 'a', name: 'דנה', email: 'd@x', status: 'ACTIVE' }, reported: { id: 'b', name: 'יוסי', email: 'y@x', status: 'ACTIVE' } }],
@@ -33,7 +41,7 @@ jest.mock('../src/api/admin', () => ({
 
 import { Alert, Linking, Text } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
-import { analyticsReport, listAdminUsers, reportExportLink, reviewChatReport, suspendUser } from '../src/api/admin'
+import { analyticsReport, giftRenders, listAdminUsers, reportExportLink, reviewChatReport, suspendUser } from '../src/api/admin'
 import { t } from '../src/i18n'
 import { AdminAnalyticsScreen } from '../src/screens/admin/AdminAnalyticsScreen'
 import { AdminChatReportsScreen } from '../src/screens/admin/AdminChatReportsScreen'
@@ -83,6 +91,20 @@ describe('admin: users (the client\'s QA 08.01; images §7)', () => {
       await lastAlert()[2].find((b) => b.text === t('admSuspend'))?.onPress?.()
     })
     expect(suspendUser).toHaveBeenCalledWith('u2', 'הפרת תנאי השימוש')
+  })
+})
+
+describe('admin: renders (04.05; images §7 "gift renders")', () => {
+  it('shows the balance and its ledger; gifts renders with a note', async () => {
+    const tree = await render(<AdminUserScreen />)
+    const shown = texts(tree)
+    expect(shown).toContain('7')
+    expect(shown.some((x) => x.includes(t('admLedger_PERIOD_GRANT')) && x.includes('+10'))).toBe(true)
+    expect(shown.some((x) => x.includes(t('admLedger_USE')) && x.includes('-3'))).toBe(true)
+    const amount = tree.root.findAll((n) => n.props.testID === 'admin-gift-amount' && typeof n.props.onChangeText === 'function')[0]
+    await act(async () => amount.props.onChangeText('5'))
+    await act(async () => press(tree, 'admin-gift'))
+    expect(giftRenders).toHaveBeenCalledWith('u2', 5, undefined)
   })
 })
 

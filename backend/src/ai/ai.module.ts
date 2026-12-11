@@ -5,14 +5,16 @@ import { AI_ENGINE_ADAPTER } from './adapters/ai-engine.adapter';
 import { GeminiImageAiEngineAdapter } from './adapters/gemini-image-ai-engine.adapter';
 import { AiController } from './ai.controller';
 import { AiService } from './ai.service';
+import { RenderLedgerService } from './render-ledger.service';
 
 @Module({
   imports: [UploadsModule, CmsModule],
   controllers: [AiController],
   providers: [
     AiService,
+    RenderLedgerService,
     { provide: AI_ENGINE_ADAPTER, useClass: GeminiImageAiEngineAdapter },
   ],
-  exports: [AiService],
+  exports: [AiService, RenderLedgerService],
 })
 export class AiModule {}

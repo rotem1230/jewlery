@@ -304,3 +304,10 @@ export const listAdminCatalog = async (kind: CatalogKind, signal?: AbortSignal):
 export const setCatalogActive = (kind: CatalogKind, id: string, isActive: boolean) =>
   apiPatch<CatalogRow>(`/admin/master-data/${kind}/${encodeURIComponent(id)}`, { isActive })
 
+// The render balance and its ledger (the client's QA 04.04, 04.05).
+export type RenderLedgerKind = 'PERIOD_GRANT' | 'OPENING' | 'USE' | 'REFUND' | 'GIFT' | 'EXPIRE'
+export type RenderStatement = { balance: number; entries: Array<{ id: string; kind: RenderLedgerKind; delta: number; note: string | null; createdAt: string }> }
+export const renderStatement = (userId: string, signal?: AbortSignal) => apiGet<RenderStatement>(`/admin/users/${encodeURIComponent(userId)}/renders`, { signal })
+export const giftRenders = (userId: string, amount: number, note?: string) =>
+  apiPost<{ ok: true }>(`/admin/users/${encodeURIComponent(userId)}/renders/gift`, { amount, ...(note ? { note } : {}) })
+

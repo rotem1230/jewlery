@@ -228,6 +228,7 @@ model User {
   blocksReceived        UserBlock[]  @relation("BlocksReceived")
   chatReportsMade       ChatReport[] @relation("ChatReportsMade")
   chatReportsAgainst    ChatReport[] @relation("ChatReportsAgainst")
+  renderLedger          RenderLedgerEntry[]
   preference              UserPreference?
   deviceTokens            DeviceToken[]
   uploads                 Upload[]                  @relation("UploadOwner")
@@ -291,6 +292,48 @@ model PasswordResetToken {
 
   @@index([userId])
   @@map("password_reset_tokens")
+}
+
+/// A notice before a paid plan renews by itself (the client's QA 04.06): per renewal and channel,
+/// sent once; its outcome kept (SENT, FAILED, SKIPPED).
+model RenewalNotice {
+  id             String   @id @default(uuid()) @db.Uuid
+  subscriptionId String   @db.Uuid
+  periodEnd      DateTime
+  channel        String // IN_APP | EMAIL | SMS
+  status         String // PENDING | SENT | FAILED | SKIPPED
+  attempts       Int      @default(1)
+  detail         String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+
+  @@unique([subscriptionId, periodEnd, channel])
+  @@map("renewal_notices")
+}
+
+/// The render balance's ledger (the client's QA 04.04, 04.05): each period's grant, each use, each
+/// refund of a failed render, the admin's gifts, and the expiry when a plan lapses. The balance is the
+/// sum; an entry is written once (refKey).
+model RenderLedgerEntry {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  kind           String // PERIOD_GRANT | OPENING | USE | REFUND | GIFT | EXPIRE
+  delta          Int
+  refKey         String   @unique
+  subscriptionId String?  @db.Uuid
+  /// PERIOD_GRANT: the start of the period it is for.
+  periodStart    DateTime?
+  jobId          String?  @db.Uuid
+  note           String?
+  actorUserId    String?  @db.Uuid
+  createdAt      DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("render_ledger")
 }
 
 /// What the app reports (the client's images §8; QA 06.03, 06.07): app opens and screens viewed, from an
@@ -1403,6 +1446,7 @@ model Subscription {
   user             User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
   plan             PlanCatalog           @relation(fields: [planId], references: [id], onDelete: Restrict)
   paymentMethod    PaymentMethod?        @relation(fields: [paymentMethodId], references: [id], onDelete: SetNull)
+  renewalNotices   RenewalNotice[]
   pendingPlan      PlanCatalog?          @relation("PendingPlan", fields: [pendingPlanId], references: [id], onDelete: SetNull)
   leads            Lead[]
   cardUpdates      PaymentMethodUpdate[]

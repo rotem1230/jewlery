@@ -169,24 +169,23 @@ describe('AI generation is real or refused', () => {
         expect(await t.prisma.aiGenerationJob.count({ where: { requestedById: user.id, prompt: 'one too many' } })).toBe(0);
       });
 
-      it("a plan's quota is counted from its own period, at the number the plan sets", async () => {
-        const user = await registerVerified(t);
-        await t.http.post(`${API}/subscriptions/subscribe`).set(user.auth).send({ planCode: 'DESIGNER_PREMIUM_QUARTERLY' }).expect(201);
-        // Made before the plan's period: the free plan's 10 would be used up, the plan's are not.
-        await madeBefore(user.id, 12, 'SUCCEEDED', 2);
-
-        const first = await generate(user, 'on the plan').expect(202);
-        expect((await finished(t, user.auth, first.body.data.id)).status).toBe('SUCCEEDED');
-
+      it("a plan's quota is counted from its own period, at the number the plan sets when the period starts", async () => {
         const quota = await t.prisma.planEntitlement.findFirstOrThrow({
           where: { plan: { code: 'DESIGNER_PREMIUM_QUARTERLY' }, entitlement: { key: 'ai_renders' } },
         });
         expect(quota.limitValue).toBe(150);
+        // The period's grant is the plan's number when the period starts (QA 04.04, 04.06).
         await t.prisma.planEntitlement.update({
           where: { planId_entitlementId: { planId: quota.planId, entitlementId: quota.entitlementId } },
           data: { limitValue: 1 },
         });
+        const user = await registerVerified(t);
+        await t.http.post(`${API}/subscriptions/subscribe`).set(user.auth).send({ planCode: 'DESIGNER_PREMIUM_QUARTERLY' }).expect(201);
+        // Made before the plan's period: the free plan's 10 would be used up, the plan's are not.
+        await madeBefore(user.id, 12, 'SUCCEEDED', 2);
         try {
+          const first = await generate(user, 'on the plan').expect(202);
+          expect((await finished(t, user.auth, first.body.data.id)).status).toBe('SUCCEEDED');
           const refused = await generate(user, 'over the plan').expect(429);
           expect(refused.body.code).toBe('AI_PLAN_QUOTA_EXCEEDED');
         } finally {

@@ -47,6 +47,8 @@ const GENERATED_PREFIXES = ['local/generated/', 'db/generated/'];
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Writing a file of up to the upload limit into the database can outlast the 5 s default. */
 const DATABASE_WRITE_TIMEOUT_MS = 30_000;
+/** How long an upload waits for a database connection (simultaneous uploads queue on the user's lock). */
+const CONNECTION_WAIT_MS = 10_000;
 
 /** Prisma returns Bytes as a Uint8Array; callers get a Buffer over the same memory (no copy). */
 function toBuffer(bytes: Uint8Array): Buffer {
@@ -299,7 +301,9 @@ export class UploadsService {
             },
           });
         },
-        { timeout: DATABASE_WRITE_TIMEOUT_MS },
+        // Simultaneous uploads of one user queue on its lock: under load each waits for a connection
+        // (default 2s) instead of failing with "busy, retry".
+        { timeout: DATABASE_WRITE_TIMEOUT_MS, maxWait: CONNECTION_WAIT_MS },
       );
       return this.access.withUrl(upload);
     }
@@ -326,7 +330,7 @@ export class UploadsService {
             readyAt: new Date(),
           },
         });
-      });
+      }, { maxWait: CONNECTION_WAIT_MS });
       return this.access.withUrl(upload);
     } catch (err) {
       rmSync(path, { force: true });

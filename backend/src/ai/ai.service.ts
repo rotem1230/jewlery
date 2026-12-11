@@ -10,6 +10,7 @@ import {
   OnModuleDestroy,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { RenderLedgerService, RenderSource } from './render-ledger.service';
 import { ConfigService } from '@nestjs/config';
 import { AiGenerationJob, JobStatus, Prisma, User, UserRole } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
@@ -72,6 +73,7 @@ export class AiService implements OnModuleDestroy {
     private readonly config: ConfigService,
     @Inject(AI_ENGINE_ADAPTER)
     private readonly engine: AiEngineAdapter,
+    private readonly ledger: RenderLedgerService,
   ) {}
 
   private view(job: AiGenerationJob): AiJobView {
@@ -89,7 +91,11 @@ export class AiService implements OnModuleDestroy {
    * they are entitled to (its `ai_renders` cap, over the billing period that holds now), else the
    * free designer plan's (over the last 30 days). A plan whose cap is null has none.
    */
-  private async planQuota(tx: Tx, userId: string, now: Date): Promise<{ limit: number | null; since: Date; periodKey: string }> {
+  private async planQuota(
+    tx: Tx,
+    userId: string,
+    now: Date,
+  ): Promise<{ limit: number | null; since: Date; periodKey: string; subscriptionId: string | null; cycleMs?: number }> {
     const subscriptions = await tx.subscription.findMany({
       where: entitledSubscriptionWhere(userId, now),
       orderBy: { createdAt: 'desc' },
@@ -98,12 +104,24 @@ export class AiService implements OnModuleDestroy {
     for (const sub of subscriptions) {
       const cap = sub.plan.entitlements.find((row) => row.entitlement.key === AI_RENDERS);
       if (cap) {
-        // A renewal paid early starts the next period in the future: count the one that holds now.
-        const since =
-          sub.currentPeriodStart <= now
-            ? sub.currentPeriodStart
-            : new Date(sub.currentPeriodStart.getTime() - billingCyclePeriodMs(sub.billingCycle));
-        return { limit: cap.limitValue, since, periodKey: `sub:${sub.id}:${since.toISOString()}` };
+        // A renewal paid early starts the next period in the future: count the one that holds now —
+        // as its paid invoice says, else one cycle back.
+        let since = sub.currentPeriodStart;
+        if (sub.currentPeriodStart > now) {
+          const holding = await tx.subscriptionInvoice.findFirst({
+            where: { subscriptionId: sub.id, periodStart: { lte: now }, periodEnd: { gt: now } },
+            orderBy: { periodStart: 'desc' },
+            select: { periodStart: true },
+          });
+          since = holding?.periodStart ?? new Date(sub.currentPeriodStart.getTime() - billingCyclePeriodMs(sub.billingCycle));
+        }
+        return {
+          limit: cap.limitValue,
+          since,
+          periodKey: `sub:${sub.id}:${since.toISOString()}`,
+          subscriptionId: sub.id,
+          cycleMs: billingCyclePeriodMs(sub.billingCycle),
+        };
       }
     }
     const free = await tx.planEntitlement.findFirst({
@@ -114,7 +132,29 @@ export class AiService implements OnModuleDestroy {
       since: new Date(now.getTime() - FREE_PLAN_WINDOW_MS),
       // The free window slides: its alerts are kept to one per calendar month.
       periodKey: `free:${now.toISOString().slice(0, 7)}`,
+      subscriptionId: null,
     };
+  }
+
+  /** Where the user's renders come from now, for the ledger. */
+  private sourceOf(quota: { limit: number | null; since: Date; subscriptionId: string | null; cycleMs?: number }): RenderSource {
+    if (quota.limit === null) return { kind: 'UNLIMITED' };
+    return quota.subscriptionId
+      ? { kind: 'PLAN', subscriptionId: quota.subscriptionId, since: quota.since, limit: quota.limit, cycleMs: quota.cycleMs ?? 0 }
+      : { kind: 'FREE', limit: quota.limit, since: quota.since };
+  }
+
+  /**
+   * The admin gifts renders (the client's images §7): under the user's lock, after the ledger is
+   * brought up to now (so a first grant still takes off what was made before, and a lapsed plan's
+   * balance expires before the gift, not with it).
+   */
+  async giftRenders(adminId: string, userId: string, amount: number, note: string | null): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
+      await lockUser(tx, userId);
+      await this.ledger.settle(tx, userId, this.sourceOf(await this.planQuota(tx, userId, new Date())));
+      await this.ledger.gift(tx, adminId, userId, amount, note);
+    });
   }
 
   /** A fair-use alert for the admin, raised once per kind and period. */
@@ -178,12 +218,18 @@ export class AiService implements OnModuleDestroy {
         });
       }
       const quota = await this.planQuota(tx, user.id, new Date());
+      const source = this.sourceOf(quota);
+      await this.ledger.settle(tx, user.id, source);
       let usedBefore = 0;
+      // From the balance (a plan's renders, gifts): the free plan's own renders come first.
+      let fromLedger = false;
       if (quota.limit !== null) {
         const used = await tx.aiGenerationJob.count({
           where: { requestedById: user.id, status: { in: COUNTED_STATUSES }, createdAt: { gte: quota.since } },
         });
-        if (used >= quota.limit) {
+        const balance = await this.ledger.balance(tx, user.id);
+        fromLedger = source.kind === 'PLAN' || used >= quota.limit;
+        if (fromLedger && balance < 1) {
           await this.alert(user.id, 'AI_QUOTA_REACHED', quota.periodKey, { limit: quota.limit, used });
           throw new HttpException(
             {
@@ -214,6 +260,8 @@ export class AiService implements OnModuleDestroy {
           status: JobStatus.QUEUED,
         },
       });
+      // Paid from the balance: one used, with the job (given back if it fails).
+      if (fromLedger) await this.ledger.use(tx, user.id, created.id);
       return { created, quota, usedBefore };
     });
     // Fair use: nearing the plan's quota is told to the admin (once per period).
@@ -295,9 +343,13 @@ export class AiService implements OnModuleDestroy {
       });
     } catch (err) {
       this.logger.warn(`AI job ${job.id} failed: ${(err as Error).message}`);
-      await this.prisma.aiGenerationJob.updateMany({
-        where: { id: job.id, status: JobStatus.RUNNING },
-        data: { status: JobStatus.FAILED, errorMessage: 'Generation failed', finishedAt: new Date() },
+      // A technical failure is not charged (the client's QA 02.08): failed and given back together.
+      await this.prisma.$transaction(async (tx) => {
+        const failed = await tx.aiGenerationJob.updateMany({
+          where: { id: job.id, status: JobStatus.RUNNING },
+          data: { status: JobStatus.FAILED, errorMessage: 'Generation failed', finishedAt: new Date() },
+        });
+        if (failed.count === 1) await this.ledger.refund(tx, job.id);
       });
     }
   }
@@ -308,7 +360,13 @@ export class AiService implements OnModuleDestroy {
    * with no cap has no limit (null).
    */
   async quota(user: User): Promise<{ limit: number | null; used: number; remaining: number | null; since: string }> {
-    const quota = await this.planQuota(this.prisma, user.id, new Date());
+    const quota = await this.prisma.$transaction(async (tx) => {
+      await lockUser(tx, user.id);
+      const found = await this.planQuota(tx, user.id, new Date());
+      await this.ledger.settle(tx, user.id, this.sourceOf(found));
+      return found;
+    });
+    const balance = await this.ledger.balance(this.prisma, user.id);
     const [used, today, daily] = await Promise.all([
       this.prisma.aiGenerationJob.count({
         where: { requestedById: user.id, status: { in: COUNTED_STATUSES }, createdAt: { gte: quota.since } },
@@ -318,7 +376,9 @@ export class AiService implements OnModuleDestroy {
       this.dailyLimit(),
     ]);
     const todayLeft = Math.max(0, daily - today);
-    const planLeft = quota.limit === null ? null : Math.max(0, quota.limit - used);
+    // A plan: its balance (this period's renders, what carried over, gifts). Without a plan: the
+    // free plan's renders left, and the balance (gifts).
+    const planLeft = quota.limit === null ? null : quota.subscriptionId ? Math.max(0, balance) : Math.max(0, quota.limit - used) + Math.max(0, balance);
     // Whichever is nearer: the plan's for its period, or the day's.
     const remaining = planLeft === null ? todayLeft : Math.min(planLeft, todayLeft);
     return { limit: quota.limit, used, remaining, since: quota.since.toISOString() };
@@ -361,14 +421,25 @@ export class AiService implements OnModuleDestroy {
 
   /** Fails jobs left QUEUED / RUNNING by a restart, so users are never blocked forever. */
   async failStaleJobs(now: Date = new Date()): Promise<number> {
-    const result = await this.prisma.aiGenerationJob.updateMany({
-      where: {
-        status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] },
-        createdAt: { lt: new Date(now.getTime() - STALE_JOB_MS) },
-      },
-      data: { status: JobStatus.FAILED, errorMessage: 'Generation timed out', finishedAt: now },
+    const stale = await this.prisma.aiGenerationJob.findMany({
+      where: { status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] }, createdAt: { lt: new Date(now.getTime() - STALE_JOB_MS) } },
+      select: { id: true },
+      take: 500,
     });
-    return result.count;
+    let count = 0;
+    for (const { id } of stale) {
+      // Not charged (the client's QA 02.08): failed and given back together.
+      const failed = await this.prisma.$transaction(async (tx) => {
+        const result = await tx.aiGenerationJob.updateMany({
+          where: { id, status: { in: [JobStatus.QUEUED, JobStatus.RUNNING] } },
+          data: { status: JobStatus.FAILED, errorMessage: 'Generation timed out', finishedAt: now },
+        });
+        if (result.count === 1) await this.ledger.refund(tx, id);
+        return result.count;
+      });
+      count += failed;
+    }
+    return count;
   }
 
   /** Graceful shutdown: let running generations record their outcome before the app closes. */

@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { UserRole, UserStatus } from '@prisma/client';
 import { Transform, Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 
 export class AdminUsersQueryDto {
   @ApiPropertyOptional({ description: 'Part of the e-mail or the name' })
@@ -35,6 +35,20 @@ export class SuspendUserDto {
   @MinLength(1)
   @MaxLength(500)
   reason!: string;
+}
+
+export class GiftRendersDto {
+  @ApiProperty({ minimum: 1, maximum: 500 })
+  @IsInt()
+  @Min(1)
+  @Max(500)
+  amount!: number;
+
+  @ApiPropertyOptional({ description: 'Why (kept in the ledger)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
 }
 
 export class ReviewChatReportDto {
