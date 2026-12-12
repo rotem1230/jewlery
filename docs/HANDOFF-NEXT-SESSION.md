@@ -585,6 +585,14 @@ EAS_NO_VCS=1 eas build:view <build-id> --json
 
 ---
 
+## 6א. פריסה 12.12 — שלבים A–F בפרודקשן
+- גיבוי: `E:/claude-work/malinvosky/backups/prod-20261212-1841-before-qa-stages.dump` (pg_dump 18 מ-`D:/tools/pg18`; הפרודקשן PostgreSQL 18).
+- מיגרציות: 10 תוספתיות ב-`psql -1` + `migrate resolve` לפני השרת; אחרי שהשרת החדש עלה — `migrate deploy` (`preview_v4`, `client_tables`). הכול הוחל.
+- שרת: `81b1c4a` על `jewlery-djia` (`srv-dbagi1rrjlhs73a6hadg`, Manual Deploy). **שימו לב:** ב-Render יש עוד שירותים שאינם הייצור — `jewlery-api` (`srv-dbagg5j…`, ha7t) והשירות הישן בחשבון הקודם. הייצור הוא רק זה עם `api.malinovskyjewelry.com`.
+- OTA: preview `77e9cc69`, production `71babaeb`.
+- בניות: iOS build 18 (`6b4c2d5c`) ב-TestFlight, קבוצת "Team (Expo)" (הקבוצה היחידה). APK: https://expo.dev/artifacts/eas/TzvW53H-7pB0cuZB6l4lV0G4vzavbAk49_sNfGWwqbw.apk (`ead159da`).
+- חומרי הגשה לחנות: `docs/APP-STORE-LISTING.md` (טיוטה).
+
 ## 7. מה פתוח — לפי סדר עדיפות (עודכן 11.11)
 
 **13.11 — המסד החינמי בחשבון הישן נמחק אוטומטית.** הייצור לא תלוי בו. נבדק ב-11.11 (קריאה בלבד): **אין בו שום פעילות מאז 18.10** — 0 התחברויות, 0 שינויי עיצובים, 0 הודעות, 0 משתמשים חדשים — כלומר אף בודק לא על בנייה ישנה. נשאר רק לכבות את השירות הישן ב-Render (המשתמש).
