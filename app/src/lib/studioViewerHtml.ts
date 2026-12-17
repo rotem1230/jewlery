@@ -484,10 +484,12 @@ function placeTools() {
   const list = selected ? (selected.kind === 'stone' ? stoneAnchors : anchors).filter(function (a) { return a.index === selected.index; }) : [];
   const a = list[0];
   const s = a ? screenOf(a.point) : null;
-  if (!a || !s.front || grab) { tools.style.display = 'none'; return; }
+  const size = viewportSize();
+  // Slid out of a zoomed view: no buttons for what is not seen.
+  const seen = s && s.front && s.x > -20 && s.y > -20 && s.x < size.w + 20 && s.y < size.h + 20;
+  if (!a || !seen || grab) { tools.style.display = 'none'; return; }
   const edge = screenOf(a.point.clone().add(new THREE.Vector3(0, a.radius, 0)));
   const reach = Math.max(14, Math.hypot(edge.x - s.x, edge.y - s.y));
-  const size = viewportSize();
   const x = Math.min(size.w - 84, Math.max(38, s.x - reach * 0.7 - 38));
   // Below the app's own undo / redo.
   const y = Math.min(size.h - 42, Math.max(56, s.y - reach * 0.7 - 38));
