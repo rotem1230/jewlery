@@ -17,6 +17,7 @@ import { AiGenerationJob, JobStatus, Prisma, User, UserRole } from '@prisma/clie
 import { AuditService } from '../audit/audit.service';
 import { toJsonValue } from '../audit/json.util';
 import { AppConfigService } from '../cms/app-config.service';
+import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import { OutboxService } from '../common/outbox/outbox.service';
 import { PrismaService } from '../database/prisma.service';
 import { UploadAccessService } from '../uploads/upload-access.service';
@@ -53,6 +54,11 @@ const STALE_JOB_MS = 15 * 60 * 1000;
 
 export type AiJobView = AiGenerationJob & { outputUrl: string | null };
 
+/**
+ * Photos of the designer go to the provider only once this is on: the admin turns it on when the
+ * privacy policy that says so is published.
+ */
+export const BODY_PHOTO_FLAG = 'ai_body_photo';
 /** How long the picture of a design worn is kept (AppConfig viz_retention_hours, as a try-on's). */
 const DEFAULT_RETENTION_HOURS = 72;
 /** Pixels a side of the design's own picture sent with a photo. */
@@ -98,6 +104,7 @@ export class AiService implements OnModuleDestroy {
     private readonly ledger: RenderLedgerService,
     private readonly consents: ConsentsService,
     private readonly jewelry: JewelryRenderService,
+    private readonly flags: FeatureFlagsService,
   ) {}
 
   private view(job: AiGenerationJob): AiJobView {
@@ -216,6 +223,9 @@ export class AiService implements OnModuleDestroy {
     }
     const kind: AiJobKind = dto.kind ?? 'DESIGN';
     this.assertComplete(kind, dto);
+    if (kind === 'WORN' && !(await this.flags.isEnabled(BODY_PHOTO_FLAG, user))) {
+      throw new ForbiddenException({ success: false, message: 'This feature is not available yet', code: 'FEATURE_DISABLED' });
+    }
     let shape: DesignShape | null = null;
     let itemCode = 'RING';
     let imageUploadId: string | null = null;

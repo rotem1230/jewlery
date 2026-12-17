@@ -614,6 +614,8 @@ describe('the render tray (17.12)', () => {
     ;(pickTryOnPhoto as jest.Mock).mockResolvedValue(photo)
     ;(uploadChatFile as jest.Mock).mockResolvedValue({ id: 'up-1' })
     ;(deleteUpload as jest.Mock).mockResolvedValue(undefined)
+    ;(getFeatureFlags as jest.Mock).mockResolvedValue({ phase2_visualization: true, ai_body_photo: true })
+    ;(getMyEntitlements as jest.Mock).mockResolvedValue([])
   })
   const type = (tree: ReactTestRenderer, id: string, value: string) =>
     act(async () => tree.root.findAll((n) => n.props.testID === id && n.props.onChangeText)[0].props.onChangeText(value))
@@ -692,8 +694,6 @@ describe('the render tray (17.12)', () => {
   })
 
   it('placed by hand instead: nothing goes to the AI, and the plan is asked first', async () => {
-    ;(getFeatureFlags as jest.Mock).mockResolvedValue({ phase2_visualization: true })
-    ;(getMyEntitlements as jest.Mock).mockResolvedValue([])
     const tree = await photographed()
     await pressId(tree, 'render-make')
     await answer(t('renderByHand'))
@@ -701,6 +701,20 @@ describe('the render tray (17.12)', () => {
     expect(uploadChatFile).not.toHaveBeenCalled()
     expect(createInspiration).not.toHaveBeenCalled()
     expect(createVisualizationJob).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['off', async () => ({ phase2_visualization: true })],
+    ['not known', async () => Promise.reject(new Error('offline'))],
+  ])('photos to the AI %s: only placing by hand, with no word of sending it', async (_name, flags) => {
+    ;(getFeatureFlags as jest.Mock).mockImplementation(flags)
+    const tree = await photographed()
+    const before = alert.mock.calls.length
+    await pressId(tree, 'render-make')
+    await act(settle)
+    expect(alert.mock.calls.slice(before).map((call) => call[0])).not.toContain(t('renderConsentTitle'))
+    expect(uploadChatFile).not.toHaveBeenCalled()
+    expect(createInspiration).not.toHaveBeenCalled()
   })
 
   it('"edit" builds the design from a picture; it can be undone, and is saved only with "✓"', async () => {

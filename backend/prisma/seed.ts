@@ -513,6 +513,8 @@ async function seedMeasurementGuides(itemTypeIds: Record<string, string>) {
 
 const FEATURE_FLAGS = [
   'phase2_visualization',
+  // Photos of the designer sent to the AI provider: on once the privacy policy says so (17.12).
+  'ai_body_photo',
   'phase2_promotion_ranker',
   'phase2_matching',
   'phase3_oauth',

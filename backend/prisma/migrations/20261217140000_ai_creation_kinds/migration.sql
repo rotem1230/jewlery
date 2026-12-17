@@ -9,3 +9,9 @@ ALTER TABLE "ai_generation_jobs"
     ADD COLUMN "inputUploadId" UUID,
     ADD COLUMN "result" JSONB,
     ADD COLUMN "purgedAt" TIMESTAMP(3);
+
+-- Photos of the designer sent to the AI provider: off until the admin turns it on, once the privacy
+-- policy that says so is published.
+INSERT INTO "feature_flags" ("id", "key", "enabled", "rolloutPct", "updatedAt")
+VALUES (gen_random_uuid(), 'ai_body_photo', false, 100, CURRENT_TIMESTAMP)
+ON CONFLICT ("key") DO NOTHING;

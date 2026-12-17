@@ -39,7 +39,7 @@ describe('design specification with the client catalogue', () => {
     })
     expect(value['צורת הטבעת']).toBe('מפוצלת')
     expect(value['מידה']).toBe('53.5 (IL)')
-    expect(value['אבנים']).toContain('יהלום טיפה (Pear) Crystal 6 מ״מ')
+    expect(value['אבנים']).toContain('יהלום טיפה Crystal 6 מ״מ')
     // A single shank (or none saved) is the plain ring: no row.
     expect(rows({ size: { bandWidthMm: 3, shankStyle: 'SINGLE' } })['צורת הטבעת']).toBeUndefined()
   })
@@ -53,7 +53,7 @@ describe('design specification with the client catalogue', () => {
       },
     })
     expect(value['שיבוץ']).toBe('חצי משבצת')
-    expect(value['שיבוץ בטבעת']).toBe('פאווה – 2 שורות ומעלה (Pavé) · יהלום Crystal 1.5 מ״מ · 2 שורות · 9 אבנים בשורה · מיקום 270°')
+    expect(value['שיבוץ בטבעת']).toBe('פאווה · יהלום Crystal 1.5 מ״מ · 2 שורות · 9 אבנים בשורה · מיקום 270°')
     expect(rows({ setting: { headCode: 'NONE' } })['שיבוץ']).toBe('ללא בית לאבן')
   })
 

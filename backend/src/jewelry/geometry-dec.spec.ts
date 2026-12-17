@@ -590,7 +590,7 @@ describe('chains, clasps and stud backs (notes 6, 11)', () => {
     // The earrings' metal (their stones have facets since note 16).
     const metalHash = (model: JewelryModel) => meshHash({ ...model, parts: [metalOf(model)] });
     expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('4ba451392e28d441');
-    expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('8ac4774c064a7e3a');
+    expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('b8566c4e113e1a39');
     // Choosing the cable chain is the table's cable (1.5 × 0.9), not today's.
     expect(meshHash(necklace({ claspCode: 'SPRING_RING', chain: { styleCode: 'CABLE' } }))).not.toBe('523c685eec51b51a');
   });

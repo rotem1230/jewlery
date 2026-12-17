@@ -7,6 +7,7 @@ import { useCallback, useRef, useState } from 'react'
 import { Alert } from 'react-native'
 import { createInspiration, getAiQuota, waitForAiJob, type AiGenerationJob, type AiJobRequest } from '@/src/api/ai'
 import { deleteUpload, uploadChatFile, type LocalFile } from '@/src/api/uploads'
+import { getFeatureFlags } from '@/src/api/visualization'
 import { pickTryOnPhoto, takeTryOnPhoto } from '@/src/lib/chatAttachments'
 import { apiErrorCode, parseApiError } from '@/src/lib/api'
 import { mediaUrl } from '@/src/lib/media'
@@ -21,6 +22,9 @@ const PHOTO_HOW: Record<StudioItemType, TranslationKey> = {
   NECKLACE: 'renderPhotoNecklace',
   BRACELET: 'renderPhotoBracelet',
 }
+
+/** Whether photos of the designer may go to the AI provider (the server's flag). */
+const BODY_PHOTO_FLAG = 'ai_body_photo'
 
 /** The picture the tray works from: the designer's photo (still on the phone), or a picture on the server. */
 export type RenderPicture = { uri: string; body: LocalFile } | { uri: string; uploadId: string }
@@ -140,6 +144,9 @@ export function useStudioRender(options: StudioRenderOptions) {
 
   /** The designer's photo: sent only with their agreement to it, given here, each time. */
   const worn = async (photo: LocalFile) => {
+    // Not open yet (or not known to be): placed by hand, on our own server.
+    const flags = await getFeatureFlags().catch(() => null)
+    if (flags?.[BODY_PHOTO_FLAG] !== true) return latest.current.onPlaceByHand(photo)
     const agreed = await ask(t('renderConsentTitle'), t('renderConsentBody'), [
       { text: t('cancel'), value: 'no' as const, style: 'cancel' },
       { text: t('renderByHand'), value: 'hand' as const },

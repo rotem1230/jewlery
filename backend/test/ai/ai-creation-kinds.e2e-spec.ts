@@ -1,6 +1,7 @@
 import * as jpeg from 'jpeg-js';
 import { AI_ENGINE_ADAPTER, AiEngineAdapter, AiGenerateRequest, AiGenerateResult, AiPicture } from '../../src/ai/adapters/ai-engine.adapter';
-import { AiService } from '../../src/ai/ai.service';
+import { AiService, BODY_PHOTO_FLAG } from '../../src/ai/ai.service';
+import { FeatureFlagsService } from '../../src/feature-flags/feature-flags.service';
 import { API, createTestApp, TestApp } from '../utils/test-app';
 import { createDraftDesign, registerVerified, TestUser, VALID_RING_PARAMETERS } from '../utils/factories';
 import { PNG_BYTES, uploadFile } from '../utils/files';
@@ -45,6 +46,8 @@ describe('AI creations: kinds (17.12)', () => {
   beforeAll(async () => {
     t = await createTestApp({ configure: (b) => b.overrideProvider(AI_ENGINE_ADAPTER).useValue(engine) });
   });
+  const turn = (enabled: boolean) =>
+    t.prisma.featureFlag.upsert({ where: { key: BODY_PHOTO_FLAG }, update: { enabled, rolloutPct: 100 }, create: { key: BODY_PHOTO_FLAG, enabled, rolloutPct: 100 } });
   afterAll(() => t.close());
   beforeEach(() => {
     Object.assign(engine, { generated: [], described: [], shape: DISC, answer: null, fail: false });
@@ -134,6 +137,26 @@ describe('AI creations: kinds (17.12)', () => {
       const design = await createDraftDesign(t, user);
       return { designId: design.id as string, photoUploadId: await upload(user) };
     }
+    beforeAll(() => flag(true));
+    /** The flag, as an admin turns it (the service keeps the flags for a moment). */
+    async function flag(enabled: boolean) {
+      await turn(enabled);
+      await t.app.get(FeatureFlagsService)['bustCache']();
+    }
+
+    it('waits for the privacy policy: off, nothing is sent, agreement or not', async () => {
+      await flag(false);
+      try {
+        const user = await registerVerified(t);
+        const refused = await start(user, { kind: 'WORN', ...(await ready(user)), photoConsent: true }).expect(403);
+        expect(refused.body.code).toBe('FEATURE_DISABLED');
+        expect(engine.generated).toEqual([]);
+        expect(await consents(user.id)).toEqual([]);
+      } finally {
+        await flag(true);
+      }
+    });
+
     const consents = (userId: string) => t.prisma.userConsent.findMany({ where: { userId, kind: 'AI_BODY_PHOTO' } });
 
     it('is made with their agreement, which is kept; the photo is deleted once it is done', async () => {

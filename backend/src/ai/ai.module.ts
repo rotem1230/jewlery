@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { CmsModule } from '../cms/cms.module';
+import { FeatureFlagsModule } from '../feature-flags/feature-flags.module';
 import { ConsentsService } from '../auth/consents.service';
 import { JewelryModule } from '../jewelry/jewelry.module';
 import { UploadsModule } from '../uploads/uploads.module';
@@ -10,7 +11,7 @@ import { AiService } from './ai.service';
 import { RenderLedgerService } from './render-ledger.service';
 
 @Module({
-  imports: [UploadsModule, CmsModule, JewelryModule],
+  imports: [UploadsModule, CmsModule, JewelryModule, FeatureFlagsModule],
   controllers: [AiController],
   providers: [
     AiService,
