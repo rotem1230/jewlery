@@ -1,10 +1,20 @@
 import {
   BAND_STONE_SIZES_MM,
+  BAND_THICKNESS_MAX_MM,
+  BAND_THICKNESS_MIN_MM,
+  BEADED_CHAINS,
+  BEAD_SIZE_MAX_MM,
+  BEAD_SIZE_MIN_MM,
+  BEAD_SPACING_MAX_MM,
+  BEAD_SPACING_MIN_MM,
   CUSTOM_RING_SIZE_MAX_IL,
   CUSTOM_RING_SIZE_MIN_IL,
   CUTS,
   EARRING_ORBIT_MAX_MM,
+  FINISHES,
   MAX_ELEMENT_TEXT,
+  MAX_OUTLINE_LOOPS,
+  MAX_OUTLINE_POINTS,
   MAX_ROTATION_DEG,
   SHANK_PROFILES,
   SHANK_STYLES,
@@ -24,7 +34,7 @@ import {
   stoneMaxMm,
   type CutCode,
 } from './catalog';
-import { MAX_BAND_STONES, MAX_OWN_HEADS } from './geometry';
+import { MAX_BAND_STONES, MAX_ELEMENTS, MAX_OWN_HEADS } from './geometry';
 
 /**
  * The client catalogue's rules for design parameters: cuts each stone comes in, the colours each
@@ -62,9 +72,15 @@ export function catalogErrors(itemType: string, parameters: unknown, previous?: 
     let heads = 0;
     params.stones.forEach((s, i) => {
       stoneErrors(record(s), `/stones/${i}`, errors, saved);
-      stoneHeadErrors(itemType, record(s), `/stones/${i}`, errors, savedHeads, () => ++heads);
+      stoneHeadErrors(record(s), `/stones/${i}`, errors, savedHeads, () => ++heads);
     });
   }
+  const finish = params.finishCode;
+  // Older finishes (brushed, satin) pass as they were saved.
+  if (finish !== undefined && finish !== null && !sameValue(before?.finishCode, finish) && !FINISHES.some((f) => f.code === finish)) {
+    errors.push(`/finishCode must be ${FINISHES.map((f) => f.code).join(', ')}`);
+  }
+  if (Array.isArray(params.elements) && params.elements.length > MAX_ELEMENTS) errors.push(`/elements must have at most ${MAX_ELEMENTS} items`);
   if (Array.isArray(params.elements)) params.elements.forEach((e, i) => elementErrors(record(e), `/elements/${i}`, errors));
   const size = record(params.size);
   if (size) sizeErrors(itemType, size, record(before?.size), errors);
@@ -125,6 +141,7 @@ export function metalErrors(itemType: string, metal: Record<string, unknown>, ea
   const range = (r: { min: number; max: number }) => `${mm(r.min)}–${mm(r.max)}`;
   // The client's chain table (11.12): the chain's width and its thickness (its height from the side).
   if (!chainSaved('styleCode', 'widthMm')) numberErrors(chain.widthMm, '/metal/chain/widthMm', style.widthMm.min, style.widthMm.max, range(style.widthMm), errors);
+  if (!chainSaved('styleCode', 'spacingMm', 'bead')) beadErrors(chain, errors);
   if (!chainSaved('styleCode', 'thicknessMm')) {
     numberErrors(chain.thicknessMm, '/metal/chain/thicknessMm', style.thicknessMm.min, style.thicknessMm.max, range(style.thicknessMm), errors);
   }
@@ -217,12 +234,11 @@ function stoneErrors(stone: Record<string, unknown> | null, path: string, errors
 }
 
 /**
- * A stone's own head (the client's notes of 7.12, note 15: a stone duplicated with its head): on a
- * ring, a head of the catalogue ("NONE": no head), on six stones at most. A head saved before
+ * A stone's own head (the client's notes of 7.12, note 15; on every piece from 17.12): a head of the
+ * catalogue ("NONE": no head), on MAX_OWN_HEADS stones at most. A head saved before
  * passes as it was saved. `counted` counts this stone among those with a head and says how many.
  */
 function stoneHeadErrors(
-  itemType: string,
   stone: Record<string, unknown> | null,
   path: string,
   errors: string[],
@@ -241,13 +257,49 @@ function stoneHeadErrors(
     saved.set(key, left - 1);
     return;
   }
-  if (itemType !== 'RING') errors.push(`${path}/headCode is for rings only`);
-  else if (settingDef(head)?.kind !== 'HEAD') errors.push(`${path}/headCode is not a head of the catalogue`);
+  if (settingDef(head)?.kind !== 'HEAD') errors.push(`${path}/headCode is not a head of the catalogue`);
+}
+
+/** A personal element's silhouette: a few loops of points in a square of -1 to 1. */
+function outlineErrors(value: unknown, path: string, errors: string[]): void {
+  const point = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1);
+  const loop = (l: unknown) => Array.isArray(l) && l.length >= 3 && l.length <= MAX_OUTLINE_POINTS && l.every(point);
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_OUTLINE_LOOPS || !value.every(loop)) {
+    errors.push(`${path} must be 1–${MAX_OUTLINE_LOOPS} loops of 3–${MAX_OUTLINE_POINTS} points between -1 and 1`);
+  }
+}
+
+/** What stands in for a beaded chain's balls (the client's notes of 17.12): an element, or a stone in a setting. */
+function beadErrors(chain: Record<string, unknown>, errors: string[]): void {
+  const { spacingMm, bead } = chain;
+  const given = (value: unknown) => value !== undefined && value !== null;
+  if (!given(spacingMm) && !given(bead)) return;
+  if (typeof chain.styleCode !== 'string' || !BEADED_CHAINS.includes(chain.styleCode)) {
+    errors.push(`/metal/chain/bead and spacingMm are for ${BEADED_CHAINS.join(' and ')} only`);
+    return;
+  }
+  numberErrors(spacingMm, '/metal/chain/spacingMm', BEAD_SPACING_MIN_MM, BEAD_SPACING_MAX_MM, `${BEAD_SPACING_MIN_MM}–${BEAD_SPACING_MAX_MM} mm`, errors);
+  if (!given(bead)) return;
+  const b = record(bead);
+  if (!b) {
+    errors.push('/metal/chain/bead must be an object');
+    return;
+  }
+  numberErrors(b.sizeMm, '/metal/chain/bead/sizeMm', BEAD_SIZE_MIN_MM, BEAD_SIZE_MAX_MM, `${BEAD_SIZE_MIN_MM}–${BEAD_SIZE_MAX_MM} mm`, errors);
+  if (given(b.elementCode)) {
+    const def = elementDef(b.elementCode as string);
+    if (!def || def.text) errors.push('/metal/chain/bead/elementCode is not an element a chain can carry');
+    return;
+  }
+  if (settingDef(b.headCode)?.kind !== 'HEAD') errors.push('/metal/chain/bead needs an elementCode, or a headCode of the catalogue');
+  if (!stoneDef(b.stoneCode)) errors.push('/metal/chain/bead/stoneCode is not a stone of the catalogue');
+  else stoneErrors({ ...b, sizeMm: undefined }, '/metal/chain/bead', errors, new Map());
 }
 
 function elementErrors(element: Record<string, unknown> | null, path: string, errors: string[]): void {
   if (!element) return;
   placementErrors(element.placement, `${path}/placement`, errors);
+  if (element.outline !== undefined && element.outline !== null) outlineErrors(element.outline, `${path}/outline`, errors);
   // The round initial plaque of older designs has no catalogue entry of its own.
   const code = typeof element.elementCode === 'string' ? element.elementCode : '';
   const def = code === 'INITIAL' ? null : elementDef(code);
@@ -280,6 +332,10 @@ function sizeErrors(itemType: string, size: Record<string, unknown>, before: Rec
     else if (typeof shank !== 'string' || !SHANK_STYLES.some((s) => s.code === shank)) {
       errors.push(`/size/shankStyle must be ${SHANK_STYLES.map((s) => s.code).join(', ').replace(/, ([^,]*)$/, ' or $1')}`);
     }
+  }
+  if (size.bandThicknessMm !== undefined && size.bandThicknessMm !== null) {
+    if (itemType !== 'RING') errors.push('/size/bandThicknessMm is for rings only');
+    else numberErrors(size.bandThicknessMm, '/size/bandThicknessMm', BAND_THICKNESS_MIN_MM, BAND_THICKNESS_MAX_MM, `${BAND_THICKNESS_MIN_MM}–${BAND_THICKNESS_MAX_MM} mm`, errors);
   }
   if (itemType !== 'RING' || size.sizeCode === undefined || size.sizeCode === null) return;
   if (before && before.sizeCode === size.sizeCode && before.standard === size.standard) return;

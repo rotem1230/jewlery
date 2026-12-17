@@ -180,19 +180,19 @@ export interface CutDef {
  * shapes"), the rose cut and the cabochons.
  */
 export const CUTS: readonly CutDef[] = [
-  { code: 'ROUND', labelHe: 'עגול (ברילייאנט)', labelEn: 'Round brilliant', cabochon: false, widthRatio: 1 },
+  { code: 'ROUND', labelHe: 'עגול', labelEn: 'Round brilliant', cabochon: false, widthRatio: 1 },
   { code: 'OVAL', labelHe: 'אובלי', labelEn: 'Oval', cabochon: false, widthRatio: 0.72 },
-  { code: 'PRINCESS', labelHe: 'פרינסס (ריבוע)', labelEn: 'Princess (square)', cabochon: false, widthRatio: 1 },
-  { code: 'CUSHION', labelHe: 'כרית (Cushion)', labelEn: 'Cushion', cabochon: false, widthRatio: 0.95 },
-  { code: 'EMERALD', labelHe: 'אמרלד (מרובע)', labelEn: 'Emerald (square)', cabochon: false, widthRatio: 0.72 },
-  { code: 'ASSCHER', labelHe: 'אשר (Asscher)', labelEn: 'Asscher', cabochon: false, widthRatio: 1 },
-  { code: 'RADIANT', labelHe: 'רדיאנט (Radiant)', labelEn: 'Radiant', cabochon: false, widthRatio: 0.8 },
-  { code: 'PEAR', labelHe: 'טיפה (Pear)', labelEn: 'Pear', cabochon: false, widthRatio: 0.62 },
-  { code: 'MARQUISE', labelHe: 'מרקיזה (Marquise)', labelEn: 'Marquise', cabochon: false, widthRatio: 0.5 },
-  { code: 'HEART', labelHe: 'לב (Heart)', labelEn: 'Heart', cabochon: false, widthRatio: 1 },
-  { code: 'BAGUETTE', labelHe: 'באגט (Baguette)', labelEn: 'Baguette', cabochon: false, widthRatio: 0.35 },
-  { code: 'TRILLION', labelHe: 'טריליון (משולש)', labelEn: 'Trillion (triangle)', cabochon: false, widthRatio: 0.87 },
-  { code: 'ROSE', labelHe: 'רוז קאט', labelEn: 'Rose cut', cabochon: false, widthRatio: 1 },
+  { code: 'PRINCESS', labelHe: 'פרינסס', labelEn: 'Princess (square)', cabochon: false, widthRatio: 1 },
+  { code: 'CUSHION', labelHe: 'קושן', labelEn: 'Cushion', cabochon: false, widthRatio: 0.95 },
+  { code: 'EMERALD', labelHe: 'אמרלד', labelEn: 'Emerald (square)', cabochon: false, widthRatio: 0.72 },
+  { code: 'ASSCHER', labelHe: 'מרובע', labelEn: 'Asscher', cabochon: false, widthRatio: 1 },
+  { code: 'RADIANT', labelHe: 'מלבן', labelEn: 'Radiant', cabochon: false, widthRatio: 0.8 },
+  { code: 'PEAR', labelHe: 'טיפה', labelEn: 'Pear', cabochon: false, widthRatio: 0.62 },
+  { code: 'MARQUISE', labelHe: 'מרקיזה', labelEn: 'Marquise', cabochon: false, widthRatio: 0.5 },
+  { code: 'HEART', labelHe: 'לב', labelEn: 'Heart', cabochon: false, widthRatio: 1 },
+  { code: 'BAGUETTE', labelHe: 'באגט', labelEn: 'Baguette', cabochon: false, widthRatio: 0.35 },
+  { code: 'TRILLION', labelHe: 'משולש', labelEn: 'Trillion (triangle)', cabochon: false, widthRatio: 0.87 },
+  { code: 'ROSE', labelHe: 'ורד', labelEn: 'Rose cut', cabochon: false, widthRatio: 1 },
   { code: 'CABOCHON', labelHe: 'קבושון עגול', labelEn: 'Round cabochon', cabochon: true, widthRatio: 1 },
   { code: 'CABOCHON_OVAL', labelHe: 'קבושון אובלי', labelEn: 'Oval cabochon', cabochon: true, widthRatio: 0.72 },
 ];
@@ -673,7 +673,8 @@ export interface SettingDef {
 const head = (code: string, labelHe: string, labelEn: string, minBandWidthMm: number): SettingDef => ({
   code, kind: 'HEAD', labelHe, labelEn, minBandWidthMm, minRows: 1, maxRows: 1,
 });
-const band = (code: string, labelHe: string, labelEn: string, minRows = 1, maxRows = 1): SettingDef => ({
+/** One row of stones, a double row or three rows (the client's notes of 17.12); pavé from two. */
+const band = (code: string, labelHe: string, labelEn: string, minRows = 1, maxRows = 3): SettingDef => ({
   code, kind: 'BAND', labelHe, labelEn, minBandWidthMm: null, minRows, maxRows,
 });
 
@@ -682,38 +683,38 @@ const band = (code: string, labelHe: string, labelEn: string, minRows = 1, maxRo
  * of 11.12) and 11 band styles.
  */
 export const SETTINGS: readonly SettingDef[] = [
-  head('BASKET', 'סל (Basket)', 'Basket', 1.5),
-  head('PEG_HEAD', 'ראש פג (Peg Head)', 'Peg Head', 1.5),
-  head('DECORATIVE', 'דקורטיבי (Decorative)', 'Decorative', 1.8),
-  head('BEZEL', 'משבצת סגורה (Bezel)', 'Bezel', 2.0),
-  head('HALF_BEZEL', 'חצי משבצת (Half-Bezel)', 'Half-Bezel', 1.8),
-  head('BAR_CHANNEL', 'בר / תעלה (Bar/Channel)', 'Bar/Channel', 1.8),
-  head('BRIGHT_CUT', 'ברייט-קאט (Bright-Cut)', 'Bright-Cut', 2.5),
-  head('BRIDGE_ACCENT', 'גשר עם אבן (Bridge Accent)', 'Bridge Accent', 2.0),
-  head('ILLUSION', 'אילוזיה (Illusion)', 'Illusion', 2.0),
-  head('CHANNEL', 'תעלה (Channel)', 'Channel', 2.5),
-  head('TRELLIS', 'טרליס (Trellis)', 'Trellis', 1.8),
-  head('DOUBLE_PRONG', 'שיניים כפולות (Double-Prong)', 'Double-Prong', 1.8),
-  head('DOUBLE_CLAW_PRONG', 'טפרים כפולים (Double Claw-Prong)', 'Double Claw-Prong', 1.8),
-  head('V_PRONG', 'שן V (V-Prong)', 'V-Prong', 1.8),
-  band('BAND_FRENCH_V_SPLIT', 'פרנץ\' V מפוצל (Delicate French V Split)', 'Delicate French V Split'),
-  band('PAVE', 'פאווה – 2 שורות ומעלה (Pavé)', 'Pavé (2 or more rows)', 2, 3),
-  band('BAND_SURFACE_PRONG', 'שיניים על פני השטח (Surface Prong)', 'Surface Prong'),
-  band('BAND_SHARED_PRONG', 'שיניים משותפות (Shared Prong)', 'Shared Prong'),
-  band('BAND_BAR', 'בר (Bar)', 'Bar'),
-  band('BAND_BEZEL', 'משבצות סגורות (Bezel)', 'Bezel'),
-  band('BAND_CHANNEL', 'תעלה (Channel)', 'Channel'),
-  band('BAND_BEAD_BRIGHT_CUT', 'גרעינים וברייט-קאט (Bead and Bright-Cut/Pinpoint)', 'Bead and Bright-Cut/Pinpoint'),
-  band('BAND_SCALLOP', 'סקאלופ (Scallop)', 'Scallop'),
-  band('BAND_FISHTAIL', 'זנב דג (Fishtail)', 'Fishtail'),
-  band('BAND_GYPSY_FLUSH', 'שקוע / ג\'יפסי (Gypsy/Flush)', 'Gypsy/Flush'),
+  head('BASKET', 'סל', 'Basket', 1.5),
+  head('PEG_HEAD', 'ראש מחודד', 'Peg Head', 1.5),
+  head('DECORATIVE', 'דקורטיבי', 'Decorative', 1.8),
+  head('BEZEL', 'משבצת סגורה', 'Bezel', 2.0),
+  head('HALF_BEZEL', 'חצי משבצת', 'Half-Bezel', 1.8),
+  head('BAR_CHANNEL', 'מוטות', 'Bar/Channel', 1.8),
+  head('BRIGHT_CUT', 'ברייט קאט', 'Bright-Cut', 2.5),
+  head('BRIDGE_ACCENT', 'גשר עם אבן', 'Bridge Accent', 2.0),
+  head('ILLUSION', 'אילוזיה', 'Illusion', 2.0),
+  head('CHANNEL', 'תעלה', 'Channel', 2.5),
+  head('TRELLIS', 'שתי וערב', 'Trellis', 1.8),
+  head('DOUBLE_PRONG', 'שיניים כפולות', 'Double-Prong', 1.8),
+  head('DOUBLE_CLAW_PRONG', 'טפרים כפולים', 'Double Claw-Prong', 1.8),
+  head('V_PRONG', 'שן וי', 'V-Prong', 1.8),
+  band('BAND_FRENCH_V_SPLIT', 'וי צרפתי', 'Delicate French V Split'),
+  band('PAVE', 'פאווה', 'Pavé (2 or more rows)', 2, 3),
+  band('BAND_SURFACE_PRONG', 'שיניים על הטבעת', 'Surface Prong'),
+  band('BAND_SHARED_PRONG', 'שיניים משותפות', 'Shared Prong'),
+  band('BAND_BAR', 'מוטות', 'Bar'),
+  band('BAND_BEZEL', 'משבצות סגורות', 'Bezel'),
+  band('BAND_CHANNEL', 'תעלה', 'Channel'),
+  band('BAND_BEAD_BRIGHT_CUT', 'גרעינים', 'Bead and Bright-Cut/Pinpoint'),
+  band('BAND_SCALLOP', 'קשתות', 'Scallop'),
+  band('BAND_FISHTAIL', 'זנב דג', 'Fishtail'),
+  band('BAND_GYPSY_FLUSH', 'שקוע', 'Gypsy/Flush'),
 ];
 
 /**
  * The heads that hold the stone with prongs, whose count the designer chooses (the client's images
  * §3: the picture keeps the number of prongs chosen): 3–8, 4 unless chosen.
  */
-const PRONG_HEADS = ['BASKET', 'PEG_HEAD', 'DECORATIVE', 'BRIDGE_ACCENT', 'TRELLIS', 'DOUBLE_PRONG', 'DOUBLE_CLAW_PRONG', 'V_PRONG'];
+const PRONG_HEADS = ['BASKET', 'PEG_HEAD', 'BRIDGE_ACCENT', 'TRELLIS', 'DOUBLE_PRONG', 'DOUBLE_CLAW_PRONG', 'V_PRONG'];
 export const PRONG_COUNTS: readonly number[] = [3, 4, 5, 6, 8];
 export const DEFAULT_PRONGS = 4;
 
@@ -726,6 +727,29 @@ export const LEGACY_SETTINGS: Record<string, { code: string; prongs?: number }> 
   '4_PRONG': { code: 'BASKET', prongs: 4 },
   '6_PRONG': { code: 'BASKET', prongs: 6 },
 };
+
+/** Cuts kept for the designs that have them, offered no more (the client's notes of 17.12). */
+const RETIRED_CUTS: readonly string[] = ['PRINCESS'];
+
+/** The cuts the studio offers for a stone. */
+export function offeredCuts(stoneCode: unknown): CutCode[] {
+  return allowedCuts(stoneCode).filter((cut) => !RETIRED_CUTS.includes(cut));
+}
+
+/** The metal's finish (the client's notes of 17.12); none saved is polished. */
+export type FinishCode = 'POLISHED' | 'MATTE' | 'SCRATCHED';
+export const FINISHES: ReadonlyArray<{ code: FinishCode; labelHe: string; labelEn: string }> = [
+  { code: 'POLISHED', labelHe: 'מבריק', labelEn: 'Polished' },
+  { code: 'MATTE', labelHe: 'מאט', labelEn: 'Matte' },
+  { code: 'SCRATCHED', labelHe: 'שריטות', labelEn: 'Scratched' },
+];
+
+/** The finish a saved code is drawn with (older codes: brushed, satin and sand are matte). */
+export function finishOf(value: unknown): FinishCode {
+  const code = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  if (/SCRATCH/.test(code)) return 'SCRATCHED';
+  return /MATTE|BRUSH|SATIN|SAND/.test(code) ? 'MATTE' : 'POLISHED';
+}
 
 export function settingDef(code: unknown): SettingDef | null {
   if (typeof code !== 'string') return null;
@@ -849,7 +873,7 @@ const element = (
 
 export const ELEMENTS: readonly ElementDef[] = [
   element('HEART', 'לב', 'Heart', 'CLASSIC', 3.0, 15.0, 0.8),
-  element('STAR', 'כוכב (5 קודקודים)', 'Star (5 Points)', 'CLASSIC', 3.5, 12.0, 0.7),
+  element('STAR', 'כוכב', 'Star (5 Points)', 'CLASSIC', 3.5, 12.0, 0.7),
   element('CRESCENT_MOON', 'ירח / סהר', 'Crescent Moon', 'CLASSIC', 4.0, 14.0, 0.8),
   element('INFINITY', 'אינסוף', 'Infinity', 'CLASSIC', 4.0, 12.0, 0.8),
   element('DOLPHIN', 'דולפין / דג', 'Dolphin / Fish', 'NATURE', 5.0, 16.0, 0.8),
@@ -869,8 +893,8 @@ export const ELEMENTS: readonly ElementDef[] = [
   element('HORSESHOE', 'פרסה', 'Horseshoe', 'SYMBOLS', 4.0, 12.0, 0.8),
   element('CROSS', 'צלב', 'Cross', 'SYMBOLS', 4.0, 24.0, 0.8),
   element('ANGEL_WINGS', 'כנפי מלאך', 'Angel Wings', 'SYMBOLS', 5.5, 20.0, 0.8, { variants: ['PAIR', 'SINGLE'] }),
-  element('LETTERS', 'אותיות (א-ת / A-Z)', 'Letters (A-Z / Hebrew Alphabet)', 'LETTERS', 3.5, 10.0, 0.8, { text: 'LETTERS' }),
-  element('NUMBERS', 'מספרי מזל (0-9)', 'Lucky Numbers (0-9)', 'LETTERS', 3.5, 10.0, 0.8, { text: 'DIGITS' }),
+  element('LETTERS', 'אותיות', 'Letters (A-Z / Hebrew Alphabet)', 'LETTERS', 3.5, 10.0, 0.8, { text: 'LETTERS' }),
+  element('NUMBERS', 'מספרים', 'Lucky Numbers (0-9)', 'LETTERS', 3.5, 10.0, 0.8, { text: 'DIGITS' }),
 ];
 
 /** Older designs' element codes. */
@@ -977,11 +1001,28 @@ export type ShankStyle = 'SINGLE' | 'SPLIT' | 'DOUBLE' | 'TRIPLE';
  * bottom that opens into two arms toward the top); or two / three bands side by side, joined
  * under the head.
  */
+/** How thick a ring's band may be made (mm); the stones set in it may need more. */
+export const BAND_THICKNESS_MIN_MM = 1.2;
+export const BAND_THICKNESS_MAX_MM = 4;
+
+/** Chains whose balls can be other things (the client's notes of 17.12): elements or settings. */
+export const BEADED_CHAINS: readonly string[] = ['BALL', 'SATELLITE'];
+/** The room between two balls of such a chain, centre to centre (mm). */
+export const BEAD_SPACING_MIN_MM = 2;
+export const BEAD_SPACING_MAX_MM = 60;
+/** What replaces a ball is this big (mm). */
+export const BEAD_SIZE_MIN_MM = 2;
+export const BEAD_SIZE_MAX_MM = 10;
+
+/** A personal element's outline (the AI's silhouette): loops of points in a square of -1 to 1. */
+export const MAX_OUTLINE_LOOPS = 6;
+export const MAX_OUTLINE_POINTS = 160;
+
 export const SHANK_STYLES: ReadonlyArray<{ code: ShankStyle; labelHe: string; labelEn: string }> = [
-  { code: 'SINGLE', labelHe: 'שינה רגילה', labelEn: 'Single shank' },
-  { code: 'SPLIT', labelHe: 'שינה מפוצלת', labelEn: 'Split shank' },
-  { code: 'DOUBLE', labelHe: 'שתי שינות', labelEn: 'Double shank' },
-  { code: 'TRIPLE', labelHe: 'שלוש שינות', labelEn: 'Triple shank' },
+  { code: 'SINGLE', labelHe: 'רגילה', labelEn: 'Single shank' },
+  { code: 'SPLIT', labelHe: 'מפוצלת', labelEn: 'Split shank' },
+  { code: 'DOUBLE', labelHe: 'כפולה', labelEn: 'Double shank' },
+  { code: 'TRIPLE', labelHe: 'משולשת', labelEn: 'Triple shank' },
 ];
 
 /** A saved shank style, or SINGLE (none saved, or one the catalogue does not know). */

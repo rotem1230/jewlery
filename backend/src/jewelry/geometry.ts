@@ -13,8 +13,18 @@
 
 import {
   BAND_STONE_SIZES_MM,
+  BAND_THICKNESS_MAX_MM,
+  BAND_THICKNESS_MIN_MM,
+  BEADED_CHAINS,
+  BEAD_SIZE_MAX_MM,
+  BEAD_SIZE_MIN_MM,
+  BEAD_SPACING_MAX_MM,
+  BEAD_SPACING_MIN_MM,
   CutCode,
+  EARRING_ORBIT_MAX_MM,
   LEGACY_SETTINGS,
+  MAX_OUTLINE_LOOPS,
+  MAX_OUTLINE_POINTS,
   PRONG_COUNTS,
   headHasProngs,
   MAX_ROTATION_DEG,
@@ -83,9 +93,9 @@ export interface StoneSpec extends ItemPlacement {
   /** Girdle diameter (longest side for oval / emerald cuts); null = the default for its role. */
   sizeMm: number | null;
   /**
-   * A ring stone's own head (the client's notes of 7.12, note 15: a stone duplicated with its
-   * head): it stands in it on the band as the centre stone does, instead of flush in a rim. Only on
-   * a ring, and never on the stone the ring's own head holds.
+   * A stone's own head (the client's notes of 7.12, note 15; on every piece from 17.12): on a ring it
+   * stands in it on the band as the centre stone does, instead of flush in a rim; on a chain or an
+   * earring it hangs in it. Never on the stone the piece's own head holds.
    */
   headCode?: string;
 }
@@ -103,6 +113,8 @@ export interface ElementSpec extends ItemPlacement {
    * 24.11). Saved as `placement.onElement`, the index among the saved elements.
    */
   onElement?: number;
+  /** A personal element's silhouette: loops of points (-1 to 1), an outer one counter-clockwise, its holes clockwise. */
+  outline?: P2[][];
 }
 
 /** A band setting: a row of stones along the ring band. */
@@ -118,6 +130,14 @@ export interface BandSpec {
   count: number;
   /** The row's centre on the band (radians). */
   angle: number;
+}
+
+/** What stands in for the balls of a beaded chain: an element of the catalogue, or a stone in a setting. */
+export interface BeadSpec {
+  sizeMm: number;
+  element?: ElementSpec;
+  stone?: StoneSpec;
+  headCode?: string;
 }
 
 export interface JewelrySpec {
@@ -137,7 +157,7 @@ export interface JewelrySpec {
    * mm, within the style's ranges (a cable chain 0.8 / 3.1 by default, today's). A solid chain's
    * wire is 0.
    */
-  chain: { style: string; widthMm: number; thicknessMm: number };
+  chain: { style: string; widthMm: number; thicknessMm: number; spacingMm?: number; bead?: BeadSpec };
   necklace: { lengthMm: number };
   bracelet: { innerCircumferenceMm: number };
   earrings: { style: 'stud' | 'drop' };
@@ -175,6 +195,11 @@ export interface JewelryPart {
    * stones belong to no stone. The mesh is the same.
    */
   stoneRanges?: ElementRange[];
+  /**
+   * On a chain's metal: its first triangles, the chain and its clasp, are polished whatever finish
+   * is chosen; the finish is the pendants' (the client's notes of 17.12).
+   */
+  polishedTriangles?: number;
 }
 
 /** Triangles `start` .. `start + count - 1` of the metal mesh are the `index`th element's. */
@@ -241,10 +266,14 @@ export const DEFAULT_WRIST_CM = 16.5;
  * Most stones / decorative elements one piece is built with. The server refuses more (they bound
  * the mesh, so a crafted design cannot exhaust memory).
  */
-export const MAX_STONES = 12;
-/** Stones of a ring in heads of their own, besides the centre's (the studio's six stones; the weight cap). */
-export const MAX_OWN_HEADS = 6;
-export const MAX_ELEMENTS = 6;
+export const MAX_STONES = 40;
+/** Stones in heads of their own, besides the centre's (the weight cap). */
+export const MAX_OWN_HEADS = 40;
+/** Past this many stones in heads of their own, each head is drawn with fewer faces: the model stays light on a phone. */
+const MANY_HEADS = 6;
+export const MAX_ELEMENTS = 12;
+/** Most balls of a chain replaced by elements or settings (a closer spacing is opened up to it). */
+const MAX_BEADS = 60;
 /** Most stones in one row of a band setting. */
 export const MAX_BAND_STONES = 60;
 /** Room for the wrist to move inside a chain bracelet. */
@@ -366,6 +395,45 @@ function bandStonesAround(ro: number, stoneMm: number, gap: number): number {
   return Math.max(1, Math.floor((2 * Math.PI * ro) / (stoneMm + gap)));
 }
 
+/** A personal element's silhouette as saved, or null when it is not one (too few points, too many, not numbers). */
+function readOutline(value: unknown): P2[][] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_OUTLINE_LOOPS) return null;
+  const loops: P2[][] = [];
+  for (const loop of value) {
+    if (!Array.isArray(loop) || loop.length < 3 || loop.length > MAX_OUTLINE_POINTS) return null;
+    const points: P2[] = [];
+    for (const p of loop) {
+      const x = Array.isArray(p) ? finite(p[0]) : null;
+      const y = Array.isArray(p) ? finite(p[1]) : null;
+      if (x == null || y == null || Math.abs(x) > 1 || Math.abs(y) > 1) return null;
+      points.push([x, y]);
+    }
+    loops.push(points);
+  }
+  return loops;
+}
+
+/** A beaded chain's spacing and what stands in for its balls, as saved. */
+function beadsOf(style: string, chain: Record<string, unknown> | null): { spacingMm?: number; bead?: BeadSpec } {
+  if (!chain || !BEADED_CHAINS.includes(style)) return {};
+  const spacing = finite(chain.spacingMm);
+  const out: { spacingMm?: number; bead?: BeadSpec } = {};
+  if (spacing != null) out.spacingMm = clamp(spacing, BEAD_SPACING_MIN_MM, BEAD_SPACING_MAX_MM);
+  const saved = record(chain.bead);
+  if (!saved) return out;
+  const sizeMm = clamp(finite(saved.sizeMm) ?? 5, BEAD_SIZE_MIN_MM, BEAD_SIZE_MAX_MM);
+  const place = readPlacement(null, 0);
+  const def = elementDef(upper(saved.elementCode));
+  if (def && !def.text) {
+    out.bead = { sizeMm, element: { code: def.code, text: '', variant: def.variants[0] ?? '', sizeMm, ...place } };
+  } else {
+    const head = settingDef(upper(saved.headCode));
+    const stone = readStone({ ...saved, placement: null, sizeMm }, 0);
+    if (head?.kind === 'HEAD' && stone) out.bead = { sizeMm, stone: { ...stone, sizeMm }, headCode: head.code };
+  }
+  return out;
+}
+
 export interface SpecLookups {
   /** Inner diameter from the size chart (mean of its min / max), when the caller has it. */
   ringChartDiameterMm?: number | null;
@@ -381,6 +449,9 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
     itemType === 'NECKLACE' || itemType === 'BRACELET' || itemType === 'EARRINGS' ? itemType : 'RING';
 
   const bandWidth = clamp(finite(size.bandWidthMm) ?? DEFAULT_BAND_WIDTH_MM, 0.5, 15);
+  // As thick as chosen (the client's notes of 17.12), else by the band's width.
+  const askedThickness = finite(size.bandThicknessMm);
+  const shankThickness = askedThickness != null ? clamp(askedThickness, BAND_THICKNESS_MIN_MM, BAND_THICKNESS_MAX_MM) : bandThicknessMm(bandWidth);
   const shankStyle: ShankStyle = kind === 'RING' ? shankStyleOf(size.shankStyle) : 'SINGLE';
   let stones: StoneSpec[] = [];
   if (Array.isArray(params.stones)) {
@@ -400,7 +471,8 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
       if (!e) return;
       const raw = upper(e.elementCode);
       const custom = typeof e.customUploadId === 'string' && !!e.customUploadId;
-      if (!raw && !custom) return;
+      const outline = readOutline(e.outline);
+      if (!raw && !custom && !outline) return;
       let def = raw === 'INITIAL' ? null : elementDef(raw);
       // A letters / numbers element without its text (from an app version before texts): the round
       // initial plaque those versions offered.
@@ -416,6 +488,7 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
         variant: def && typeof e.variant === 'string' && def.variants.includes(e.variant) ? e.variant : def?.variants[0] ?? '',
         sizeMm: sizeMm != null && def ? clamp(sizeMm, def.minMm, def.maxMm) : sizeMm != null ? clamp(sizeMm, 2, 30) : null,
         ...readPlacement(e.placement, index),
+        ...(code === 'CUSTOM' && outline ? { outline } : {}),
       });
     });
   }
@@ -477,7 +550,7 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
       stoneMm = bandStoneSize(rows === 2 ? clamp((bandWidth - 0.9) / 2, 1, 1.75) : clamp(bandWidth * 0.55, 1, 1.75));
       if (bandDef.minRows > rows) rows = bandDef.minRows;
     }
-    const ro = ri + Math.max(bandThicknessMm(bandWidth), bandMetalThicknessMm(stoneMm));
+    const ro = ri + Math.max(shankThickness, bandMetalThicknessMm(stoneMm));
     const most = bandStonesAround(ro, stoneMm, 0.3);
     const auto = Math.max(3, Math.floor((Math.PI * 0.55 * ro) / (stoneMm + 0.3)));
     band = {
@@ -496,15 +569,15 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
   // setting holds its own small stones, so it does not take the head away; only an older pavé
   // design (the setting itself was the band, made of its first stone) keeps its stones flush.
   else if (kind === 'RING' && !head && !(bandDef && !bandRecord) && stones.length) head = 'BASKET';
-  // A stone's own head: on a ring, on a stone the ring's head does not hold; the first six.
+  // A stone's own head: on a stone the piece's head does not hold.
   let ownHeads = 0;
   stones.forEach((stone, i) => {
-    if (kind !== 'RING' || (head && i === 0) || (stone.headCode && ownHeads >= MAX_OWN_HEADS)) delete stone.headCode;
+    if ((head && i === 0) || (kind !== 'RING' && i === 0) || (stone.headCode && ownHeads >= MAX_OWN_HEADS)) delete stone.headCode;
     if (stone.headCode) ownHeads += 1;
   });
 
   const style = typeof size.earringStyleCode === 'string' && size.earringStyleCode.toLowerCase() === 'drop' ? 'drop' : 'stud';
-  const thickness = Math.max(bandThicknessMm(bandWidth), band ? bandMetalThicknessMm(band.stoneMm) : 0);
+  const thickness = Math.max(shankThickness, band ? bandMetalThicknessMm(band.stoneMm) : 0);
   const claspCode = upper(metal.claspCode);
   // The client's chain table (11.12): a chain chosen is one of it (an unknown one is its cable), its
   // width and thickness within its ranges; none chosen is today's chain.
@@ -515,6 +588,7 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
         style: chainStyle.code,
         widthMm: clamp(finite(chainRecord?.widthMm) ?? chainStyle.widthMm.default, chainStyle.widthMm.min, chainStyle.widthMm.max),
         thicknessMm: clamp(finite(chainRecord?.thicknessMm) ?? chainStyle.thicknessMm.default, chainStyle.thicknessMm.min, chainStyle.thicknessMm.max),
+        ...beadsOf(chainStyle.code, chainRecord),
       }
     : { ...TODAYS_CHAIN };
 
@@ -547,8 +621,9 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
 export function placementFromPoint(spec: JewelrySpec, point: Vec3): { angleDeg: number; offsetMm: number } {
   const round = (v: number) => Math.round(v * 10) / 10;
   if (spec.itemType === 'EARRINGS') {
-    const cx = point[0] < 0 ? -11 : 11;
-    const dx = point[0] - cx;
+    // The right earring mirrors the left one: a place on it is the left one's.
+    const right = point[0] >= 0;
+    const dx = right ? EARRING_APART_MM - point[0] : point[0] + EARRING_APART_MM;
     const dy = point[1];
     return { angleDeg: round(Math.atan2(dy, dx) / DEG), offsetMm: round(Math.hypot(dx, dy)) };
   }
@@ -564,6 +639,9 @@ export function placementFromPoint(spec: JewelrySpec, point: Vec3): { angleDeg: 
 // ---------------------------------------------------------------------------------------------
 // The shank (the client's notes of 23.11: split, double and triple shanks)
 // ---------------------------------------------------------------------------------------------
+
+/** How far each earring of the pair is drawn from the middle (mm). */
+const EARRING_APART_MM = 11;
 
 /** Where a ring's head stands: where the user put the centre stone, else the top. */
 function headAngleOf(spec: JewelrySpec): number {
@@ -858,6 +936,10 @@ class MeshBuilder {
   positions: number[] = [];
   normals: number[] = [];
   indices: number[] = [];
+  /** Many stones in heads (MANY_HEADS): the heads' wires are drawn with fewer faces. */
+  coarseHeads = false;
+  /** While such a head is drawn. */
+  coarse = false;
 
   vertex(p: Vec3, n: Vec3): number {
     this.positions.push(p[0], p[1], p[2]);
@@ -1046,8 +1128,10 @@ function pathFrames(path: Vec3[], closed: boolean): Array<{ t: Vec3; n: Vec3; b:
 }
 
 /** A round wire swept along a path, with flat caps on open ends. */
-function tube(mesh: MeshBuilder, path: Vec3[], radius: number, radial: number, closed: boolean): void {
-  if (path.length < 2) return;
+function tube(mesh: MeshBuilder, way: Vec3[], radius: number, sides: number, closed: boolean): void {
+  if (way.length < 2) return;
+  const radial = mesh.coarse ? Math.min(sides, 6) : sides;
+  const path = mesh.coarse && way.length > 4 ? way.filter((_, i) => i % 2 === 0 || (!closed && i === way.length - 1)) : way;
   const frames = pathFrames(path, closed);
   const rings = path.map((p, i) => {
     const { n, b } = frames[i];
@@ -1081,7 +1165,8 @@ function tube(mesh: MeshBuilder, path: Vec3[], radius: number, radial: number, c
   }
 }
 
-function sphere(mesh: MeshBuilder, centre: Vec3, radius: number, segments: number): void {
+function sphere(mesh: MeshBuilder, centre: Vec3, radius: number, around: number): void {
+  const segments = mesh.coarse ? Math.min(around, 7) : around;
   const rows = Math.max(3, Math.round(segments / 2));
   const grid: number[][] = [];
   for (let i = 0; i <= rows; i++) {
@@ -1707,7 +1792,6 @@ interface HeadInput {
   size: number;
   /** How far below the girdle the head reaches into what it stands on. */
   baseDepth: number;
-  baseSpread: number;
   prongs: number;
   /** The small stone a bridge-accent head carries. */
   accent: MeshBuilder;
@@ -1738,138 +1822,204 @@ function bandSag(h: HeadInput, along: number): number {
 }
 
 /**
- * Where a wire of the head (a prong, a post) stands, going out along `dir`: near the head's axis on
- * a pendant; on a ring on the band beside the stone, within its width and, on a split shank, out on
- * an arm, never over the opening between them.
+ * Where a wire of the head (a prong, a post) stands, going out along `dir`: `spread` of the stone's
+ * reach from the head's axis; on a ring on the band, within its width, following it as it curves
+ * away and, on a split shank, out on an arm, never over the opening between them.
  */
-function footOf(h: HeadInput, dir: Vec3, reach: number, wire: number): Vec3 {
-  if (!h.onBand) return add([0, -h.baseDepth, 0], scale(dir, h.baseSpread));
+function footOf(h: HeadInput, dir: Vec3, reach: number, wire: number, spread = 0.62): Vec3 {
+  const p = scale(dir, reach * spread);
+  if (!h.onBand) return [p[0], -h.baseDepth, p[2]];
   const { halfWidth, gapHalf = 0 } = h.onBand;
   const limit = Math.max(0, halfWidth - wire);
-  const p = add([0, -h.baseDepth, 0], scale(dir, reach * 0.9));
   let z = clamp(p[2], -limit, limit);
   if (gapHalf > 0) {
     // On the arm beside the opening (its middle, if the arm is narrower than the wire).
     const out = Math.min(gapHalf + wire, (gapHalf + halfWidth) / 2);
     if (Math.abs(z) < out) z = (z < 0 ? -1 : 1) * out;
   }
-  return [p[0], p[1], z];
+  return [p[0], -h.baseDepth - bandSag(h, bandOffset(h, p[0], z)), z];
 }
 
-/** Prongs from the base to over the girdle; `cross` turns their bases (a trellis), `peg` joins them in one post. */
-function prongSet(h: HeadInput, opts: { cross?: boolean; peg?: boolean; double?: boolean; claw?: boolean; vee?: boolean } = {}): number {
-  const { metal, frame, outline, size, baseDepth, prongs } = h;
-  const { crown, pavilion } = cutProfile(h.shape, size);
-  const wire = prongWire(size);
-  const below = Math.max(pavilion, size * 0.25);
-  // Each prong a pair side by side (double prong, double claw), or a V of two wires from one foot
-  // (the client's setting sheet, 11.12): `spread` turns them apart round the stone.
-  const wires = opts.double || opts.vee ? [-1, 1] : [0];
+interface ProngOptions {
+  /** How many, when the style has its own number. */
+  count?: number;
+  /** How far out the feet stand (a part of the stone's reach); 0: all on the axis (a peg head). */
+  spread?: number;
+  /** Each prong a pair side by side (double prong, double claw). */
+  pair?: boolean;
+  /** A pointed tip bent over the crown, instead of a bead. */
+  claw?: boolean;
+  /** The wire's thickness against the usual. */
+  thick?: number;
+  /** The foot turned round the stone from the prong's top (radians): crossing wires. */
+  turns?: readonly number[];
+}
+
+/** A prong's top on the girdle: up the stone's side and over its edge. */
+function prongTop(h: HeadInput, a: number, wire: number, claw: boolean): Vec3[] {
+  const { crown } = cutProfile(h.shape, h.size);
+  const reach = outlineReach(h.outline, a);
+  const dir: Vec3 = [Math.cos(a), 0, Math.sin(a)];
+  const top: Vec3[] = [scale(dir, reach + wire * 0.75), add([0, crown * 0.55, 0], scale(dir, reach * 0.95))];
+  // A claw's tip bends in over the crown, pointed (no bead).
+  if (claw) top.push(add([0, crown * 0.85, 0], scale(dir, reach * 0.8)));
+  return top;
+}
+
+/** Prongs from where the head stands to over the girdle, opening upward like a cup. Returns their wire's radius. */
+function prongSet(h: HeadInput, opts: ProngOptions = {}): number {
+  const { metal, frame, outline, size, baseDepth } = h;
+  const prongs = opts.count ?? h.prongs;
+  const wire = prongWire(size) * (opts.thick ?? 1);
+  const spread = opts.spread ?? 0.62;
+  const fine = !!opts.pair || (opts.turns?.length ?? 0) > 1 || prongs > 6;
   for (let k = 0; k < prongs; k++) {
     const centre = (k / prongs) * Math.PI * 2 + Math.PI / prongs;
     // Measured at the prong itself: on a long stone (marquise, emerald) its reach differs round it.
-    const spread = opts.vee ? 0.22 : opts.double ? (wire * 1.25) / Math.max(outlineReach(outline, centre), 0.5) : 0;
-    for (const side of wires) {
-      const a = centre + side * spread;
+    const apart = opts.pair ? (wire * 1.15) / Math.max(outlineReach(outline, centre), 0.5) : 0;
+    for (const side of opts.pair ? [-1, 1] : [0]) {
+      const a = centre + side * apart;
       const reach = outlineReach(outline, a);
-      const dir: Vec3 = [Math.cos(a), 0, Math.sin(a)];
-      // A V's two wires rise from the one foot of its prong.
-      const baseAngle = opts.cross ? a + Math.PI / prongs : opts.vee ? centre : a;
-      const baseDir: Vec3 = [Math.cos(baseAngle), 0, Math.sin(baseAngle)];
-      const base: Vec3 = opts.peg ? [0, -baseDepth, 0] : footOf(h, baseDir, reach, wire);
-      let middle: Vec3 = add([0, -below * 0.6, 0], scale(opts.cross ? norm(add(dir, baseDir)) : dir, reach * 0.55));
-      if (h.onBand && !opts.peg) {
-        // Straight up from the band beside the stone, within the band's width.
-        const limit = Math.max(0, h.onBand.halfWidth - wire);
-        const m = add([0, -baseDepth * 0.45, 0], scale(dir, reach * 0.95));
-        middle = [m[0], m[1], clamp(m[2], -limit, limit)];
+      for (const turn of opts.turns ?? [0]) {
+        const baseDir: Vec3 = [Math.cos(a + turn), 0, Math.sin(a + turn)];
+        const base: Vec3 = spread === 0 ? [0, -baseDepth, 0] : footOf(h, baseDir, reach, wire, spread);
+        const dir: Vec3 = [Math.cos(a + turn * 0.45), 0, Math.sin(a + turn * 0.45)];
+        // Half way up, a little outside the straight line: the wires of the client's pictures belly out.
+        const half = lerp3(base, scale(dir, reach), 0.55);
+        const middle = add(half, scale(dir, size * 0.035));
+        const path = smoothPath([base, middle, ...prongTop(h, a, wire, !!opts.claw)], fine ? 4 : 6).map((p) => toWorld(frame, p));
+        tube(metal, path, wire, fine ? 7 : 10, false);
+        if (!opts.claw) sphere(metal, path[path.length - 1], wire * 1.2, fine ? 8 : 10);
       }
-      const control: Vec3[] = [
-        base,
-        middle,
-        add([0, 0, 0], scale(dir, reach + wire * 0.6)),
-        add([0, crown * 0.45, 0], scale(dir, reach * 0.93)),
-      ];
-      // A claw's tip bends in over the crown, pointed (no bead).
-      if (opts.claw) control.push(add([0, crown * 0.75, 0], scale(dir, reach * 0.82)));
-      // A pair's wires are finer, drawn with fewer points: a head weighs about as much as a basket.
-      const paired = opts.double || opts.vee;
-      const path = smoothPath(control, paired ? 3 : 6).map((p) => toWorld(frame, p));
-      tube(metal, path, paired ? wire * 0.8 : wire, paired ? 6 : 10, false);
-      if (!opts.claw) sphere(metal, path[path.length - 1], wire * (paired ? 0.9 : 1.1), paired ? 8 : 10);
     }
   }
-  if (opts.peg) tube(metal, [toWorld(frame, [0, -baseDepth - wire, 0]), toWorld(frame, [0, -below * 0.7, 0])], wire * 1.5, 12, false);
   return wire;
 }
 
-/** A gallery rail around the head at height `y` (fraction `scaleReach` of the girdle's reach). */
-function rail(h: HeadInput, y: number, scaleReach: number, radius: number): void {
+/** How far out (a part of the stone's reach) a cup of prongs standing at `spread` is, `down` of the way to its foot. */
+const cupAt = (spread: number, down: number) => 1 - (1 - spread) * down;
+
+/** A gallery rail round the head, `down` (0-1) of the way from the girdle to its foot, on the inside of the prongs. */
+function rail(h: HeadInput, down: number, spread: number, radius: number): void {
   const pts: Vec3[] = [];
+  const s = cupAt(spread, down);
   for (let i = 0; i < 32; i++) {
     const a = (i / 32) * Math.PI * 2;
-    const reach = outlineReach(h.outline, a) * scaleReach;
-    pts.push(toWorld(h.frame, [Math.cos(a) * reach, y, Math.sin(a) * reach]));
+    const reach = outlineReach(h.outline, a) * s;
+    pts.push(toWorld(h.frame, [Math.cos(a) * reach, -h.baseDepth * down, Math.sin(a) * reach]));
   }
   tube(h.metal, pts, radius, 8, true);
 }
 
+/** One level of a wall round the stone: how far outside the girdle (mm) times `scale` of it, at height `y`. */
+interface WallLevel {
+  offset: number;
+  scale?: number;
+  y: number | ((angle: number) => number);
+  /** On a ring it follows the band as it curves away. */
+  foot?: boolean;
+}
+
 /**
- * A bezel wall around the girdle, from `baseDepth` below to just over it. `keep` selects which
- * stretches of the outline get a wall (a half-bezel), each open stretch's ends closed flat.
+ * A wall of metal round the stone (a bezel, a cup), its section given level by level as a closed
+ * loop. `keep` selects which stretches of the outline get it, each open stretch's ends closed
+ * flat. Round stretches are shaded smooth, corners stay sharp.
  */
-function bezelWall(h: HeadInput, keep: (angle: number) => boolean = () => true): void {
-  const { metal, frame, outline, size, baseDepth } = h;
-  const { crown } = cutProfile(h.shape, size);
-  const wall = clamp(size * 0.12, 0.5, 1.0);
-  const lip = crown * 0.35;
-  const sections: Array<{ offset: number; y: number }> = [
-    { offset: wall * 0.6, y: -baseDepth },
-    { offset: wall, y: -baseDepth * 0.35 },
-    { offset: wall, y: lip },
-    { offset: -wall * 0.15, y: lip },
-    { offset: -wall * 0.15, y: -size * 0.03 },
-    { offset: -wall * 0.5, y: -size * 0.03 },
-    { offset: -wall * 0.5, y: -baseDepth + wall * 0.4 },
-  ];
-  // On a ring the wall's foot follows the band as it curves away, in it all round.
-  const foot = (r: number) => r === 0 || r === sections.length - 1;
-  const drop = (x: number, z: number) => (h.onBand?.radiusMm ? bandSag(h, bandOffset(h, x, z)) : 0);
-  const rings = sections.map((s, r) =>
-    offsetOutline(outline, s.offset).map(([x, z]) => toWorld(frame, [x, foot(r) ? s.y - drop(x, z) : s.y, z])),
-  );
+function wallAround(h: HeadInput, levels: readonly WallLevel[], keep: (angle: number) => boolean = () => true): void {
+  const { metal, frame, outline } = h;
   const count = outline.length;
-  const kept = outline.map(([x, z]) => keep(Math.atan2(z, x)));
-  let area = 0;
-  sections.forEach((s, r) => {
-    const n = sections[(r + 1) % sections.length];
-    area += s.offset * n.y - n.offset * s.y;
+  const angles = outline.map(([x, z]) => Math.atan2(z, x));
+  const rings = levels.map((level) =>
+    offsetOutline(outline.map(([x, z]) => [x * (level.scale ?? 1), z * (level.scale ?? 1)] as P2), level.offset).map(([x, z], i): Vec3 => {
+      const y = typeof level.y === 'function' ? level.y(angles[i]) : level.y;
+      return [x, level.foot ? y - bandSag(h, bandOffset(h, x, z)) : y, z];
+    }),
+  );
+  const kept = angles.map(keep);
+  // The outline's normal in the stone's plane, at each edge (i to i + 1).
+  const edge = outline.map(([x, z], i): P2 => {
+    const [x2, z2] = outline[(i + 1) % count];
+    const n: P2 = [z2 - z, -(x2 - x)];
+    const l = Math.hypot(n[0], n[1]) || 1;
+    const out = n[0] * (x + x2) + n[1] * (z + z2) >= 0 ? 1 : -1;
+    return [(n[0] / l) * out, (n[1] / l) * out];
   });
-  const ccw = area > 0;
+  const shade = (i: number, e: number): P2 => {
+    // At a corner between two edges: smooth when they nearly go on, sharp when they turn.
+    const other = e === i ? (i - 1 + count) % count : (e + 1) % count;
+    const [a, b] = [edge[e], edge[other]];
+    if (a[0] * b[0] + a[1] * b[1] < 0.8) return a;
+    return [a[0] + b[0], a[1] + b[1]];
+  };
   for (let r = 0; r < rings.length; r++) {
-    const a = rings[r];
-    const b = rings[(r + 1) % rings.length];
-    const sa = sections[r];
-    const sb = sections[(r + 1) % sections.length];
-    const dOff = sb.offset - sa.offset;
-    const dY = sb.y - sa.y;
-    const nOff = ccw ? dY : -dY;
-    const nY = ccw ? -dOff : dOff;
+    const next = (r + 1) % rings.length;
     for (let i = 0; i < count; i++) {
       const j = (i + 1) % count;
       if (!kept[i] || !kept[j]) continue;
-      const mid = scale(add(add(a[i], a[j]), add(b[i], b[j])), 0.25);
-      const fromAxis = sub(mid, toWorld(frame, [0, dot(sub(mid, frame.origin), frame.y), 0]));
-      const outward = add(scale(norm(fromAxis), nOff), scale(frame.y, nY));
-      metal.flatPolygon([a[i], b[i], b[j], a[j]], outward);
+      const corners: Array<[number, number]> = [[r, i], [next, i], [next, j], [r, j]];
+      const pts = corners.map(([ring, at]) => rings[ring][at]);
+      let face = cross(sub(pts[1], pts[0]), sub(pts[2], pts[0]));
+      if (len(face) < 1e-9) face = cross(sub(pts[2], pts[0]), sub(pts[3], pts[0]));
+      if (len(face) < 1e-9) continue;
+      face = norm(face);
+      if (!wallTurnsOut(rings, r, next, i, j)) face = scale(face, -1);
+      const flat = Math.hypot(face[0], face[2]);
+      const ids = corners.map(([ring, at]) => {
+        const [nx, nz] = shade(at, i);
+        const l = Math.hypot(nx, nz) || 1;
+        const sign = face[0] * nx + face[2] * nz >= 0 ? 1 : -1;
+        return metal.vertex(toWorld(frame, rings[ring][at]), dirToWorld(frame, [(sign * nx * flat) / l, face[1], (sign * nz * flat) / l]));
+      });
+      metal.quad(ids[0], ids[1], ids[2], ids[3]);
     }
   }
   // Close the wall where a kept stretch ends.
   for (let i = 0; i < count; i++) {
     const j = (i + 1) % count;
-    if (kept[i] && !kept[j]) metal.flatPolygon(rings.map((ring) => ring[i]), dirToWorld(frame, [-outline[i][1], 0, outline[i][0]]));
-    if (!kept[i] && kept[j]) metal.flatPolygon(rings.map((ring) => ring[j]), dirToWorld(frame, [outline[j][1], 0, -outline[j][0]]));
+    const end = (at: number, outward: Vec3) => metal.flatPolygon(rings.map((ring) => toWorld(frame, ring[at])), dirToWorld(frame, outward));
+    if (kept[i] && !kept[j]) end(i, [-outline[i][1], 0, outline[i][0]]);
+    if (!kept[i] && kept[j]) end(j, [outline[j][1], 0, -outline[j][0]]);
   }
+}
+
+/** Whether a wall's face between two levels, as its corners are listed, looks out of the metal (by its section's winding). */
+function wallTurnsOut(rings: Vec3[][], r: number, next: number, i: number, j: number): boolean {
+  const section = rings.map((ring) => [Math.hypot(ring[i][0], ring[i][2]), ring[i][1]] as P2);
+  let area = 0;
+  section.forEach((p, k) => {
+    const q = section[(k + 1) % section.length];
+    area += p[0] * q[1] - q[0] * p[1];
+  });
+  const [a, b] = [section[r], section[next]];
+  // Out of a counter-clockwise section is to the right of its direction.
+  const side = area > 0 ? 1 : -1;
+  const out: P2 = [(b[1] - a[1]) * side, -(b[0] - a[0]) * side];
+  const pts = [rings[r][i], rings[next][i], rings[next][j]];
+  let face = cross(sub(pts[1], pts[0]), sub(pts[2], pts[0]));
+  if (len(face) < 1e-9) face = cross(sub(rings[next][j], rings[r][i]), sub(rings[r][j], rings[r][i]));
+  const l = Math.hypot(rings[r][i][0], rings[r][i][2]) || 1;
+  const radial = (face[0] * rings[r][i][0] + face[2] * rings[r][i][2]) / l;
+  return radial * out[0] + face[1] * out[1] >= 0;
+}
+
+/** The metal's thickness round a stone of `size`. */
+const wallOf = (size: number) => clamp(size * 0.12, 0.5, 1.0);
+
+/** A closed cup with a bevelled rim over the girdle, narrowing toward its foot (the client's bezel). */
+function bezelLevels(h: HeadInput): WallLevel[] {
+  const { crown } = cutProfile(h.shape, h.size);
+  const wall = wallOf(h.size);
+  const d = h.baseDepth;
+  return [
+    { offset: wall * 0.5, scale: 0.8, y: -d, foot: true },
+    { offset: wall, scale: 0.97, y: -d * 0.42 },
+    { offset: wall, y: -h.size * 0.02 },
+    { offset: wall * 0.55, y: crown * 0.4 },
+    { offset: -wall * 0.12, y: crown * 0.4 },
+    { offset: -wall * 0.12, y: -h.size * 0.03 },
+    { offset: -wall * 0.5, y: -h.size * 0.03 },
+    { offset: -wall * 0.5, scale: 0.8, y: -d + wall * 0.4, foot: true },
+  ];
 }
 
 function headBox(h: HeadInput, centre: Vec3, half: Vec3): void {
@@ -1883,144 +2033,292 @@ function headBox(h: HeadInput, centre: Vec3, half: Vec3): void {
   box(h.metal, h.frame, [centre[0], centre[1] - drop / 2, centre[2]], [half[0], half[1] + drop / 2, half[2]]);
 }
 
-/** Builds the head `code` around a stone (the stone itself is drawn by the caller). */
+/** A flat-sided solid between a lower and an upper four-sided ring of points (the head's own frame), both closed. */
+function loft(h: HeadInput, lower: Vec3[], upper: Vec3[], closed: { top: boolean; bottom: boolean }): void {
+  const mid = scale([...lower, ...upper].reduce((sum, p) => add(sum, p), [0, 0, 0] as Vec3), 1 / (lower.length + upper.length));
+  const face = (points: Vec3[]) => {
+    const c = scale(points.reduce((sum, p) => add(sum, p), [0, 0, 0] as Vec3), 1 / points.length);
+    h.metal.flatPolygon(points.map((p) => toWorld(h.frame, p)), dirToWorld(h.frame, sub(c, mid)));
+  };
+  lower.forEach((p, i) => {
+    const j = (i + 1) % lower.length;
+    face([p, lower[j], upper[j], upper[i]]);
+  });
+  if (closed.top) face(upper);
+  if (closed.bottom) face(lower);
+}
+
+/**
+ * A channel head on a ring (the client's picture): the band itself rises on both sides of the
+ * stone, along the finger, and holds it between its two ends; each shoulder slopes back into the
+ * band.
+ */
+function channelShoulders(h: HeadInput, radiusMm: number, halfWidth: number): void {
+  const { crown } = cutProfile(h.shape, h.size);
+  const along = norm(cross(h.frame.y, [0, 0, 1]));
+  // The stone's reach along the band, whichever way it is turned.
+  const reach = Math.max(...h.outline.map(([x, z]) => Math.abs(dot(dirToWorld(h.frame, [x, 0, z]), along))));
+  const centre = sub(h.frame.origin, scale(h.frame.y, radiusMm + h.baseDepth));
+  const top = h.baseDepth + crown * 0.35;
+  const start = (reach * 0.86) / radiusMm;
+  const end = start + (h.size * 0.95) / radiusMm;
+  const steps = 8;
+  const half = Math.max(halfWidth, h.size * 0.42);
+  for (const side of [-1, 1]) {
+    const rings: Vec3[][] = [];
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const a = side * (start + (end - start) * t);
+      const radial = add(scale(h.frame.y, Math.cos(a)), scale(along, Math.sin(a)));
+      const height = top * (1 - t * t * (3 - 2 * t)) + 0.02;
+      const width = halfWidth + (half - halfWidth) * (1 - t);
+      const at = (r: number, z: number) => add(add(centre, scale(radial, r)), [0, 0, z] as Vec3);
+      rings.push([at(radiusMm - 0.4, -width), at(radiusMm + height, -width), at(radiusMm + height, width), at(radiusMm - 0.4, width)]);
+    }
+    const mid = scale(rings.flat().reduce((sum, p) => add(sum, p), [0, 0, 0] as Vec3), 1 / (rings.length * 4));
+    const face = (points: Vec3[]) => {
+      const c = scale(points.reduce((sum, p) => add(sum, p), [0, 0, 0] as Vec3), 1 / points.length);
+      h.metal.flatPolygon(points, sub(c, mid));
+    };
+    for (let i = 0; i < steps; i++) for (let k = 0; k < 4; k++) face([rings[i][k], rings[i + 1][k], rings[i + 1][(k + 1) % 4], rings[i][(k + 1) % 4]]);
+    face(rings[0]);
+    face(rings[steps]);
+  }
+}
+
+/** The corners of a rectangle `x` by `z` (half sizes) at height `y`. */
+const rect = (x: number, z: number, y: number): Vec3[] => [[x, y, z], [-x, y, z], [-x, y, -z], [x, y, -z]];
+
+/**
+ * Builds the head `code` around a stone (the stone itself is drawn by the caller), each as in the
+ * client's pictures (her sheets of 9.12; the notes of 17.12: "the settings must look like them").
+ */
 function buildHead(code: string, h: HeadInput): void {
+  h.metal.coarse = h.metal.coarseHeads;
+  headMetal(code, h);
+  h.metal.coarse = false;
+}
+
+function headMetal(code: string, h: HeadInput): void {
   const { size, outline, baseDepth } = h;
-  const { crown, pavilion } = cutProfile(h.shape, size);
-  const below = Math.max(pavilion, size * 0.25);
+  const { crown } = cutProfile(h.shape, size);
   const reachX = outlineReach(outline, 0);
   const reachZ = outlineReach(outline, Math.PI / 2);
-  const wall = clamp(size * 0.12, 0.5, 1.0);
+  const wall = wallOf(size);
   switch (code) {
     case 'BEZEL':
-      bezelWall(h);
+      wallAround(h, bezelLevels(h));
       return;
-    case 'HALF_BEZEL':
-      // Walls on the two sides along the band, open toward its edges.
-      bezelWall(h, (a) => Math.abs(Math.cos(a)) > 0.42);
+    case 'HALF_BEZEL': {
+      // Two curved plates on the sides along the band, open toward its edges, on one low cup.
+      wallAround(h, bezelLevels(h), (a) => Math.abs(Math.cos(a)) > 0.42);
+      const d = baseDepth;
+      wallAround(h, [
+        { offset: wall * 0.3, scale: 0.78, y: -d, foot: true },
+        { offset: wall * 0.35, scale: 0.94, y: -d * 0.45 },
+        { offset: -wall * 0.3, scale: 0.94, y: -d * 0.45 },
+        { offset: -wall * 0.4, scale: 0.78, y: -d + wall * 0.3, foot: true },
+      ]);
       return;
-    case 'PEG_HEAD':
-      prongSet(h, { peg: true });
+    }
+    case 'PEG_HEAD': {
+      // Flat prongs meeting in one point, on a short peg.
+      const wire = prongSet(h, { spread: 0, thick: 1.15 });
+      tube(h.metal, [toWorld(h.frame, [0, -baseDepth - wire, 0]), toWorld(h.frame, [0, -baseDepth * 0.72, 0])], wire * 1.35, 12, false);
+      const gap = h.onBand?.gapHalf ?? 0;
+      if (gap > 0) {
+        // Over a split shank's opening the peg stands on two arms of its own, one to each side.
+        [-1, 1].forEach((side) => {
+          const foot = footOf(h, [0, 0, side], gap + wire, wire, 1);
+          tube(h.metal, [toWorld(h.frame, [0, -baseDepth * 0.72, 0]), toWorld(h.frame, foot)], wire * 1.1, 10, false);
+        });
+      }
       return;
+    }
     case 'TRELLIS': {
-      const wire = prongSet(h, { cross: true });
-      rail(h, -below * 0.45, 0.62, wire * 0.75);
+      // Each wire goes down from one prong, under the stone, and up to the next; they cross by each prong.
+      const wire = prongWire(size);
+      const n = h.prongs;
+      const step = (Math.PI * 2) / n;
+      const over = Math.min(0.32, step * 0.2);
+      for (let k = 0; k < n; k++) {
+        const from = k * step + Math.PI / n - over;
+        const to = from + step + over * 2;
+        const under: Vec3[] = [0.25, 0.5, 0.75].map((t) => {
+          const a = from + (to - from) * t;
+          const down = t === 0.5 ? 0.92 : 0.66;
+          const r = outlineReach(outline, a) * cupAt(0.5, down);
+          return [Math.cos(a) * r, -baseDepth * down, Math.sin(a) * r];
+        });
+        const path = smoothPath([...prongTop(h, from, wire, false).reverse(), ...under, ...prongTop(h, to, wire, false)], 4).map((p) => toWorld(h.frame, p));
+        tube(h.metal, path, wire * 0.85, 8, false);
+        [path[0], path[path.length - 1]].forEach((p) => sphere(h.metal, p, wire * 1.1, 8));
+        // Where it is lowest it stands on the piece.
+        const a = (from + to) / 2;
+        const dir: Vec3 = [Math.cos(a), 0, Math.sin(a)];
+        tube(h.metal, [footOf(h, dir, outlineReach(outline, a), wire, 0.5), under[1]].map((p) => toWorld(h.frame, p)), wire, 8, false);
+      }
       return;
     }
     case 'DECORATIVE': {
-      const wire = prongSet(h);
-      // A gallery of little arches between the prongs, each with a bead.
-      for (let k = 0; k < h.prongs; k++) {
-        const a0 = (k / h.prongs) * Math.PI * 2 + Math.PI / h.prongs;
-        const a1 = a0 + (Math.PI * 2) / h.prongs;
-        const pts: Vec3[] = [];
-        for (let s = 0; s <= 10; s++) {
-          const a = a0 + ((a1 - a0) * s) / 10;
-          const reach = outlineReach(outline, a) * 0.72;
-          const sag = Math.sin((Math.PI * s) / 10) * below * 0.35;
-          pts.push(toWorld(h.frame, [Math.cos(a) * reach, -below * 0.2 - sag, Math.sin(a) * reach]));
-        }
-        tube(h.metal, pts, wire * 0.7, 8, false);
-        sphere(h.metal, pts[5], wire * 1.1, 10);
-      }
+      // Eight fine prongs, each rising from two feet that cross its neighbours': a lattice of petals.
+      const count = 8;
+      const wire = prongSet(h, { count, spread: 0.3, thick: 0.62, turns: [-Math.PI / count, Math.PI / count] });
+      rail(h, 0.9, 0.3, wire * 1.3);
       return;
     }
     case 'BAR_CHANNEL': {
-      // Two bars across the band, on the stone's two ends.
-      [-1, 1].forEach((side) =>
-        headBox(h, [side * (reachX + wall * 0.35), (-baseDepth + crown * 0.3) / 2, 0], [wall * 0.5, (baseDepth + crown * 0.3) / 2, reachZ * 0.75]),
-      );
+      // Two bars on the stone's two ends, leaning out, joined below by two cross bars.
+      const d = baseDepth;
+      [-1, 1].forEach((side) => {
+        const x0 = side * reachX * 0.78;
+        const x1 = side * (reachX + wall * 0.1);
+        const bar = (x: number, w: number, y: number): Vec3[] => [[x, y, reachZ * w], [x + side * wall * 1.1, y, reachZ * w], [x + side * wall * 1.1, y, -reachZ * w], [x, y, -reachZ * w]];
+        const sag = bandSag(h, Math.max(0, Math.abs(bandOffset(h, x0, 0)) - wall));
+        loft(h, bar(x0, 0.72, -d - sag), bar(x1, 0.92, crown * 0.45), { top: true, bottom: true });
+        // Off a ring they lie lower, where the arm of the loop it hangs by reaches them.
+        headBox(h, [0, -d * (h.onBand ? 0.45 : 0.82), side * reachZ * 0.62], [reachX * 0.9, d * 0.13, wall * 0.4]);
+      });
       return;
     }
     case 'CHANNEL': {
-      // Two walls along the band's edges, the stone held between them.
+      if (h.onBand?.radiusMm) {
+        channelShoulders(h, h.onBand.radiusMm, h.onBand.halfWidth);
+        return;
+      }
+      // Two walls along the piece, the stone held between them.
       [-1, 1].forEach((side) =>
         headBox(h, [0, (-baseDepth + crown * 0.4) / 2, side * (reachZ + wall * 0.35)], [reachX * 1.15, (baseDepth + crown * 0.4) / 2, wall * 0.5]),
       );
+      // Joined below by two cross bars, clear of the stone's middle.
+      [-1, 1].forEach((end) => headBox(h, [end * reachX * 0.7, -baseDepth * 0.9, 0], [wall * 0.45, baseDepth * 0.1, reachZ + wall * 0.4]));
       return;
     }
     case 'BRIGHT_CUT': {
-      // The stone set in a square block, bright-cut beads at its corners. The block is open beneath
-      // (note 14 of 7.12): four walls round a seat a little smaller than the stone.
-      const half = Math.max(reachX, reachZ) + wall * 1.2;
-      const openX = reachX * 0.9;
-      const openZ = reachZ * 0.9;
-      const y = (-baseDepth - h.size * 0.02) / 2;
-      const hy = (baseDepth - h.size * 0.02) / 2;
-      [-1, 1].forEach((side) => {
-        headBox(h, [0, y, (side * (openZ + half)) / 2], [half, hy, (half - openZ) / 2]);
-        headBox(h, [(side * (openX + half)) / 2, y, 0], [(half - openX) / 2, hy, openZ]);
+      // The stone sunk in a square block that flows down into the band: a flat rim, bright slopes
+      // from it down to the stone, and a bead at each corner.
+      const half = Math.max(reachX, reachZ) + wall * 1.5;
+      const rim = half - wall * 0.75;
+      const top = crown * 0.75;
+      const seat = -size * 0.04;
+      const inX = reachX * 0.96;
+      const inZ = reachZ * 0.96;
+      const footZ = h.onBand ? Math.min(half, Math.max(h.onBand.halfWidth, half * 0.62)) : half * 0.8;
+      // The block's foot follows the band on its two ends.
+      const footX = half * (h.onBand ? 1.12 : 0.8);
+      const alongX = Math.abs(bandOffset(h, 1, 0)) > 0.7;
+      const [fx, fz] = alongX ? [footX, footZ] : [footZ, footX];
+      const foot = rect(fx, fz, -baseDepth).map(([x, y, z]): Vec3 => [x, y - bandSag(h, bandOffset(h, x, z)), z]);
+      const waist = rect(half, half, -baseDepth * 0.15);
+      loft(h, foot, waist, { top: false, bottom: false });
+      loft(h, waist, rect(half, half, top), { top: false, bottom: false });
+      const ringFaces = (a: Vec3[], b: Vec3[], outward: (c: Vec3) => Vec3) =>
+        a.forEach((p, i) => {
+          const j = (i + 1) % 4;
+          const pts = [p, a[j], b[j], b[i]];
+          const c = scale(pts.reduce((sum, q) => add(sum, q), [0, 0, 0] as Vec3), 0.25);
+          h.metal.flatPolygon(pts.map((q) => toWorld(h.frame, q)), dirToWorld(h.frame, outward(c)));
+        });
+      ringFaces(rect(half, half, top), rect(rim, rim, top), () => [0, 1, 0]);
+      ringFaces(rect(rim, rim, top), rect(inX, inZ, seat), (c) => [-c[0], half, -c[2]]);
+      const under = rect(inX * 0.55, inZ * 0.55, -baseDepth * 0.9);
+      ringFaces(rect(inX, inZ, seat), under, (c) => [-c[0], 0.2, -c[2]]);
+      // Off a ring its back shows: a flat rim round an opening, as under any stone.
+      if (!h.onBand) ringFaces(foot, under, () => [0, -1, 0]);
+      [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sx, sz]) => {
+        const a = Math.atan2(sz * inZ, sx * inX);
+        const r = outlineReach(outline, a) + size * 0.015;
+        const bead = Math.max(0.28, size * 0.075);
+        const tip: Vec3 = [Math.cos(a) * r, crown * 0.22, Math.sin(a) * r];
+        sphere(h.metal, toWorld(h.frame, tip), bead, 10);
+        // Raised from the block's corner, as a graver does it.
+        tube(h.metal, [toWorld(h.frame, tip), toWorld(h.frame, [sx * inX * 0.98, seat, sz * inZ * 0.98])], bead * 0.8, 8, false);
       });
-      [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(([sx, sz]) =>
-        sphere(h.metal, toWorld(h.frame, [sx * reachX * 0.75, crown * 0.05, sz * reachZ * 0.75]), Math.max(0.25, h.size * 0.05), 10),
-      );
       return;
     }
     case 'ILLUSION': {
-      // A wide plate around the stone (it looks bigger), with a beaded rim.
-      const rim = offsetOutline(outline, wall * 2.4);
+      // A wide bright-cut plate round the stone (it looks bigger), held by four tall prongs; open beneath.
+      const rim = offsetOutline(outline, wall * 1.9);
       const inner = offsetOutline(outline, -wall * 0.1);
-      const top = -h.size * 0.02;
-      const bottom = top - wall * 0.6;
-      const ringPts = (o: P2[], y: number) => o.map(([x, z]) => toWorld(h.frame, [x, y, z]));
-      const ot = ringPts(rim, top);
-      const ob = ringPts(rim, bottom);
-      const it = ringPts(inner, top);
-      const ib = ringPts(inner, bottom);
+      const top = -size * 0.02;
+      const thick = wall * 0.55;
       const n = outline.length;
+      const at = ([x, z]: P2, y: number) => toWorld(h.frame, [x, y, z]);
+      // Its face is cut in facets: each stretch rises to a ridge and falls again.
+      const ridge = outline.map((p, i): Vec3 => at(offsetOutline([p], wall * 0.95)[0], top + (Math.floor(i / Math.max(1, Math.round(n / 24))) % 2 ? wall * 0.32 : 0)));
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
-        h.metal.flatPolygon([ot[i], ot[j], it[j], it[i]], h.frame.y);
-        h.metal.flatPolygon([ob[i], ib[i], ib[j], ob[j]], scale(h.frame.y, -1));
-        h.metal.flatPolygon([ot[i], ob[i], ob[j], ot[j]], dirToWorld(h.frame, [rim[i][0], 0, rim[i][1]]));
-        h.metal.flatPolygon([it[i], it[j], ib[j], ib[i]], dirToWorld(h.frame, [-inner[i][0], 0, -inner[i][1]]));
-        sphere(h.metal, scale(add(ot[i], ot[j]), 0.5), Math.max(0.2, wall * 0.35), 8);
+        h.metal.flatPolygon([at(inner[i], top), at(inner[j], top), ridge[j], ridge[i]], h.frame.y);
+        h.metal.flatPolygon([ridge[i], ridge[j], at(rim[j], top), at(rim[i], top)], h.frame.y);
+        h.metal.flatPolygon([at(rim[i], top - thick), at(inner[i], top - thick), at(inner[j], top - thick), at(rim[j], top - thick)], scale(h.frame.y, -1));
+        h.metal.flatPolygon([at(rim[i], top), at(rim[i], top - thick), at(rim[j], top - thick), at(rim[j], top)], dirToWorld(h.frame, [rim[i][0], 0, rim[i][1]]));
+        h.metal.flatPolygon([at(inner[i], top), at(inner[j], top), at(inner[j], top - thick), at(inner[i], top - thick)], dirToWorld(h.frame, [-inner[i][0], 0, -inner[i][1]]));
       }
-      // Open beneath (note 14 of 7.12): four short posts hold the plate, from under its edge down to
-      // where the head stands.
-      const wire = prongWire(h.size);
+      const wire = prongWire(size);
       for (let k = 0; k < 4; k++) {
         const a = ((k + 0.5) / 4) * Math.PI * 2;
         const dir: Vec3 = [Math.cos(a), 0, Math.sin(a)];
-        const reach = outlineReach(outline, a);
-        tube(h.metal, [toWorld(h.frame, footOf(h, dir, reach, wire)), toWorld(h.frame, add([0, bottom, 0], scale(dir, reach + wall * 0.6)))], wire, 10, false);
+        const reach = outlineReach(outline, a) + wall * 1.9;
+        const path = smoothPath([footOf(h, dir, reach, wire, 0.6), add([0, -baseDepth * 0.45, 0], scale(dir, reach * 0.88)), scale(dir, reach + wire * 0.2), add([0, crown * 0.4, 0], scale(dir, reach))], 5);
+        tube(h.metal, path.map((p) => toWorld(h.frame, p)), wire, 10, false);
+        sphere(h.metal, toWorld(h.frame, path[path.length - 1]), wire * 1.2, 10);
       }
+      rail(h, 0.72, 0.5, wire * 0.8);
       return;
     }
     case 'BRIDGE_ACCENT': {
       const wire = prongSet(h);
-      rail(h, -below * 0.5, 0.6, wire * 0.8);
-      // A small stone set in the bridge, facing the side of the ring.
-      const accent = Math.max(1, h.size * 0.22);
-      const f = frameFromUp(toWorld(h.frame, [0, -below * 0.55, reachZ * 0.62]), h.frame.z, h.frame.y);
-      gem(h.accent, f, 'ROUND', accent);
-      torus(h.metal, toWorld(f, [0, 0, 0]), f.x, f.z, accent / 2 + 0.14, 0.2, 20);
+      rail(h, 0.42, 0.62, wire * 0.85);
+      // A small stone in a rim of its own under the big one, facing each side of the ring.
+      const accent = Math.max(1.2, size * 0.3);
+      const out = reachZ * cupAt(0.62, 0.66);
+      [-1, 1].forEach((side) => {
+        const f = frameFromUp(toWorld(h.frame, [0, -baseDepth * 0.66, side * (out + wire * 0.6)]), scale(h.frame.z, side), h.frame.y);
+        gem(h.accent, f, 'ROUND', accent);
+        torus(h.metal, toWorld(f, [0, 0, 0]), f.x, f.z, accent / 2 + 0.16, 0.28, 20);
+        // It sits on a little block that joins it to the head.
+        headBox(h, [0, -baseDepth * 0.66, side * (out - accent * 0.4)], [accent * 0.36, accent * 0.36, accent * 0.4]);
+      });
       return;
     }
     case 'DOUBLE_PRONG': {
-      // Each prong a pair, held by two gallery rails as a basket's.
-      const wire = prongSet(h, { double: true });
-      rail(h, -below * 0.5, 0.6, wire * 0.8);
-      rail(h, -below * 0.15, 0.82, wire * 0.65);
+      // Each prong a pair of round wires, held by two gallery rails as a basket's.
+      const wire = prongSet(h, { pair: true, thick: 0.85 });
+      rail(h, 0.32, 0.62, wire);
+      rail(h, 0.72, 0.62, wire * 0.85);
       return;
     }
     case 'DOUBLE_CLAW_PRONG': {
       // Pairs of pointed claws bent over the crown, one rail.
-      const wire = prongSet(h, { double: true, claw: true });
-      rail(h, -below * 0.4, 0.7, wire * 0.75);
+      const wire = prongSet(h, { pair: true, claw: true, thick: 0.85 });
+      rail(h, 0.5, 0.62, wire);
       return;
     }
     case 'V_PRONG': {
-      // Each prong a V hugging the stone's corner, from one foot.
-      const wire = prongSet(h, { vee: true });
-      rail(h, -below * 0.45, 0.66, wire * 0.75);
+      // Solid corners that hold the stone, the wall between them cut down in a V.
+      const n = h.prongs;
+      const d = baseDepth;
+      /** 0 at a corner, 1 half way between two. */
+      const between = (a: number) => {
+        const t = ((a / (Math.PI * 2)) * n - 0.5 + n * 2) % 1;
+        return 1 - Math.abs(1 - 2 * t);
+      };
+      const v = (a: number) => Math.min(1, Math.max(0, between(a) * 1.35 - 0.2));
+      const topY = (a: number) => crown * 0.5 - (crown * 0.5 + d * 0.78) * v(a);
+      // Points along a straight side too, so the wall between two corners can dip.
+      wallAround({ ...h, outline: densifyLoop(outline, size * 0.16) }, [
+        { offset: wall * 0.5, scale: 0.6, y: -d, foot: true },
+        { offset: wall * 0.95, y: topY },
+        { offset: -wall * 0.1, y: topY },
+        { offset: -wall * 0.1, scale: 0.6, y: -d + wall * 0.3, foot: true },
+      ]);
       return;
     }
     default: {
-      // BASKET (and older 4- / 6-prong heads): prongs held by two gallery rails.
+      // BASKET (and older 4- / 6-prong heads): round prongs held by two gallery rails.
       const wire = prongSet(h);
-      rail(h, -below * 0.5, 0.6, wire * 0.8);
-      rail(h, -below * 0.15, 0.82, wire * 0.65);
+      rail(h, 0.32, 0.62, wire * 0.95);
+      rail(h, 0.74, 0.62, wire * 0.8);
     }
   }
 }
@@ -2035,12 +2333,11 @@ function setStone(
   code: string,
   prongs: number,
   baseDepth: number,
-  baseSpread: number,
   onBand?: HeadInput['onBand'],
 ): void {
   const f = turnFrame(frame, stone.rotationDeg);
   gem(set.stone(stone.color, stone.opaque, stone.code), f, stone.shape, size);
-  setHead(set, metal, f, stone.shape, size, code, prongs, baseDepth, baseSpread, onBand);
+  setHead(set, metal, f, stone.shape, size, code, prongs, baseDepth, onBand);
 }
 
 /** A head (`code`) for a stone of `shape` and `size`, drawn without the stone (it is drawn apart, or not chosen yet). */
@@ -2053,7 +2350,6 @@ function setHead(
   code: string,
   prongs: number,
   baseDepth: number,
-  baseSpread: number,
   onBand?: HeadInput['onBand'],
 ): void {
   buildHead(code, {
@@ -2063,7 +2359,6 @@ function setHead(
     outline: girdleOutline(shape, size),
     size,
     baseDepth,
-    baseSpread,
     prongs,
     // A head's small accent stone is a diamond.
     accent: set.stone('CRYSTAL', false, 'DIAMOND'),
@@ -2243,8 +2538,35 @@ function extrudeMotif(metal: MeshBuilder, motif: MotifOutline, map: Mapper, maxE
   });
 }
 
+/** A personal element: its silhouette as a relief of metal, its longer side `size` mm. */
+function silhouette(loops: P2[][], size: number): MotifOutline {
+  const areaOf = (loop: P2[]) => loop.reduce((sum, [x, y], i) => sum + x * loop[(i + 1) % loop.length][1] - loop[(i + 1) % loop.length][0] * y, 0) / 2;
+  const all = loops.flat();
+  const min: P2 = [Math.min(...all.map((p) => p[0])), Math.min(...all.map((p) => p[1]))];
+  const max: P2 = [Math.max(...all.map((p) => p[0])), Math.max(...all.map((p) => p[1]))];
+  const k = size / Math.max(max[0] - min[0], max[1] - min[1], 1e-6);
+  const mid: P2 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
+  const scaled = loops.map((loop) => loop.map(([x, y]): P2 => [(x - mid[0]) * k, (y - mid[1]) * k]));
+  const within = ([x, y]: P2, poly: P2[]) => poly.reduce((odd, [bx, by], i) => {
+    const [ax, ay] = poly[(i + poly.length - 1) % poly.length];
+    return ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax ? !odd : odd;
+  }, false);
+  const outers = scaled.filter((loop) => areaOf(loop) > 0);
+  return {
+    shape: {
+      shapes: outers.map((outer) => ({ outer, holes: scaled.filter((loop) => areaOf(loop) < 0 && within(loop[0], outer)) })),
+      min: [(min[0] - mid[0]) * k, (min[1] - mid[1]) * k],
+      max: [(max[0] - mid[0]) * k, (max[1] - mid[1]) * k],
+    },
+    grooves: null,
+    grooveDepthMm: 0,
+    thicknessMm: clamp(size * 0.14, 0.8, 1.6),
+  };
+}
+
 /** The element's outlines at `size`, or null for a round plaque (an older initial, an uploaded picture). */
 function elementOutline(element: ElementSpec, size: number): MotifOutline | null {
+  if (element.outline) return silhouette(element.outline, size);
   const def = elementDef(element.code);
   if (!def || element.code === 'INITIAL') return null;
   return motifOutline(def, size, element.text, element.variant);
@@ -2369,9 +2691,16 @@ function nestedSize(element: ElementSpec, hostSize: number): number {
  */
 function nestOnFlat(set: PartSet, spec: JewelrySpec, host: number, frame: Frame, hostSize: number): void {
   const depth = elementThicknessMm(spec.elements[host], hostSize) / 2;
-  elementsOn(spec, host).forEach((element) => {
-    flatElement(set.metal, { ...frame, origin: add(frame.origin, scale(frame.z, depth)) }, element, nestedSize(element, hostSize));
+  elementsOn(spec, host).forEach((nested) => {
+    const [face, element] = nested.text ? readable(frame, nested) : [frame, nested];
+    flatElement(set.metal, { ...face, origin: add(frame.origin, scale(frame.z, depth)) }, element, nestedSize(element, hostSize));
   });
+}
+
+/** A face seen mirrored (the right earring's) turned back, so that letters on it read the right way. */
+function readable(frame: Frame, element: ElementSpec): [Frame, ElementSpec] {
+  const seen = dot(cross(frame.x, frame.y), frame.z);
+  return seen < 0 ? [{ ...frame, x: scale(frame.x, -1) }, { ...element, rotationDeg: -element.rotationDeg }] : [frame, element];
 }
 
 /** Draws the elements put on a ring band's element (`host`), wrapped round the band on its face. */
@@ -2390,6 +2719,7 @@ class PartSet {
   metal = new MeshBuilder();
   /** A chain drawn as its cord (too fine for its links): its length, for the metal's weight. */
   chainAsCordMm: number | null = null;
+  polishedTriangles = 0;
   private stones = new Map<string, { mesh: MeshBuilder; color: string; opaque: boolean; kind: string }>();
   private ranges: ElementRange[] = [];
   private metalStoneRanges: ElementRange[] = [];
@@ -2441,6 +2771,7 @@ class PartSet {
   parts(metalCode: string): JewelryPart[] {
     const metal: JewelryPart = { material: 'metal', code: metalCode, mesh: this.metal.data() };
     if (this.ranges.length) metal.elementRanges = this.ranges.map((r) => ({ ...r }));
+    if (this.polishedTriangles > 0) metal.polishedTriangles = this.polishedTriangles;
     if (this.metalStoneRanges.length) metal.stoneRanges = this.metalStoneRanges.map((r) => ({ ...r }));
     const out: JewelryPart[] = [metal];
     this.stones.forEach((entry, key) => {
@@ -2568,7 +2899,8 @@ function buildBand(spec: JewelrySpec, set: PartSet, band: BandSpec, ro: number, 
         rowZ.forEach((z) => {
           const radial: Vec3 = [Math.cos(a), Math.sin(a), 0];
           const f = frameFromUp(at(a, girdleR, z), radial, [0, 0, 1]);
-          bezelWall({ metal, frame: f, shape: 'ROUND', outline: girdleOutline('ROUND', d), size: d, baseDepth: girdleR - ro + 0.3, baseSpread: 0, prongs: 4, accent: mesh });
+          const cup: HeadInput = { metal, frame: f, shape: 'ROUND', outline: girdleOutline('ROUND', d), size: d, baseDepth: girdleR - ro + 0.3, prongs: 4, accent: mesh };
+          wallAround(cup, bezelLevels(cup));
         }),
       );
       break;
@@ -2758,6 +3090,13 @@ export function dragPlacement(
     const against = Math.round((reach + elementSize(element, 5) / 2 - STUD_ELEMENT_OVERLAP_MM) * 10) / 10;
     return placed.offsetMm < against ? { angleDeg: placed.angleDeg, offsetMm: against } : placed;
   }
+  if (spec.itemType === 'NECKLACE' || spec.itemType === 'BRACELET') {
+    // Under the chain, or further out where the finger let go (hanging from what is above it).
+    const item = target.kind === 'stone' ? spec.stones[target.index] : spec.elements[target.index];
+    const reach = (item?.sizeMm ?? 6) / 2;
+    const out = Math.hypot(point[0], point[1]) - chainRadiusAt(spec, placed.angleDeg * DEG) - LOOP_MM * 2.4 - reach;
+    return { angleDeg: placed.angleDeg, offsetMm: out > reach + LOOP_MM ? Math.round(Math.min(out, EARRING_ORBIT_MAX_MM) * 10) / 10 : 0 };
+  }
   if (spec.itemType !== 'RING' || target.kind !== 'element') return placed;
   const layout = ringLayout(spec);
   const seat = layout.elements[target.index];
@@ -2876,13 +3215,16 @@ function headOnBand(
   const ri = spec.ring.innerDiameterMm / 2;
   const ro = ri + spec.ring.bandThicknessMm;
   const { girdle, pavilion } = cutProfile(shape, size);
-  const seat = pavilion > 0 ? Math.max(pavilion * 0.45, ri + 0.3 + pavilion + girdle / 2 - ro) : girdle / 2 + 0.05;
+  // As high as the client's pictures show it, so the head is seen under the stone: its point clear
+  // of the band; lower where the band itself rises round the stone (a channel, a bright-cut block).
+  const sunk = code === 'CHANNEL' || code === 'BRIGHT_CUT';
+  const low = pavilion > 0 ? Math.max(pavilion * 0.45, ri + 0.3 + pavilion + girdle / 2 - ro) : girdle / 2 + 0.05;
+  const seat = sunk ? Math.max(low, size * 0.2) : Math.max(low, pavilion + girdle / 2 + size * 0.1, size * 0.34);
   const radial: Vec3 = [Math.cos(angle), Math.sin(angle), 0];
   const frame = frameFromUp(scale(radial, ro + seat), radial, [0, 0, 1]);
   const baseDepth = seat + 0.25;
-  const baseSpread = Math.min(spec.ring.bandWidthMm * 0.38, size * 0.3);
-  if (stone) setStone(set, set.metal, frame, stone, size, code, prongs, baseDepth, baseSpread, onBand);
-  else setHead(set, set.metal, frame, shape, size, code, prongs, baseDepth, baseSpread, onBand);
+  if (stone) setStone(set, set.metal, frame, stone, size, code, prongs, baseDepth, onBand);
+  else setHead(set, set.metal, frame, shape, size, code, prongs, baseDepth, onBand);
 }
 
 function buildRing(spec: JewelrySpec, set: PartSet): void {
@@ -3439,29 +3781,134 @@ function studBack(metal: MeshBuilder, code: string | null, base: Vec3): void {
   }
 }
 
+/** Cuts longer than wide: hanging, their long side goes down (a pear's point up). */
+const LONG_CUTS: readonly CutCode[] = ['OVAL', 'EMERALD', 'RADIANT', 'PEAR', 'MARQUISE', 'BAGUETTE', 'CABOCHON_OVAL'];
+
+/** How deep a hanging stone's head is (mm): the stone's point and a little more, so the head is seen round it. */
+function stationDepth(shape: CutCode, size: number): number {
+  return Math.max(cutProfile(shape, size).pavilion * 1.02, size * 0.32);
+}
+
 /** A stone in a head (a bezel unless another is chosen) facing the viewer (+Z), centred on `centre`. */
-function stoneStation(set: PartSet, stone: StoneSpec, centre: Vec3, size: number, head: string | null, prongs: number): void {
+function stoneStation(set: PartSet, stone: StoneSpec, centre: Vec3, size: number, head: string | null, prongs: number, from?: Vec3): void {
   const frame = frameFromUp(centre, [0, 0, 1], [0, 1, 0]);
-  setStone(set, set.metal, frame, stone, size, head ?? 'BEZEL', prongs, size * 0.3, size * 0.25);
+  const hung = LONG_CUTS.includes(stone.shape) ? { ...stone, rotationDeg: stone.rotationDeg + 90 } : stone;
+  setStone(set, set.metal, frame, hung, size, head ?? 'BEZEL', prongs, stationDepth(stone.shape, size));
+  if (from) loopArm(set.metal, centre, from, size, head ?? 'BEZEL', stationDepth(stone.shape, size), stone.shape);
 }
 
 /**
  * A head chosen before its stone (the client's notes of 7.12, note 5): the head alone, where a
  * round stone of `size` will sit, as `stoneStation` would draw it.
  */
-function headStation(set: PartSet, centre: Vec3, size: number, head: string, prongs: number): void {
+function headStation(set: PartSet, centre: Vec3, size: number, head: string, prongs: number, from?: Vec3): void {
   const frame = frameFromUp(centre, [0, 0, 1], [0, 1, 0]);
-  setHead(set, set.metal, frame, 'ROUND', size, head, prongs, size * 0.3, size * 0.25);
+  setHead(set, set.metal, frame, 'ROUND', size, head, prongs, stationDepth('ROUND', size));
+  if (from) loopArm(set.metal, centre, from, size, head, stationDepth('ROUND', size));
+}
+
+/** The heads whose metal goes all round the stone: their loop stands right on it. */
+const RIMMED_HEADS = ['BEZEL', 'BRIGHT_CUT', 'ILLUSION'];
+
+/**
+ * Between its prongs a head has no metal at the stone's edge: the loop it hangs by (toward `from`)
+ * stands on an arm that goes down behind the stone to the head's foot (nothing floats, 17.12).
+ */
+function loopArm(metal: MeshBuilder, centre: Vec3, from: Vec3, size: number, head: string, depth: number, shape: CutCode = 'ROUND'): void {
+  if (RIMMED_HEADS.includes(head) && (head === 'BRIGHT_CUT' || !LONG_CUTS.includes(shape))) return;
+  const toward = sub(from, centre);
+  const d = Math.hypot(toward[0], toward[1]);
+  if (d < 1e-6) return;
+  const dir: Vec3 = [toward[0] / d, toward[1] / d, 0];
+  const reach = size / 2 + wallOf(size);
+  const at = (r: number, back: number): Vec3 => add(centre, [dir[0] * r, dir[1] * r, -back]);
+  // The peg head's foot is its middle; under any other stone the middle stays open.
+  const foot = head === 'PEG_HEAD' ? 0 : reach * 0.3;
+  tube(metal, smoothPath([at(reach + LOOP_MM * 0.1, 0), at(reach * 0.92, depth * 0.45), at(reach * 0.7, depth * 0.85), at(foot, depth * 0.95)], 4), Math.max(0.28, prongWire(size) * 0.8), 8, false);
+}
+
+/** Something hanging on the piece, for what hangs from it: its middle and how far it reaches round it (mm). */
+interface Hung {
+  centre: Vec3;
+  reach: number;
+  /** Its own edge toward a direction (a unit vector), when it is not round: a star's between two points. */
+  edge?: (dir: Vec3) => number;
+}
+
+/** An element lying on `frame`: how far its metal goes from its middle toward each direction. */
+function elementEdge(element: ElementSpec, size: number, frame: Pick<Frame, 'x' | 'y'>): Hung['edge'] {
+  const outline = elementOutline(element, size);
+  if (!outline) return undefined;
+  const rot = element.rotationDeg * DEG;
+  return (dir) => {
+    // The direction in the element's own drawing.
+    const x = dot(dir, frame.x);
+    const y = dot(dir, frame.y);
+    const u = x * Math.cos(rot) + y * Math.sin(rot);
+    const v = y * Math.cos(rot) - x * Math.sin(rot);
+    let far = 0;
+    outline.shape.shapes.forEach(({ outer }) =>
+      outer.forEach((p, i) => {
+        const q = outer[(i + 1) % outer.length];
+        const steps = Math.max(1, Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / (size * 0.03)));
+        for (let k = 0; k < steps; k++) {
+          const s: P2 = [p[0] + ((q[0] - p[0]) * k) / steps, p[1] + ((q[1] - p[1]) * k) / steps];
+          if (Math.abs(s[0] * v - s[1] * u) <= size * 0.05) far = Math.max(far, s[0] * u + s[1] * v);
+        }
+      }),
+    );
+    return far || size / 2;
+  };
+}
+
+/** The loop at the top of what hangs: its ring's radius and wire (mm). */
+const LOOP_MM = 1;
+const LOOP_WIRE_MM = 0.3;
+
+/**
+ * What joins a hanging thing to what it hangs from (the client's notes of 17.12: "no setting or
+ * element floats in the air"): a loop on its edge, toward `from`, and small links from there to it.
+ */
+function hangBy(metal: MeshBuilder, from: Vec3, item: Hung): void {
+  const toward = sub(from, item.centre);
+  const d = len(toward);
+  if (d < 1e-6) return;
+  const dir = scale(toward, 1 / d);
+  const side = norm(cross([0, 0, 1], dir));
+  const reach = item.edge?.(dir) ?? item.reach;
+  const loop = add(item.centre, scale(dir, reach + LOOP_MM * 0.7));
+  torus(metal, loop, dir, side, LOOP_MM, LOOP_WIRE_MM, 16);
+  const start = reach + LOOP_MM * 1.5;
+  const gap = d - start;
+  if (gap <= LOOP_WIRE_MM) return;
+  // Each link a quarter turn from the last, reaching a little into its neighbours.
+  const links = Math.max(1, Math.round(gap / 1.9));
+  const pitch = gap / links;
+  for (let i = 0; i < links; i++) {
+    torus(metal, add(item.centre, scale(dir, start + pitch * (i + 0.5))), dir, i % 2 === 0 ? [0, 0, 1] : side, pitch / 2 + LOOP_WIRE_MM, LOOP_WIRE_MM * 0.9, 12);
+  }
+}
+
+/** The thing already hanging nearest to `item`, and the point of its edge toward it. */
+function nearestHung(hung: readonly Hung[], item: Hung): { gap: number; edge: Vec3; on: Hung } | null {
+  let best: { gap: number; edge: Vec3; on: Hung } | null = null;
+  hung.forEach((other) => {
+    const d = sub(item.centre, other.centre);
+    const far = len(d);
+    const gap = far - other.reach - item.reach;
+    if (far > 1e-6 && (!best || gap < best.gap)) best = { gap, on: other, edge: add(other.centre, scale(d, Math.max(0, (other.edge?.(scale(d, 1 / far)) ?? other.reach) - 0.2) / far)) };
+  });
+  return best;
 }
 
 /**
  * A charm hanging from `anchor` in direction `down` (unit, in the XY plane), facing +Z. Returns the
  * frame it was drawn in (for the elements put on it).
  */
-function charm(set: PartSet, element: ElementSpec, anchor: Vec3, down: Vec3, size: number): Frame {
+function charm(set: PartSet, element: ElementSpec, anchor: Vec3, down: Vec3, size: number, mirror = false): Frame {
   const ring = 1.3;
   torus(set.metal, add(anchor, scale(down, ring)), down, [0, 0, 1], ring, 0.35, 20);
-  const side = norm(cross([0, 0, 1], down));
+  const side = scale(norm(cross([0, 0, 1], down)), mirror ? -1 : 1);
   const up = scale(down, -1);
   if (element.code === 'INFINITY') {
     // "Anchor points at both ends", for the chain's loops: it rides along the chain.
@@ -3479,9 +3926,35 @@ function charm(set: PartSet, element: ElementSpec, anchor: Vec3, down: Vec3, siz
   return { ...at, origin };
 }
 
+/**
+ * A chain of balls as the designer spaced it (the client's notes of 17.12), each ball a ball, an
+ * element or a stone in its setting, facing the viewer, on a fine chain.
+ */
+function beadedChain(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3, lengthMm: number): void {
+  const { widthMm: w, thicknessMm: t, bead, spacingMm } = spec.chain;
+  const size = bead?.sizeMm ?? w;
+  // Never closer than they are wide, nor more than the piece can be drawn with.
+  const spacing = Math.max(spacingMm ?? size * 1.4, size + 0.3, lengthMm / MAX_BEADS);
+  chain(set.metal, curve, lengthMm, { style: 'CABLE', widthMm: clamp(w * 0.6, 1, 2.2), thicknessMm: clamp(t * 0.5, 0.6, 1.4) });
+  const { points } = resampleClosed(curve, Math.max(3, Math.floor(lengthMm / spacing)));
+  points.forEach((p, i) => {
+    const { tangent, inPlane } = alongClosed(points, i);
+    if (bead?.stone) {
+      stoneStation(set, bead.stone, add(p, [0, 0, 0.3]), size, bead.headCode ?? 'BEZEL', 4);
+    } else if (bead?.element) {
+      const out = norm(p);
+      flatElement(set.metal, { origin: add(p, [0, 0, 0.4]), x: norm(cross([0, 0, 1], out)), y: scale(out, -1), z: [0, 0, 1] }, bead.element, size);
+    } else {
+      ellipsoid(set.metal, p, [tangent, inPlane, [0, 0, 1]], [w / 2, w / 2, t / 2], 10);
+    }
+  });
+}
+
 function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3, lengthMm: number, bottom: Vec3, top: Vec3, centre: Vec3): void {
-  if (chain(set.metal, curve, lengthMm, spec.chain).asCord) set.chainAsCordMm = lengthMm;
+  if (spec.chain.bead || spec.chain.spacingMm != null) beadedChain(spec, set, curve, lengthMm);
+  else if (chain(set.metal, curve, lengthMm, spec.chain).asCord) set.chainAsCordMm = lengthMm;
   chainClasp(set.metal, spec.clasp, top);
+  set.polishedTriangles = set.metal.indices.length / 3;
 
   const pointAt = (angle: number) => {
     // Angles map onto the curve the way the studio places items around the piece.
@@ -3499,12 +3972,38 @@ function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3,
     return best;
   };
   const [main, ...others] = spec.stones;
+  const hung: Hung[] = [];
+  /**
+   * Hangs a thing `reach` mm round its middle at `angle`, `outMm` further out than right under the
+   * chain: from the chain, or from what hangs between it and the chain (a piece of several drops).
+   */
+  let hangsFrom: Vec3 = centre;
+  const hangAt = (p: Vec3, outMm: number, reach: number, edge?: Hung['edge']): Vec3 => {
+    const down = norm(sub(p, centre));
+    const item: Hung = { centre: add(p, scale(down, LOOP_MM * 2.4 + reach + Math.max(0, outMm))), reach, edge };
+    const nearest = outMm > 0 ? nearestHung(hung, item) : null;
+    // Where the last thing hung from: its setting's arm goes to that side.
+    hangsFrom = nearest && nearest.gap < outMm + LOOP_MM ? nearest.edge : p;
+    hangBy(set.metal, hangsFrom, item);
+    hung.push(item);
+    return item.centre;
+  };
   // Elements put on another hang on it, not on the chain.
   let elements = spec.elements.filter(standsAlone);
   const hang = (element: ElementSpec, p: Vec3, size: number) => {
     const index = spec.elements.indexOf(element);
     set.element(index, () => {
+      if (element.offsetMm > 0 && element.code !== 'INFINITY') {
+        // Hung further out: it faces the viewer upright, in its own place.
+        const down = norm(sub(p, centre));
+        const axes = { x: norm(cross([0, 0, 1], down)), y: scale(down, -1), z: [0, 0, 1] as Vec3 };
+        const frame: Frame = { ...axes, origin: hangAt(p, element.offsetMm, size / 2, elementEdge(element, size, axes)) };
+        flatElement(set.metal, frame, element, size);
+        nestOnFlat(set, spec, index, frame, size);
+        return;
+      }
       const frame = charm(set, element, p, norm(sub(p, centre)), size);
+      hung.push({ centre: frame.origin, reach: size / 2, edge: elementEdge(element, size, frame) });
       nestOnFlat(set, spec, index, frame, size);
     });
   };
@@ -3513,19 +4012,24 @@ function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3,
     // they would beside the stone).
     const size = stoneSize(main, spec.itemType === 'NECKLACE' ? 6 : 5);
     const p = main?.placed ? pointAt(main.angle) : bottom;
-    const down = norm(sub(p, centre));
-    torus(set.metal, add(p, scale(down, 1.6)), down, [0, 0, 1], 1.6, 0.5, 20);
-    const at = add(p, scale(down, 3.2 + size / 2 + 0.6));
-    if (main) set.stoneOf(0, () => stoneStation(set, main, at, size, spec.setting, spec.prongs));
-    else headStation(set, at, size, spec.setting!, spec.prongs);
+    const draw = () => {
+      const at = hangAt(p, main?.offsetMm ?? 0, size / 2 + wallOf(size));
+      if (main) stoneStation(set, main, at, size, spec.setting, spec.prongs, hangsFrom);
+      else headStation(set, at, size, spec.setting!, spec.prongs, hangsFrom);
+    };
+    if (main) set.stoneOf(0, draw);
+    else draw();
   } else if (elements.length) {
     const first = elements[0];
     hang(first, first.placed ? pointAt(first.angle) : bottom, elementSize(first, spec.itemType === 'NECKLACE' ? 11 : 8));
     elements = elements.slice(1);
   }
   others.forEach((stone, i) => {
-    const p = pointAt(stone.angle);
-    set.stoneOf(i + 1, () => stoneStation(set, { ...stone }, add(p, [0, 0, 1.2]), stoneSize(stone, 3), 'BEZEL', 4));
+    const size = stoneSize(stone, 3);
+    set.stoneOf(i + 1, () => {
+      const at = hangAt(pointAt(stone.angle), stone.offsetMm, size / 2 + wallOf(size));
+      stoneStation(set, { ...stone }, at, size, stone.headCode ?? 'BEZEL', 4, hangsFrom);
+    });
   });
   // The ones not placed hang beside the pendant, one side then the other (the client's notes of
   // 7.12); placed ones, and those an older studio placed (x / y), keep their place.
@@ -3536,16 +4040,28 @@ function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3,
   });
 }
 
+/** The chain's half width and half height (mm): a necklace hangs in an oval, a bracelet is a circle. */
+function chainRadii(spec: JewelrySpec): [number, number] {
+  if (spec.itemType === 'BRACELET') {
+    const r = spec.bracelet.innerCircumferenceMm / (2 * Math.PI);
+    return [r, r];
+  }
+  // 1.3× taller than wide, its perimeter the chain's length (Ramanujan).
+  const ratio = 1.3;
+  const perimeter = Math.PI * (3 * (1 + ratio) - Math.sqrt((3 + ratio) * (1 + 3 * ratio)));
+  const a = spec.necklace.lengthMm / perimeter;
+  return [a, a * ratio];
+}
+
+/** How far from the piece's middle its chain runs at `angle` (mm). */
+function chainRadiusAt(spec: JewelrySpec, angle: number): number {
+  const [a, b] = chainRadii(spec);
+  return (a * b) / Math.hypot(b * Math.cos(angle), a * Math.sin(angle));
+}
+
 function buildNecklace(spec: JewelrySpec, set: PartSet): void {
   const L = spec.necklace.lengthMm;
-  // A hanging oval, 1.3× taller than wide, whose perimeter is the chain length (Ramanujan).
-  const ratio = 1.3;
-  const perimeter = (a: number) => {
-    const b = a * ratio;
-    return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)));
-  };
-  const a = L / perimeter(1);
-  const b = a * ratio;
+  const [a, b] = chainRadii(spec);
   const curve = (u: number): Vec3 => [Math.cos(u * Math.PI * 2 - Math.PI / 2) * a, Math.sin(u * Math.PI * 2 - Math.PI / 2) * b, 0];
   chainPiece(spec, set, curve, L, [0, -b, 0], [0, b, 0], [0, 0, 0]);
 }
@@ -3637,35 +4153,65 @@ export function earringItemOffset(
   return place(element.angle, earringOrbitMm(element.offsetMm, reach, elementSize(element, 5)));
 }
 
-function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
+/** One earring of the pair, at `offsetX`; `mirror`: the right one, the left one's mirror image (the client's notes of 17.12). */
+function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: boolean): void {
   const [main, second, ...extraStones] = spec.stones;
   // Elements put on another are drawn on it (`face`), not in a place of their own.
   const [element, ...extraElements] = spec.elements.filter(standsAlone);
   const base: Vec3 = [offsetX, 0, 0];
+  const turned = <T extends ItemPlacement>(item: T): T => (mirror ? { ...item, rotationDeg: -item.rotationDeg } : item);
+  // A shape is drawn mirrored with its place (a dolphin faces the other way); letters still read.
+  const flipped = (el: ElementSpec) => mirror && !el.text;
+  const shown = (el: ElementSpec) => (flipped(el) ? el : turned(el));
+  const edgeOf = (el: ElementSpec, size: number) => elementEdge(shown(el), size, { x: flipped(el) ? [-1, 0, 0] : [1, 0, 0], y: [0, 1, 0] });
+  const hung: Hung[] = [];
+  /** Joins a thing to the nearest one already there; touching it, its own loop is enough. */
+  let hangsFrom: Vec3 = base;
+  let studHead: Hung | null = null;
+  const join = (centre: Vec3, reach: number, edge?: Hung['edge']) => {
+    const flat: Hung = { centre: [centre[0], centre[1], 0.2], reach, edge };
+    const nearest = nearestHung(hung, flat);
+    hangsFrom = nearest ? nearest.edge : base;
+    if (nearest && nearest.gap > -reach) {
+      hangBy(set.metal, hangsFrom, flat);
+      // A stud's head narrows behind its stone: an arm goes out from its foot to what hangs on it.
+      if (nearest.on === studHead) tube(set.metal, [add(base, [0, 0, -0.1]), nearest.edge], 0.35, 8, false);
+    }
+    hung.push(flat);
+  };
   const FACING = { x: [1, 0, 0] as Vec3, y: [0, 1, 0] as Vec3, z: [0, 0, 1] as Vec3 };
   const face = (el: ElementSpec, origin: Vec3, size: number) => {
     const index = spec.elements.indexOf(el);
     set.element(index, () => {
-      const frame: Frame = { origin, ...FACING };
-      flatElement(set.metal, frame, el, size);
+      const frame: Frame = { origin, ...FACING, x: flipped(el) ? [-1, 0, 0] : FACING.x };
+      flatElement(set.metal, frame, shown(el), size);
       nestOnFlat(set, spec, index, frame, size);
     });
   };
   // Further stones and elements go around the centre where the user put them (earringItemOffset).
   const orbit = (angle: number, offset: number, reach: number, size: number): Vec3 => {
     const r = earringOrbitMm(offset, reach, size);
-    return add(base, [Math.cos(angle) * r, Math.sin(angle) * r, 0.4]);
+    return add(base, [Math.cos(angle) * r * (mirror ? -1 : 1), Math.sin(angle) * r, 0.4]);
   };
   /** `head`: a stud's stone head stands at the centre; an element put at the centre goes behind it. */
   const decorate = (head = false) => {
     const reach = earringReachMm(spec);
     extraStones.forEach((stone) => {
       const size = stoneSize(stone, 2);
-      set.stoneOf(spec.stones.indexOf(stone), () => stoneStation(set, stone, orbit(stone.angle, stone.offsetMm, reach, size), size, 'BEZEL', 4));
+      set.stoneOf(spec.stones.indexOf(stone), () => {
+        const at = orbit(stone.angle, stone.offsetMm, reach, size);
+        join(at, size / 2 + wallOf(size));
+        stoneStation(set, turned(stone), at, size, stone.headCode ?? 'BEZEL', 4, hangsFrom);
+      });
     });
     extraElements.forEach((el) => {
       const size = elementSize(el, 5);
-      const origin = head && behindStudHead(el) ? add(base, [0, 0, STUD_BEHIND_HEAD_Z]) : orbit(el.angle, el.offsetMm, reach, size);
+      if (head && behindStudHead(el)) {
+        face(el, add(base, [0, 0, STUD_BEHIND_HEAD_Z]), size);
+        return;
+      }
+      const origin = orbit(el.angle, el.offsetMm, reach, size);
+      set.element(spec.elements.indexOf(el), () => join(origin, size / 2, edgeOf(el, size)));
       face(el, origin, size);
     });
   };
@@ -3676,12 +4222,14 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
     if (main || spec.setting) {
       // The stone in its head, or the head chosen before its stone (the client's notes of 7.12).
       const size = stoneSize(main, 5);
+      studHead = { centre: [base[0], base[1], 0.2], reach: size / 2 + wallOf(size) };
+      hung.push(studHead);
       const shape: CutCode = main?.shape ?? 'ROUND';
       const { pavilion } = cutProfile(shape, size);
       const lift = Math.max(pavilion, size * 0.2) + 0.8;
       const frame = frameFromUp(add(base, [0, 0, lift]), [0, 0, 1], [0, 1, 0]);
-      if (main) set.stoneOf(0, () => setStone(set, set.metal, frame, main, size, spec.setting ?? 'BASKET', spec.prongs, lift + 0.4, size * 0.3));
-      else setHead(set, set.metal, frame, shape, size, spec.setting!, spec.prongs, lift + 0.4, size * 0.3);
+      if (main) set.stoneOf(0, () => setStone(set, set.metal, frame, turned(main), size, spec.setting ?? 'BASKET', spec.prongs, lift + 0.4));
+      else setHead(set, set.metal, frame, shape, size, spec.setting!, spec.prongs, lift + 0.4);
       let reach = size / 2;
       // The second stone rings the centre stone, until the user moves it somewhere else.
       if (second && second.placed) extraStones.unshift(second);
@@ -3705,11 +4253,13 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
       decorate(true);
     } else if (element) {
       const size = elementSize(element, 8);
+      hung.push({ centre: [base[0], base[1], 0.2], reach: size / 2, edge: edgeOf(element, size) });
       face(element, add(base, [0, 0, 0.5]), size);
       decorate();
     } else {
       // A polished metal ball.
       sphere(set.metal, add(base, [0, 0, 0.4]), 3, 24);
+      hung.push({ centre: [base[0], base[1], 0.2], reach: 3 });
       decorate();
     }
     return;
@@ -3727,10 +4277,15 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
   const hanging = !!main || !!spec.setting;
   if (hanging) {
     const size = stoneSize(main, 6);
-    const at = add(base, [0, -(size / 2 + 1.4), 0]);
-    if (main) set.stoneOf(0, () => stoneStation(set, main, at, size, spec.setting, spec.prongs));
-    else headStation(set, at, size, spec.setting!, spec.prongs);
-    y = -(size + 2.2);
+    // Its own loop goes through the ear wire's (the client's notes of 17.12: nothing floats).
+    const reach = size / 2 + wallOf(size);
+    const at = add(base, [0, -(reach + LOOP_MM * 1.3), 0]);
+    const item: Hung = { centre: at, reach };
+    hangBy(set.metal, base, item);
+    hung.push(item);
+    if (main) set.stoneOf(0, () => stoneStation(set, turned(main), at, size, spec.setting, spec.prongs, base));
+    else headStation(set, at, size, spec.setting!, spec.prongs, base);
+    y = at[1] - base[1] - reach;
   }
   if (element) {
     if (hanging) torus(set.metal, add(base, [0, y - 1.1, 0]), [0, 1, 0], [0, 0, 1], 1.1, 0.35, 20);
@@ -3738,7 +4293,8 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
     const size = elementSize(element, 9);
     const index = spec.elements.indexOf(element);
     set.element(index, () => {
-      const frame = charm(set, element, add(base, [0, anchor, 0]), [0, -1, 0], size);
+      const frame = charm(set, shown(element), add(base, [0, anchor, 0]), [0, -1, 0], size, flipped(element));
+      hung.push({ centre: frame.origin, reach: size / 2, edge: elementEdge(shown(element), size, frame) });
       nestOnFlat(set, spec, index, frame, size);
     });
   } else if (!hanging) {
@@ -3749,19 +4305,21 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number): void {
       tear.push([Math.sin(tt) * 3.4 * Math.pow(Math.sin(tt / 2), 0.6), Math.cos(tt) * 5.5]);
     }
     revolve(set.metal, tear, 32, 'Y', add(base, [0, -7, 0]), false, [0, 0]);
+    hung.push({ centre: add(base, [0, -7, 0]), reach: 4.5 });
   }
   if (second) extraStones.unshift(second);
   decorate();
 }
 
 function buildEarrings(spec: JewelrySpec, set: PartSet): void {
-  buildEarring(spec, set, -11);
-  buildEarring(spec, set, 11);
+  buildEarring(spec, set, -EARRING_APART_MM, false);
+  buildEarring(spec, set, EARRING_APART_MM, true);
 }
 
 /** Builds the piece a spec describes. Deterministic: the same spec gives the same mesh. */
 export function buildJewelry(spec: JewelrySpec): JewelryModel {
   const set = new PartSet();
+  set.metal.coarseHeads = spec.stones.filter((stone) => stone.headCode).length > MANY_HEADS;
   if (spec.itemType === 'NECKLACE') buildNecklace(spec, set);
   else if (spec.itemType === 'BRACELET') buildBracelet(spec, set);
   else if (spec.itemType === 'EARRINGS') buildEarrings(spec, set);

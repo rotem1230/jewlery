@@ -36,9 +36,9 @@ describe("the heads of the client's setting sheets (11.12)", () => {
       'DOUBLE_PRONG', 'DOUBLE_CLAW_PRONG', 'V_PRONG',
     ]);
     expect(heads.slice(11).map((s) => [s.labelHe, s.labelEn, s.minBandWidthMm])).toEqual([
-      ['שיניים כפולות (Double-Prong)', 'Double-Prong', 1.8],
-      ['טפרים כפולים (Double Claw-Prong)', 'Double Claw-Prong', 1.8],
-      ['שן V (V-Prong)', 'V-Prong', 1.8],
+      ['שיניים כפולות', 'Double-Prong', 1.8],
+      ['טפרים כפולים', 'Double Claw-Prong', 1.8],
+      ['שן וי', 'V-Prong', 1.8],
     ]);
     expect(SETTINGS.filter((s) => s.kind === 'BAND')).toHaveLength(11);
     expect(SETTINGS.findIndex((s) => s.kind === 'BAND')).toBe(14);
@@ -49,7 +49,7 @@ describe("the heads of the client's setting sheets (11.12)", () => {
 describe('heads with prongs and their count', () => {
   it('the heads that hold the stone with prongs; 3–8 of them, 4 by default', () => {
     expect(SETTINGS.filter((s) => headHasProngs(s.code)).map((s) => s.code)).toEqual([
-      'BASKET', 'PEG_HEAD', 'DECORATIVE', 'BRIDGE_ACCENT', 'TRELLIS', 'DOUBLE_PRONG', 'DOUBLE_CLAW_PRONG', 'V_PRONG',
+      'BASKET', 'PEG_HEAD', 'BRIDGE_ACCENT', 'TRELLIS', 'DOUBLE_PRONG', 'DOUBLE_CLAW_PRONG', 'V_PRONG',
     ]);
     expect([headHasProngs('BEZEL'), headHasProngs('nope'), headHasProngs(undefined)]).toEqual([false, false, false]);
     expect(PRONG_COUNTS).toEqual([3, 4, 5, 6, 8]);

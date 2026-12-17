@@ -1,6 +1,6 @@
 import { CUTS, SHANK_STYLES, elementDef, paletteColor, settingDef, stoneDef } from '@/src/lib/jewelryCatalog.generated'
 
-/** A ring shank's name ("שינה מפוצלת"). */
+/** A ring shank's name ("מפוצלת"). */
 export const shankName = (code: string) => SHANK_STYLES.find((style) => style.code === code)?.labelHe ?? code
 
 /**
@@ -11,7 +11,7 @@ export const shankName = (code: string) => SHANK_STYLES.find((style) => style.co
 const METALS: Record<string, string> = {
   SILVER: 'כסף',
   YELLOW_GOLD: 'זהב צהוב',
-  ROSE_GOLD: 'זהב ורוד',
+  ROSE_GOLD: 'זהב אדום',
   WHITE_GOLD: 'זהב לבן',
   PLATINUM: 'פלטינה',
 }

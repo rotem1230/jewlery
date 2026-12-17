@@ -33,9 +33,11 @@ export function specsFromParameters(
     if (code) rows.push({ label: 'מידה', value: standard ? `${code} (${standard})` : code })
     const width = str(size.bandWidthMm)
     if (width) rows.push({ label: 'רוחב הטבעת', value: `${width} מ״מ` })
+    const thick = str(size.bandThicknessMm)
+    if (thick) rows.push({ label: 'עובי הטבעת', value: `${thick} מ״מ` })
     // A split / double / triple shank (a single one is the plain ring).
     const shank = str(size.shankStyle)
-    if (shank && shank !== 'SINGLE') rows.push({ label: 'שינה', value: shankName(shank) })
+    if (shank && shank !== 'SINGLE') rows.push({ label: 'צורת הטבעת', value: shankName(shank) })
     const necklace = str(size.necklaceLengthCm)
     if (necklace) rows.push({ label: 'אורך', value: `${necklace} ס״מ` })
     const wrist = str(size.wristCircumferenceCm)
@@ -117,10 +119,12 @@ function identityRows(design: Partial<DesignDetail>): SpecRow[] {
 }
 
 /** "3", or "3 + שורת אבנים בטבעת": the stones chosen, and a ring's band of stones as its own. */
-function stoneCountText(parameters: Record<string, unknown> | null | undefined): string | null {
+function stoneCountText(parameters: Record<string, unknown> | null | undefined, itemTypeCode?: string | null): string | null {
   const stones = Array.isArray(parameters?.stones) ? parameters.stones.filter((stone) => asRecord(stone)).length : 0
   const band = asRecord(asRecord(parameters?.setting)?.band)
   if (!stones && !band) return null
+  // Whatever is on one earring is on the other too, and counts twice (the client's notes of 17.12).
+  if (itemTypeCode === 'EARRINGS') return `${stones * 2} (${stones} בכל עגיל)`
   if (!band) return String(stones)
   return stones ? `${stones} + שורת אבנים בטבעת` : 'שורת אבנים בטבעת'
 }
@@ -156,10 +160,22 @@ function metalPartRows(params: Record<string, unknown>): SpecRow[] {
     const mm = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value * 100) / 100 : null)
     const width = mm(chain.widthMm)
     const thickness = mm(chain.thicknessMm)
-    const parts = [style.labelHe, width !== null ? `רוחב ${width} מ״מ` : null, thickness !== null ? `עובי ${thickness} מ״מ` : null]
+    const spacing = mm(chain.spacingMm)
+    const parts = [style.labelHe, width !== null ? `רוחב ${width} מ״מ` : null, thickness !== null ? `עובי ${thickness} מ״מ` : null, spacing !== null ? `ריווח כדורים ${spacing} מ״מ` : null, beadText(asRecord(chain.bead))]
     rows.push({ label: 'שרשרת', value: parts.filter(Boolean).join(', ') })
   }
   return rows
+}
+
+/** What stands in for a chain's balls (the client's notes of 17.12): "במקום כדורים: לב 5 מ״מ". */
+function beadText(bead: Record<string, unknown> | null): string | null {
+  if (!bead) return null
+  const size = str(bead.sizeMm) ? ` ${str(bead.sizeMm)} מ״מ` : ''
+  const element = str(bead.elementCode)
+  if (element) return `במקום כדורים: ${elementName(element)}${size}`
+  const head = str(bead.headCode)
+  const stone = str(bead.stoneCode)
+  return head && stone ? `במקום כדורים: ${stoneName(stone)} ב${settingName(head)}${size}` : null
 }
 
 /** "מיקום 90° · 0.5 מ״מ לרוחב · סיבוב 30°": where the user put an item (nothing when automatic). */
@@ -250,7 +266,7 @@ export function specsFromDesign(design: DesignDetail, options: { forDesigner?: b
     const at = rows.findIndex((row) => row.label === 'מתכת')
     rows.splice(at >= 0 ? at + 1 : rows.length, 0, { label: 'משקל מתכת משוער', value: `כ-${weight} גרם` })
   }
-  const count = stoneCountText(design.parameters)
+  const count = stoneCountText(design.parameters, design.itemType?.code)
   if (count) {
     const at = rows.findIndex((row) => row.label === 'אבנים')
     rows.splice(at >= 0 ? at : rows.length, 0, { label: 'כמות אבנים', value: count })

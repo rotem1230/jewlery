@@ -98,7 +98,7 @@ describe('try-on poses (the client notes of 7.12, notes 4 and 13)', () => {
   });
 
   it('a ring seen from the front hides the band behind the finger, and only inside its outline', () => {
-    const { open, hidden } = worn(ring, 'FRONT');
+    const { open, hidden } = worn(ring, 'FRONT', 320);
     expect(opaque(hidden)).toBeLessThan(opaque(open));
     expect(extent(hidden)).toEqual(extent(open));
   });

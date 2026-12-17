@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, Query, Req } from '@nestjs/common';
-import { assertGuardianScope } from '../users/age';
+import { assertAdultPhoto, assertGuardianScope } from '../users/age';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { User } from '@prisma/client';
 import { Request } from 'express';
@@ -17,17 +17,20 @@ export class AiController {
   @Post('inspiration')
   @HttpCode(HttpStatus.ACCEPTED)
   @ApiOperation({
-    summary: 'Start generating an inspiration picture (asynchronous)',
+    summary: 'Start an AI creation (asynchronous): a picture of the design, the design worn, a personal element, or a design read from a picture',
     description:
-      'From the note, and from the design inspiration picture when there is one. Returns the QUEUED job; poll GET /ai/jobs/:id until SUCCEEDED (outputUrl: the picture) or FAILED.',
+      'From the note, and from the design inspiration picture when there is one. Returns the QUEUED job; poll GET /ai/jobs/:id until SUCCEEDED (outputUrl: the picture; result: an outline or parameters) or FAILED. Each uses one render of the plan; a failed one is given back.',
   })
   @ApiResponse({ status: 202, description: 'Job queued' })
   @ApiResponse({ status: 409, description: 'AI_JOB_IN_PROGRESS: one generation at a time per user' })
   @ApiResponse({ status: 429, description: 'AI_QUOTA_EXCEEDED: daily per-user limit reached' })
+  @ApiResponse({ status: 400, description: 'AI_PHOTO_CONSENT_REQUIRED, AI_PICTURE_REQUIRED, AI_DESIGN_REQUIRED: what the kind needs is missing' })
+  @ApiResponse({ status: 403, description: 'AI_PHOTO_ADULTS_ONLY: a photo of a minor is not sent to the provider' })
   createInspiration(@Body() dto: CreateAiInspirationDto, @Req() req: AuthedRequest) {
     // A minor uses the design tools once a parent approved them (09.05).
     assertGuardianScope(req.user, 'USE');
-    return this.ai.createInspiration(req.user, dto);
+    if (dto.kind === 'WORN') assertAdultPhoto(req.user);
+    return this.ai.createInspiration(req.user, dto, { ip: req.ip, userAgent: req.get('user-agent') });
   }
 
   /** How many AI pictures are left this period (the client's images §3, QA 09.12). */

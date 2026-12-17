@@ -225,7 +225,8 @@ describe("the client notes of 7.12: where an earring's stone or element is drawn
     let x = 0, y = 0, n = 0;
     for (let i = 0; i < part.length; i += 3) if (part[i] > 0) { x += part[i]; y += part[i + 1]; n++; }
     const a = (120 * Math.PI) / 180;
-    expect(x / n - 11).toBeCloseTo(4.1 * Math.cos(a), 1);
+    // The right earring is the left one's mirror image (17.12).
+    expect(11 - x / n).toBeCloseTo(4.1 * Math.cos(a), 1);
     expect(y / n).toBeCloseTo(4.1 * Math.sin(a), 1);
   });
 
@@ -571,7 +572,7 @@ describe('the number of prongs, chosen (the client images §3)', () => {
   });
 
   it('every head with prongs draws the count chosen; a count out of range, or on a head without prongs, is the usual 4', () => {
-    for (const head of ['PEG_HEAD', 'DECORATIVE', 'TRELLIS', 'DOUBLE_PRONG', 'V_PRONG']) {
+    for (const head of ['PEG_HEAD', 'TRELLIS', 'DOUBLE_PRONG', 'V_PRONG']) {
       expect([head, meshHash(ringWith({ headCode: head, prongCount: 6 })) !== meshHash(ringWith({ headCode: head }))]).toEqual([head, true]);
     }
     for (const prongCount of [2, 9, 4.5, 'six', null]) {
@@ -588,8 +589,8 @@ describe('chains, clasps and stud backs (notes 6, 11)', () => {
     expect(meshHash(bracelet())).toBe('358f0b14ea0752c3');
     // The earrings' metal (their stones have facets since note 16).
     const metalHash = (model: JewelryModel) => meshHash({ ...model, parts: [metalOf(model)] });
-    expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('8371b76dce8de800');
-    expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('01cee8d875b1e8c9');
+    expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('4ba451392e28d441');
+    expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('8ac4774c064a7e3a');
     // Choosing the cable chain is the table's cable (1.5 × 0.9), not today's.
     expect(meshHash(necklace({ claspCode: 'SPRING_RING', chain: { styleCode: 'CABLE' } }))).not.toBe('523c685eec51b51a');
   });
@@ -734,9 +735,9 @@ describe('a ring stone duplicated with a head of its own (note 15)', () => {
     expect(spec('RING', ring([{ ...centre, headCode: 'BEZEL' }, copy()]))).toEqual([undefined, undefined]);
     // A ring with no centre head ("no head"): every stone may have its own.
     expect(spec('RING', ring([{ ...centre, headCode: 'BEZEL' }], { setting: { headCode: 'NONE' } }))).toEqual(['BEZEL']);
-    // Rings only.
-    expect(spec('NECKLACE', { stones: [centre, copy('BEZEL')] })).toEqual([undefined, undefined]);
-    expect(spec('EARRINGS', { stones: [centre, copy('BEZEL')] })).toEqual([undefined, undefined]);
+    // On every piece (17.12).
+    expect(spec('NECKLACE', { stones: [centre, copy('BEZEL')] })).toEqual([undefined, 'BEZEL']);
+    expect(spec('EARRINGS', { stones: [centre, copy('BEZEL')] })).toEqual([undefined, 'BEZEL']);
   });
 
   it('one more stone and the head\'s metal: the copy stands in its head, not flush in a rim', () => {
@@ -830,10 +831,10 @@ describe('a ring stone duplicated with a head of its own (note 15)', () => {
     expect(meshHash(build('RING', ring([centre, copy('NOT_A_HEAD')])))).toBe(meshHash(today));
   });
 
-  it('six stones at most stand in heads of their own (past the centre); the rest lie flush', () => {
+  it('every stone asked for stands in a head of its own (17.12: no limit but the room there is)', () => {
     const all = Array.from({ length: 12 }, (_, i) => ({ stoneCode: 'DIAMOND', headCode: 'BEZEL', placement: { angleDeg: i * 30 } }));
-    expect(specFromParameters('RING', ring(all)).stones.map((s) => s.headCode ?? null)).toEqual([null, ...Array(6).fill('BEZEL'), ...Array(5).fill(null)]);
-    expect(specFromParameters('RING', ring(all, { setting: { headCode: 'NONE' } })).stones.filter((s) => s.headCode)).toHaveLength(6);
+    expect(specFromParameters('RING', ring(all)).stones.map((s) => s.headCode ?? null)).toEqual([null, ...Array(11).fill('BEZEL')]);
+    expect(specFromParameters('RING', ring(all, { setting: { headCode: 'NONE' } })).stones.filter((s) => s.headCode)).toHaveLength(12);
   });
 
   it('as many stones in heads as a ring takes stay under the cap', () => {
@@ -842,7 +843,7 @@ describe('a ring stone duplicated with a head of its own (note 15)', () => {
     for (const head of HEADS) {
       for (const shankStyle of ['SINGLE', 'SPLIT', 'TRIPLE']) {
         const params = ring(all(head), { setting: { headCode: head }, metal: { shankProfile: 'HALF_ROUND' }, elements: Array.from({ length: 6 }, () => ({ elementCode: 'STAR' })) }, { shankStyle });
-        expect([head, shankStyle, total(build('RING', params)) < 60_000]).toEqual([head, shankStyle, true]);
+        expect([head, shankStyle, total(build('RING', params)) < 70_000]).toEqual([head, shankStyle, true]);
       }
     }
   });

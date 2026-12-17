@@ -1,6 +1,6 @@
 import { Alert, Text } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
-import { getDesign, restoreDesignVersion, transitionDesign, updateDesign } from '../src/api/designs'
+import { getDesign, transitionDesign, updateDesign } from '../src/api/designs'
 import { DesignDetailsScreen } from '../src/screens/designer/DesignDetailsScreen'
 import { t } from '../src/i18n'
 import type { DesignDetail } from '../src/types/api'

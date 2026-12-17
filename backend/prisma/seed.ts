@@ -332,7 +332,7 @@ async function seedMetalsAndPurities() {
   const metals: { code: string; labelHe: string; labelEn: string; sortOrder: number; purities: string[] }[] = [
     { code: 'SILVER', labelHe: 'כסף', labelEn: 'Silver', sortOrder: 1, purities: ['925'] },
     { code: 'YELLOW_GOLD', labelHe: 'זהב צהוב', labelEn: 'Yellow Gold', sortOrder: 2, purities: ['14K', '18K'] },
-    { code: 'ROSE_GOLD', labelHe: 'זהב ורוד', labelEn: 'Rose Gold', sortOrder: 3, purities: ['14K', '18K'] },
+    { code: 'ROSE_GOLD', labelHe: 'זהב אדום', labelEn: 'Rose Gold', sortOrder: 3, purities: ['14K', '18K'] },
     { code: 'WHITE_GOLD', labelHe: 'זהב לבן', labelEn: 'White Gold', sortOrder: 4, purities: ['14K', '18K'] },
   ];
 

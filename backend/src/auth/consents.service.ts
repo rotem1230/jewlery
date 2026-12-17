@@ -16,6 +16,7 @@ export type ConsentSource =
   | 'change_plan'
   | 'publish'
   | 'jeweler_handoff'
+  | 'studio_render'
   | 'terms_update'
   | 'terms_notice';
 
@@ -62,12 +63,13 @@ export class ConsentsService {
   /**
    * A decision about one thing (the client's QA 04.03, 03.01, 05.03): the three purchase declarations
    * for a plan (PURCHASE), the gallery licence for a design version (GALLERY_LICENSE), handing a design
-   * to a jeweler (JEWELER_HANDOFF). Kept with the terms version in force, the time and where from.
+   * to a jeweler (JEWELER_HANDOFF), sending one photo of oneself to the AI provider (AI_BODY_PHOTO, the
+   * client's notes of 17.12; the subject is the creation). Kept with the terms version in force, the time and where from.
    */
   async recordDecision(
     tx: Tx,
     userId: string,
-    decision: { kind: 'PURCHASE' | 'GALLERY_LICENSE' | 'JEWELER_HANDOFF'; subject: string; subjectVersion?: number | null; source: ConsentSource },
+    decision: { kind: 'PURCHASE' | 'GALLERY_LICENSE' | 'JEWELER_HANDOFF' | 'AI_BODY_PHOTO'; subject: string; subjectVersion?: number | null; source: ConsentSource },
     context: ConsentContext = {},
   ): Promise<void> {
     const documentVersion = await this.termsVersion(tx, undefined);

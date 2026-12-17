@@ -1,5 +1,4 @@
 import type { Metal, SettingItem } from '@/src/types/api'
-import { NECKLACE_STYLES } from '@/src/lib/necklaceLengths'
 import { SIZE_WHEELS } from '@/src/lib/sizeWheels'
 import {
   BAND_STONE_SIZES_MM,
@@ -15,6 +14,7 @@ import {
   RING_TOP_DEG,
   STONE_MIN_MM,
   allowedCuts,
+  bandWallMm,
   bandWidthForStonesMm,
   caratEstimate,
   chainStyleDef,
@@ -28,6 +28,15 @@ import {
   type CutCode,
   type PlacementControls,
   type ShankProfile,
+  BAND_THICKNESS_MAX_MM,
+  BAND_THICKNESS_MIN_MM,
+  BEADED_CHAINS,
+  BEAD_SIZE_MAX_MM,
+  BEAD_SIZE_MIN_MM,
+  BEAD_SPACING_MAX_MM,
+  BEAD_SPACING_MIN_MM,
+  finishOf,
+  type FinishCode,
 } from '@/src/lib/jewelryCatalog.generated'
 
 /** Reads and writes the studio's parts of design.parameters (size, metal, stones, elements…). */
@@ -43,9 +52,6 @@ const METAL_HEX: Record<string, string> = {
 export const DEFAULT_BAND_WIDTH_MM = 3
 export const BAND_WIDTH_MIN_MM = 0.5
 export const BAND_WIDTH_MAX_MM = 15
-/** One length per PRD necklace style (Choker / Princess / Matinee / Opera). */
-export const NECKLACE_LENGTHS_CM: readonly number[] = NECKLACE_STYLES.map((style) => style.lengthCm)
-
 /** Any length the size wheel has (the notes of 17.12: every length, not four styles). */
 export function isNecklaceLength(value: number | undefined): value is number {
   return value != null && value >= SIZE_WHEELS.necklace.min && value <= SIZE_WHEELS.necklace.max
@@ -59,6 +65,8 @@ export type StudioSize = {
   standard?: string
   sizeCode?: string
   bandWidthMm: number
+  /** How thick the ring's band is (the notes of 17.12); none chosen: by its width (bandThicknessOf). */
+  bandThicknessMm?: number
   /** A ring's shank: SINGLE (none saved = single), SPLIT, DOUBLE or TRIPLE. */
   shankStyle?: string
   necklaceLengthCm?: number
@@ -86,15 +94,22 @@ export function clampBandWidthMm(value: number): number {
   return Math.min(BAND_WIDTH_MAX_MM, Math.max(BAND_WIDTH_MIN_MM, stepped))
 }
 
+/** The band's thickness as the model is drawn: the one chosen, else by its width (the geometry's rule). */
+export function bandThicknessOf(size: Pick<StudioSize, 'bandWidthMm' | 'bandThicknessMm'>): number {
+  return size.bandThicknessMm ?? round1(clampNumber(1.4 + 0.12 * size.bandWidthMm, 1.5, 2.6))
+}
+
 export function sizeFromParameters(parameters: Record<string, unknown> | undefined): StudioSize {
   const size = recordOf(parameters?.size)
   const band = finiteNumber(size?.bandWidthMm)
   const necklace = finiteNumber(size?.necklaceLengthCm)
   const wrist = finiteNumber(size?.wristCircumferenceCm)
+  const thickness = finiteNumber(size?.bandThicknessMm)
   return {
     standard: typeof size?.standard === 'string' ? size.standard : undefined,
     sizeCode: typeof size?.sizeCode === 'string' ? size.sizeCode : undefined,
     bandWidthMm: band != null ? clampBandWidthMm(band) : DEFAULT_BAND_WIDTH_MM,
+    bandThicknessMm: thickness != null ? clampNumber(round1(thickness), BAND_THICKNESS_MIN_MM, BAND_THICKNESS_MAX_MM) : undefined,
     shankStyle: typeof size?.shankStyle === 'string' ? size.shankStyle : undefined,
     necklaceLengthCm: necklace,
     wristCircumferenceCm: wrist,
@@ -111,6 +126,7 @@ export function sizePayload(
     if (size.standard) payload.standard = size.standard
     if (size.sizeCode) payload.sizeCode = size.sizeCode
     if (size.shankStyle) payload.shankStyle = size.shankStyle
+    if (size.bandThicknessMm != null) payload.bandThicknessMm = round1(size.bandThicknessMm)
     return payload
   }
   if (itemType === 'NECKLACE') {
@@ -130,10 +146,30 @@ export function metalHexFromCode(code: string | undefined): string {
  * A necklace's or a bracelet's chain (the client's chain table, 11.12): its style, its width seen
  * from above and its thickness (its height seen from the side), in mm.
  */
-export type StudioChain = { styleCode: string; widthMm: number; thicknessMm: number }
+export type StudioChain = {
+  styleCode: string
+  widthMm: number
+  thicknessMm: number
+  /** A chain of balls: the room between two, and what stands in for them (the notes of 17.12). */
+  spacingMm?: number
+  bead?: StudioBead
+}
 
-/** Today's chain, drawn while none is chosen: a cable chain 3.1 mm wide and 0.8 mm thick. */
-export const TODAYS_CHAIN: StudioChain = { styleCode: 'CABLE', widthMm: 3.1, thicknessMm: 0.8 }
+/** What a ball of a chain is replaced by: an element, or a stone in a setting. */
+export type StudioBead = { sizeMm: number; elementCode?: string; headCode?: string; stoneCode?: string; cutCode?: string; colorCode?: string }
+
+function beadOf(value: unknown): StudioBead | undefined {
+  const saved = recordOf(value)
+  if (!saved) return undefined
+  const text = (key: string) => (typeof saved[key] === 'string' && saved[key] ? (saved[key] as string) : undefined)
+  const sizeMm = clampNumber(finiteNumber(saved.sizeMm) ?? 5, BEAD_SIZE_MIN_MM, BEAD_SIZE_MAX_MM)
+  const elementCode = text('elementCode')
+  if (elementCode) return elementDef(elementCode) ? { sizeMm, elementCode } : undefined
+  const headCode = text('headCode')
+  const stoneCode = text('stoneCode')
+  if (!headCode || !stoneCode || settingDef(headCode)?.kind !== 'HEAD') return undefined
+  return { sizeMm, headCode, stoneCode, cutCode: stoneCut(stoneCode, saved.cutCode), colorCode: stoneColorCode(stoneCode, saved.colorCode) }
+}
 
 /**
  * The "gold" tab: the metal and its karat, and the client's notes of 7.12: a ring band's profile
@@ -152,11 +188,17 @@ export type StudioMetal = {
  * A chain of the client's table (its cable for a code it does not know) at `sizes`, kept to the
  * chain's ranges; the table's default where a size is not given.
  */
-export function chainForStyle(styleCode: string, sizes: { widthMm?: unknown; thicknessMm?: unknown } = {}): StudioChain {
+export function chainForStyle(styleCode: string, sizes: { widthMm?: unknown; thicknessMm?: unknown; spacingMm?: unknown; bead?: unknown } = {}): StudioChain {
   const style = chainStyleDef(styleCode) ?? chainStyleDef('CABLE')!
   const within = (value: unknown, range: { min: number; max: number; default: number }) =>
     Math.min(range.max, Math.max(range.min, finiteNumber(value) ?? range.default))
-  return { styleCode: style.code, widthMm: within(sizes.widthMm, style.widthMm), thicknessMm: within(sizes.thicknessMm, style.thicknessMm) }
+  const chain: StudioChain = { styleCode: style.code, widthMm: within(sizes.widthMm, style.widthMm), thicknessMm: within(sizes.thicknessMm, style.thicknessMm) }
+  if (!BEADED_CHAINS.includes(style.code)) return chain
+  const spacing = finiteNumber(sizes.spacingMm)
+  if (spacing != null) chain.spacingMm = clampNumber(spacing, BEAD_SPACING_MIN_MM, BEAD_SPACING_MAX_MM)
+  const bead = beadOf(sizes.bead)
+  if (bead) chain.bead = bead
+  return chain
 }
 
 export function metalFromParameters(parameters: Record<string, unknown> | undefined): StudioMetal {
@@ -214,20 +256,30 @@ export const FALLBACK_METALS: Metal[] = [
   {
     id: 'fallback-rose',
     code: 'ROSE_GOLD',
-    labelHe: 'זהב ורוד',
+    labelHe: 'זהב אדום',
     labelEn: 'Rose Gold',
     purities: [
       { id: 'fallback-rg-14', metalId: 'fallback-rose', code: '14K', labelHe: '14K' },
       { id: 'fallback-rg-18', metalId: 'fallback-rose', code: '18K', labelHe: '18K' },
     ],
   },
+  {
+    id: 'fallback-white',
+    code: 'WHITE_GOLD',
+    labelHe: 'זהב לבן',
+    labelEn: 'White Gold',
+    purities: [
+      { id: 'fallback-wg-14', metalId: 'fallback-white', code: '14K', labelHe: '14K' },
+      { id: 'fallback-wg-18', metalId: 'fallback-white', code: '18K', labelHe: '18K' },
+    ],
+  },
 ]
 
 export type StudioItemType = 'RING' | 'NECKLACE' | 'BRACELET' | 'EARRINGS'
 
-/** Most stones / elements the studio adds to one piece (the server builds up to 12 / 6). */
-export const STUDIO_MAX_STONES = 6
-export const STUDIO_MAX_ELEMENTS = 6
+/** Most stones / elements one piece is built with (the geometry's own; a full piece stops the studio before). */
+export const STUDIO_MAX_STONES = 40
+export const STUDIO_MAX_ELEMENTS = 12
 
 /**
  * Where an item sits on the piece: the angle along it (degrees; null = the automatic place the
@@ -261,6 +313,8 @@ export type StudioElement = {
   /** Letters / digits of a text element. */
   text?: string
   variant?: string
+  /** A personal element's silhouette (the notes of 17.12): loops of points, -1 to 1. */
+  outline?: number[][][]
   /** The longest side (mm); null = the size for its place. */
   sizeMm: number | null
   placement: StudioPlacement
@@ -422,57 +476,6 @@ export function withHead(stone: StudioStone, headCode: string | null): StudioSto
   return next
 }
 
-/**
- * The list with a copy of the `index`th stone at its end (the client's notes of 7.12, note 15):
- * the same stone, cut, colour and size, in a head of its own on a ring: the source's own, or for
- * the stone the ring's head holds that head (`centreHead`; null: no centre head, no head).
- * `stepDeg` along the piece past where the source is shown (`shownDeg`), its offset and turn kept.
- * Nothing at the most stones.
- */
-export function duplicateStone(
-  list: StudioStone[],
-  index: number,
-  stepDeg: number,
-  centreHead: string | null,
-  shownDeg: number,
-): StudioStone[] {
-  const source = list[index]
-  if (!source || list.length >= STUDIO_MAX_STONES) return list
-  const head = source.headCode ?? (index === 0 ? centreHead : null)
-  const placement: StudioPlacement = {
-    angleDeg: normalDeg(shownDeg + stepDeg),
-    offsetMm: source.placement.offsetMm,
-    rotationDeg: source.placement.rotationDeg,
-  }
-  return [...list, withHead({ ...source, placement }, head)]
-}
-
-/**
- * The list with a mirror copy of the `index`th stone (the client's design experience, images §1:
- * symmetry): on the other side of the piece's axis (a ring's top, a chain's bottom, an earring's
- * up-down line), at 180° less the angle it is shown at (`shownDeg`), its turn mirrored, its offset
- * kept; in its head as duplicateStone puts it. A stone on the axis has no other side, and nothing
- * is added at the most stones: the list as it was.
- */
-export function mirrorStone(list: StudioStone[], index: number, centreHead: string | null, shownDeg: number): StudioStone[] {
-  const source = list[index]
-  if (!source || list.length >= STUDIO_MAX_STONES) return list
-  const angleDeg = normalDeg(180 - shownDeg)
-  if (Math.abs(normalDeg(angleDeg - normalDeg(shownDeg) + 180) - 180) < 0.5) return list
-  const head = source.headCode ?? (index === 0 ? centreHead : null)
-  const turn = source.placement.rotationDeg
-  const placement: StudioPlacement = { angleDeg, offsetMm: source.placement.offsetMm, rotationDeg: turn ? -turn : turn }
-  return [...list, withHead({ ...source, placement }, head)]
-}
-
-/**
- * The piece back at its start (the client's design experience, images §1: reset): no stones, no
- * elements, no head or band. Its size and metal stay: what it was made in.
- */
-export function resetPiece(): { setting: StudioSetting; stones: StudioStone[]; elements: StudioElement[] } {
-  return { setting: { headCode: '', band: null }, stones: [], elements: [] }
-}
-
 /** The list with a new stone of `stoneCode`, in its own colour and first cut. */
 export function addStone(itemType: StudioItemType, list: StudioStone[], stoneCode: string): StudioStone[] {
   if (list.length >= STUDIO_MAX_STONES) return list
@@ -487,6 +490,22 @@ export function addStone(itemType: StudioItemType, list: StudioStone[], stoneCod
       placement: { ...AUTO_PLACEMENT },
     },
   ]
+}
+
+/** The list with a new stone of `stoneCode` where it was put on the piece, in a setting of its own when it came in one. */
+export function addStoneAt(
+  itemType: StudioItemType,
+  list: StudioStone[],
+  stone: { stoneCode: string; headCode?: string | null },
+  placement: StudioPlacement,
+): StudioStone[] {
+  const added = addStone(itemType, list, stone.stoneCode)
+  if (added === list) return list
+  const last = added[added.length - 1]
+  // A stone put on the side is an accent, whatever its place in the list.
+  const cutCode = last.cutCode
+  const { min, max } = stoneSizeRange(stone.stoneCode, cutCode)
+  return [...list, withHead({ ...last, sizeMm: clampNumber(stone.headCode ? 3.5 : 2.5, min, max), placement }, stone.headCode ?? null)]
 }
 
 /** The stone as another kind of stone: in its own colour, the cut and size kept when it allows them. */
@@ -524,8 +543,8 @@ function newElementSizeMm(
   stones: number,
   bandWidthMm: number,
 ): number | null {
-  const def = elementDef(elementCode)
-  if (!def) return null
+  const def = elementCode ? elementDef(elementCode) : null
+  if (!def) return itemType === 'NECKLACE' ? 14 : 8
   let wanted: number
   if (itemType === 'RING') wanted = clampNumber(bandWidthMm * 1.4, 3.5, 8)
   else if (itemType === 'EARRINGS') wanted = index === 0 && stones === 0 ? 8 : 5
@@ -541,6 +560,7 @@ function elementOf(parts: Omit<StudioElement, 'sizeMm' | 'placement'>, sizeMm: n
   if (parts.customUploadId !== undefined) element.customUploadId = parts.customUploadId
   if (parts.text !== undefined) element.text = parts.text
   if (parts.variant !== undefined) element.variant = parts.variant
+  if (parts.outline !== undefined) element.outline = parts.outline
   element.sizeMm = sizeMm
   element.placement = placement
   return element
@@ -554,7 +574,8 @@ export function elementsFromParameters(parameters: Record<string, unknown> | und
     if (!record) return []
     const elementCode = typeof record.elementCode === 'string' ? record.elementCode : undefined
     const customUploadId = typeof record.customUploadId === 'string' ? record.customUploadId : undefined
-    if (!elementCode && !customUploadId) return []
+    const outline = Array.isArray(record.outline) ? (record.outline as number[][][]) : undefined
+    if (!elementCode && !customUploadId && !outline) return []
     // The round initial of older designs keeps its code (it has no catalogue entry of its own).
     const def = elementCode === 'INITIAL' ? null : elementDef(elementCode)
     const text = def?.text ? elementText(def, record.text) : undefined
@@ -566,7 +587,7 @@ export function elementsFromParameters(parameters: Record<string, unknown> | und
         : undefined
     const size = finiteNumber(record.sizeMm)
     const sizeMm = size == null ? null : def ? clampNumber(size, def.minMm, def.maxMm) : size
-    return [elementOf({ elementCode, customUploadId, text, variant }, sizeMm, readStudioPlacement(record.placement))]
+    return [elementOf({ elementCode, customUploadId, text, variant, outline }, sizeMm, readStudioPlacement(record.placement))]
   })
 }
 
@@ -577,7 +598,7 @@ export function elementsFromParameters(parameters: Record<string, unknown> | und
 export function addElement(
   itemType: StudioItemType,
   list: StudioElement[],
-  item: { elementCode?: string; customUploadId?: string },
+  item: { elementCode?: string; customUploadId?: string; outline?: number[][][] },
   bandWidthMm: number,
   stones = 0,
   placement: StudioPlacement = AUTO_PLACEMENT,
@@ -590,10 +611,11 @@ export function addElement(
       {
         elementCode: item.elementCode,
         customUploadId: item.customUploadId,
+        outline: item.outline,
         text: def?.text ? '' : undefined,
         variant: def?.variants.length ? def.variants[0] : undefined,
       },
-      newElementSizeMm(itemType, item.elementCode, list.length, stones, bandWidthMm),
+      item.customUploadId ? null : newElementSizeMm(itemType, item.elementCode, list.length, stones, bandWidthMm),
       { ...placement },
     ),
   ]
@@ -636,6 +658,7 @@ export function elementPayload(element: StudioElement): Record<string, unknown> 
   const payload: Record<string, unknown> = {}
   if (element.elementCode) payload.elementCode = element.elementCode
   if (element.customUploadId) payload.customUploadId = element.customUploadId
+  if (element.outline) payload.outline = element.outline
   if (element.text !== undefined) payload.text = element.text
   if (element.variant) payload.variant = element.variant
   if (element.sizeMm != null) payload.sizeMm = round1(element.sizeMm)
@@ -975,20 +998,6 @@ export function earringXY(place: { angleDeg: number; offsetMm: number }): { xMm:
 }
 
 /**
- * The placement an earring's up / down and left / right sliders give (the client's notes of 7.12):
- * still the angle and distance the server keeps, no farther than it accepts; out from behind the
- * head; its turn kept. At the very middle 0.1 mm out (a saved 0 means its automatic place).
- */
-export function placementFromEarringXY(placement: StudioPlacement, xMm: number, yMm: number): StudioPlacement {
-  const r = Math.min(EARRING_ORBIT_MAX_MM, Math.hypot(xMm, yMm))
-  return {
-    angleDeg: round1(normalDeg((Math.atan2(yMm, xMm) * 180) / Math.PI)),
-    offsetMm: Math.max(0.1, round1(r)),
-    rotationDeg: placement.rotationDeg,
-  }
-}
-
-/**
  * Where the earring's `index`th stone / element is drawn round its centre (degrees, mm), its
  * automatic place resolved, or null: no place of its own (the centre stone, a stud's halo, a stud's
  * element face, a drop's charm, an element put on another). The shared geometry's
@@ -1080,22 +1089,71 @@ export function stonesOverlapping(
 ): [number, number] | null {
   if (itemType === 'EARRINGS' || stones.length < 2) return null
   const withStones = { ...(parameters ?? {}), stones: stones.map(stonePayload) }
-  const centreHead = itemType === 'RING' && hasCentreHead('RING', withStones)
-  const placed = stones.map((stone, i) => {
-    const headed = itemType === 'RING' && Boolean(stone.headCode || (i === 0 && centreHead))
-    const width = (stone.sizeMm ?? (i === 0 ? 5 : 2.5)) + (headed ? 1 : 0)
-    return { angle: shownAngleDeg(itemType, 'STONE', i, stone.placement, withStones), offset: stone.placement.offsetMm ?? 0, width }
-  })
+  const placed = stones.map((_stone, i) => stoneSpot(itemType, stones, i, withStones))
   for (let i = 0; i < placed.length; i++) {
     for (let j = i + 1; j < placed.length; j++) {
-      const turn = Math.abs(normalDeg(placed[i].angle - placed[j].angle + 180) - 180)
-      const along = (turn * Math.PI * radiusMm) / 180
-      const apart = Math.hypot(along, placed[i].offset - placed[j].offset)
-      if (apart < (placed[i].width + placed[j].width) / 2 + MIN_STONE_GAP_MM) return [i, j]
+      if (apartMm(placed[i], placed[j], radiusMm) < 0) return [i, j]
     }
   }
   return null
 }
+
+/**
+ * The place nearest `fromDeg` (one side, then the other) where a stone `widthMm` wide, `offsetMm`
+ * across or out, touches no other stone, or null when the whole round is full (the client's notes
+ * of 17.12: copies stop only then).
+ */
+export function freeAngleDeg(
+  itemType: StudioItemType,
+  stones: StudioStone[],
+  parameters: Record<string, unknown> | undefined,
+  radiusMm: number,
+  fromDeg: number,
+  offsetMm: number,
+  widthMm: number,
+): number | null {
+  const withStones = { ...(parameters ?? {}), stones: stones.map(stonePayload) }
+  const taken = stones.map((stone, i) => stoneSpot(itemType, stones, i, withStones))
+  for (let k = 0; k <= 360; k++) {
+    const deg = normalDeg(fromDeg + (k % 2 ? 1 : -1) * Math.ceil(k / 2))
+    if (taken.every((spot) => apartMm(spot, { angle: deg, offset: offsetMm, width: widthMm }, radiusMm) >= 0)) return round1(deg)
+  }
+  return null
+}
+
+type StoneSpot = { angle: number; offset: number; width: number }
+
+/** Where a stone is shown on the piece and how wide it is there (in a head, a millimetre more). */
+function stoneSpot(itemType: StudioItemType, stones: StudioStone[], i: number, parameters: Record<string, unknown>): StoneSpot {
+  const stone = stones[i]
+  const headed = itemType !== 'RING' || Boolean(stone.headCode || (i === 0 && hasCentreHead('RING', parameters)))
+  return {
+    angle: shownAngleDeg(itemType, 'STONE', i, stone.placement, parameters),
+    offset: stone.placement.offsetMm ?? 0,
+    width: (stone.sizeMm ?? (i === 0 ? 5 : 2.5)) + (headed ? 1 : 0),
+  }
+}
+
+/** How wide a stone is on the piece (stoneSpot's rule), for one not on it yet. */
+export function spotWidthMm(itemType: StudioItemType, stone: Pick<StudioStone, 'sizeMm' | 'headCode'>): number {
+  return (stone.sizeMm ?? 2.5) + (itemType !== 'RING' || stone.headCode ? 1 : 0)
+}
+
+/** The room left between two stones on the piece (negative: they go into one another). */
+function apartMm(a: StoneSpot, b: StoneSpot, radiusMm: number): number {
+  const turn = Math.abs(normalDeg(a.angle - b.angle + 180) - 180)
+  return Math.hypot((turn * Math.PI * radiusMm) / 180, a.offset - b.offset) - (a.width + b.width) / 2 - MIN_STONE_GAP_MM
+}
+
+/** The most stones one row of a ring's band setting holds all the way round (the geometry's own count). */
+export function rowMostStones(band: Pick<StudioBand, 'settingCode' | 'stoneSizeMm'>, outerRadiusMm: number): number {
+  const d = band.stoneSizeMm
+  const raised = ['BAND_SURFACE_PRONG', 'BAND_SHARED_PRONG', 'BAND_SCALLOP', 'BAND_FISHTAIL'].includes(band.settingCode)
+  const gap = band.settingCode === 'BAND_GYPSY_FLUSH' ? d * 1.2 : band.settingCode === 'BAND_BEZEL' ? bandWallMm(d) * 2 + 0.1 : raised ? 0.35 : 0.2
+  return Math.min(MAX_ROW_STONES, Math.max(1, Math.floor((Math.PI * 2 * outerRadiusMm) / (d + gap))))
+}
+/** The most the geometry draws in a row (MAX_BAND_STONES). */
+const MAX_ROW_STONES = 60
 
 export type BandWidthConflict = {
   settingCode: string
@@ -1157,16 +1215,6 @@ export function bandWidthConflict(
   return null
 }
 
-export function noteFromParameters(parameters: Record<string, unknown> | undefined): string {
-  const note = parameters?.personalNote
-  return typeof note === 'string' ? note : ''
-}
-
-export function inspirationUploadFromParameters(parameters: Record<string, unknown> | undefined): string | undefined {
-  const id = parameters?.inspirationUploadId
-  return typeof id === 'string' ? id : undefined
-}
-
 /**
  * The parameters with a picture made by the inspiration AI as the design's inspiration picture
  * (PRD 5.4 step 7: "upload an inspiration image or generate using AI"), or null when it already
@@ -1188,6 +1236,7 @@ export type StudioDrafts = {
   setting?: StudioSetting | null
   stones?: StudioStone[] | null
   elements?: StudioElement[] | null
+  finish?: FinishCode | null
 }
 
 /** JSON with object keys in one order, so two equal values always compare equal. */
@@ -1198,7 +1247,7 @@ function stableJson(value: unknown): string {
   })
 }
 
-export type DraftChanges = { size: boolean; metal: boolean; setting: boolean; stones: boolean; elements: boolean }
+export type DraftChanges = { size: boolean; metal: boolean; setting: boolean; stones: boolean; elements: boolean; finish: boolean }
 
 /**
  * Which drafts hold a choice the saved design does not have. A tab only opened (its draft read
@@ -1216,16 +1265,8 @@ export function changedDrafts(
     setting: differs(drafts.setting, settingFromParameters(itemType, parameters)),
     stones: differs(drafts.stones, stonesFromParameters(parameters)),
     elements: differs(drafts.elements, elementsFromParameters(parameters)),
+    finish: differs(drafts.finish, finishOf(parameters?.finishCode)),
   }
-}
-
-/** Whether any draft holds a choice the saved design does not have. */
-export function draftsChanged(
-  itemType: StudioItemType,
-  parameters: Record<string, unknown> | undefined,
-  drafts: StudioDrafts,
-): boolean {
-  return Object.values(changedDrafts(itemType, parameters, drafts)).some(Boolean)
 }
 
 /**
@@ -1244,6 +1285,7 @@ export function viewerParameters(
   if (drafts.setting) next.setting = settingPayload(drafts.setting, saved, itemType)
   if (drafts.stones) next.stones = drafts.stones.map(stonePayload)
   if (drafts.elements) next.elements = drafts.elements.map(elementPayload)
+  if (drafts.finish) next.finishCode = drafts.finish
   return next
 }
 

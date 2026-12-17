@@ -66,6 +66,8 @@ export const configuration = () => {
       apiKey: process.env.GEMINI_API_KEY,
       /** Image model; empty = gemini-3.1-flash-image. */
       imageModel: process.env.GEMINI_IMAGE_MODEL,
+      /** Model that reads a picture into a design; empty = gemini-3.5-flash-lite. */
+      textModel: process.env.GEMINI_TEXT_MODEL,
     },
     visualization: {
       /** Try-on jobs one user may start per 24 hours (each one stores a generated image). */

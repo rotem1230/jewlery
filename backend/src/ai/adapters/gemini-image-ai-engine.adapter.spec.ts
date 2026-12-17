@@ -1,6 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import {
   GEMINI_DEFAULT_IMAGE_MODEL,
+  GEMINI_DEFAULT_TEXT_MODEL,
   GEMINI_INTERACTIONS_URL,
   GeminiImageAiEngineAdapter,
 } from './gemini-image-ai-engine.adapter';
@@ -176,5 +177,52 @@ describe('GeminiImageAiEngineAdapter', () => {
     await expect(bare.generate({ prompt: 'x', itemCode: 'RING' })).rejects.toThrow(/GEMINI_API_KEY/);
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(adapter().isConfigured()).toBe(true);
+  });
+
+  describe('the creations of 17.12', () => {
+    type Sent = { model: string; store: boolean; response_format: Record<string, unknown>; input: Array<{ content: Array<{ type: string; text?: string; data?: string }> }> };
+    const sent = () => body() as unknown as Sent;
+
+    it("a design worn: the designer's photo first, then their piece, and the person left as they are", async () => {
+      answer(() => json(interaction([{ type: 'image', mime_type: 'image/jpeg', data: JPEG.toString('base64') }])));
+      await adapter().generate({
+        prompt: 'on my hand',
+        itemCode: 'RING',
+        image: { bytes: JPEG, mimeType: 'image/jpeg' },
+        piece: { bytes: PNG, mimeType: 'image/png' },
+        choices: { metal: '18K yellow gold', stones: ['ruby'], elements: [] },
+      });
+      const [text, photo, piece, ...more] = sent().input[0].content;
+      expect(more).toEqual([]);
+      expect([photo.data, piece.data]).toEqual([JPEG.toString('base64'), PNG.toString('base64')]);
+      expect(text.text).toContain('on a finger');
+      expect(text.text).toContain('18K yellow gold');
+      expect(text.text).toMatch(/Change nothing else/);
+      expect(text.text).not.toContain('no people');
+      // The photo's own proportions.
+      expect(sent().response_format).toEqual({ type: 'image', mime_type: 'image/jpeg', image_size: '1K' });
+      expect(sent().store).toBe(false);
+    });
+
+    it('a personal element: one solid black shape on white', async () => {
+      answer(() => json(interaction([{ type: 'image', mime_type: 'image/jpeg', data: JPEG.toString('base64') }])));
+      expect((await adapter().silhouette('פנתר')).image.equals(JPEG)).toBe(true);
+      expect(sent().input[0].content[0].text).toContain('פנתר');
+      expect(sent().input[0].content[0].text).toMatch(/single connected solid black shape on a pure white background/);
+    });
+
+    it('a design read from a picture: JSON of the schema asked for, by the text model', async () => {
+      answer(() => json(interaction([{ type: 'text', text: '{"metalCode":' }, { type: 'text', text: '"SILVER"}' }])));
+      const schema = { type: 'object', properties: {} };
+      const { answer: said } = await adapter().describe({ prompt: 'like this', itemCode: 'RING', image: { bytes: PNG, mimeType: 'image/png' }, schema });
+      expect(said).toEqual({ metalCode: 'SILVER' });
+      expect(sent()).toMatchObject({ model: GEMINI_DEFAULT_TEXT_MODEL, store: false, response_format: { type: 'text', mime_type: 'application/json', schema } });
+      expect(sent().input[0].content.map((c) => c.type)).toEqual(['text', 'image']);
+    });
+
+    it('an answer that is not JSON is an error, not a design', async () => {
+      answer(() => json(interaction([{ type: 'text', text: 'I cannot help with that' }])));
+      await expect(adapter().describe({ prompt: 'x', itemCode: 'RING', image: { bytes: PNG, mimeType: 'image/png' }, schema: {} })).rejects.toThrow(/no JSON/);
+    });
   });
 });

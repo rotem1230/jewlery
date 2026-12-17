@@ -3,8 +3,17 @@ import { apiGet, apiPost } from '@/src/lib/api'
 
 export type AiJobStatus = 'QUEUED' | 'RUNNING' | 'SUCCEEDED' | 'FAILED' | 'CANCELLED'
 
+/**
+ * What a creation is (the client's notes of 17.12): a picture of the design; the design worn, on the
+ * designer's own photo; a personal element's silhouette; a design read from a picture.
+ */
+export type AiJobKind = 'DESIGN' | 'WORN' | 'ELEMENT' | 'EDIT'
+
 export type AiGenerationJob = {
   id: string
+  kind?: AiJobKind
+  /** ELEMENT: the silhouette. EDIT: the design's parameters, as the AI read them. */
+  result?: { outline?: number[][][]; parameters?: Record<string, unknown> } | null
   designId: string | null
   prompt: string
   status: AiJobStatus
@@ -34,7 +43,17 @@ export function reportAiJob(id: string, reason: string): Promise<AiGenerationJob
   return apiPost<AiGenerationJob>(`/ai/jobs/${id}/report`, { reason })
 }
 
-export function createInspiration(payload: { designId?: string; prompt: string }): Promise<AiGenerationJob> {
+export type AiJobRequest = {
+  designId?: string
+  prompt: string
+  kind?: AiJobKind
+  /** WORN: the designer's photo. EDIT: the picture the design is read from. */
+  photoUploadId?: string
+  /** WORN: the designer agreed to this photo being sent to the provider. */
+  photoConsent?: true
+}
+
+export function createInspiration(payload: AiJobRequest): Promise<AiGenerationJob> {
   return apiPost<AiGenerationJob>('/ai/inspiration', payload)
 }
 

@@ -337,7 +337,9 @@ describe('the client catalogue in the geometry', () => {
     expect(placementFromPoint(spec, [0, 10, 0.4])).toEqual({ angleDeg: 90, offsetMm: 0.4 });
     expect(placementFromPoint(spec, [-10, 0, 9])).toEqual({ angleDeg: 180, offsetMm: 1.5 });
     expect(placementFromPoint(specFromParameters('NECKLACE', {}), [0, -100, 0]).angleDeg).toBe(270);
-    expect(placementFromPoint(specFromParameters('EARRINGS', {}), [14, 0, 0])).toEqual({ angleDeg: 0, offsetMm: 3 });
+    expect(placementFromPoint(specFromParameters('EARRINGS', {}), [14, 0, 0])).toEqual({ angleDeg: 180, offsetMm: 3 });
+    // The pair is a mirror image (17.12): the same place on the left earring is 14 mm the other way.
+    expect(placementFromPoint(specFromParameters('EARRINGS', {}), [-14, 0, 0])).toEqual({ angleDeg: 180, offsetMm: 3 });
   });
 
   it('a necklace pendant moves along the chain', () => {
@@ -423,7 +425,7 @@ describe('the client notes of 23.11: the head on the band, shapes, elements by t
   /** How far across the band its metal reaches at `angleDeg` (either side). */
   const reach = (model: JewelryModel, angleDeg: number) => Math.max(...bandFaces(model, angleDeg).map(([lo, hi]) => Math.max(-lo, hi)));
 
-  it('the centre stone sits on the band, not on legs above it, and never pokes into the finger', () => {
+  it('the centre stone sits close over the band in its head (17.12: as in the client pictures), and never pokes into the finger', () => {
     for (const [sizeMm, bandWidthMm] of [[5.2, 3], [7.3, 2], [3, 1.5]]) {
       for (const headCode of ['BASKET', 'BEZEL', 'PEG_HEAD', 'TRELLIS']) {
         const model = ring({ stones: [{ stoneCode: 'DIAMOND', sizeMm }], setting: { headCode } }, { bandWidthMm });
@@ -434,11 +436,11 @@ describe('the client notes of 23.11: the head on the band, shapes, elements by t
         const culet = Math.min(...r);
         const top = Math.max(...r);
         const label = `${headCode} ${sizeMm}mm on ${bandWidthMm}mm`;
-        // The pavilion reaches down to the band: no gap (gallery / "legs") under the stone.
-        expect({ label, onBand: culet <= ro + 0.05 }).toEqual({ label, onBand: true });
+        // The pavilion comes down to a tenth of the stone over the band: room for the head's rails, no long legs.
+        expect({ label, onBand: culet <= ro + sizeMm * 0.1 + 0.05 }).toEqual({ label, onBand: true });
         expect({ label, insideRing: culet >= ri + 0.25 }).toEqual({ label, insideRing: true });
-        // The table stands a little over the band (crown + part of the pavilion), not 3–4 mm up.
-        expect({ label, low: top - ro <= sizeMm * 0.5 }).toEqual({ label, low: true });
+        // The stone's own height over that, and no more.
+        expect({ label, low: top - ro <= sizeMm * 0.75 }).toEqual({ label, low: true });
       }
     }
   });
@@ -654,10 +656,10 @@ describe('the client notes of 24.11: a ring shown head up, an earring element be
     const autoMean = auto.reduce((s, q) => [s[0] + q[0], s[1] + q[1]], [0, 0]).map((v) => v / auto.length);
     expect(Math.hypot(autoMean[0], autoMean[1])).toBeGreaterThan(4);
     // Turned to an angle but no distance (the "around" slider): still beside the head, at that angle.
-    const turned = outerMetal(buildJewelry(stud({ angleDeg: 180, offsetMm: 0 })));
+    const turned = outerMetal(buildJewelry(stud({ angleDeg: 0, offsetMm: 0 })));
     expect(turned.reduce((s, q) => s + q[0], 0) / turned.length).toBeLessThan(-4);
     // Placed at a distance: around the head at that distance, as before.
-    const far = outerMetal(buildJewelry(stud({ angleDeg: 0, offsetMm: 8 })));
+    const far = outerMetal(buildJewelry(stud({ angleDeg: 180, offsetMm: 8 })));
     expect(far.reduce((s, q) => s + q[0], 0) / far.length).toBeGreaterThan(6);
   });
 
@@ -674,7 +676,8 @@ describe('the client notes of 24.11: a ring shown head up, an earring element be
     expect(against.offsetMm).toBeCloseTo(5.5, 5);
     expect(against.behindHead).toBeUndefined();
     // Farther away: where the finger is, as before.
-    expect(dragPlacement(spec, el, at(9, 0), null)).toEqual({ angleDeg: 0, offsetMm: 9 });
+    expect(dragPlacement(spec, el, at(9, 0), null)).toEqual({ angleDeg: 180, offsetMm: 9 });
+    expect(dragPlacement(spec, el, at(9, 0, -11), null)).toEqual({ angleDeg: 0, offsetMm: 9 });
     // The studio offers "centre it behind the stone" for exactly these elements.
     expect(placementControls('EARRINGS', 'ELEMENT', 0, { stones: 1, centreHead: true, earringStyle: 'stud' }).behindHead).toBe(true);
     expect(placementControls('EARRINGS', 'ELEMENT', 1, { stones: 1, centreHead: true, earringStyle: 'drop' }).behindHead).toBeUndefined();
@@ -846,18 +849,18 @@ describe('element ranges for the studio: which element a touch on the metal is o
     expect(r).toEqual({ index: 0, start: expect.any(Number), count: metalTriangles(bracelet) - metalTriangles(bare) });
   });
 
-  it('earrings: each element is drawn on both earrings, so it has two ranges', () => {
+  it('earrings: each element is drawn on both earrings, and its loop and link are its own too', () => {
     // With a stone head (a stud without stone or element shows a metal ball instead).
     const studParams = { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'SAPPHIRE', sizeMm: 5 }] };
     const stud = buildJewelry(specFromParameters('EARRINGS', { ...studParams, elements: [heart({ angleDeg: 90, offsetMm: 6 })] }));
     const bare = buildJewelry(specFromParameters('EARRINGS', studParams));
     const ranges = rangesOf(stud);
-    expect(ranges.map((x) => x.index)).toEqual([0, 0]);
-    expect(ranges[0].count + ranges[1].count).toBe(metalTriangles(stud) - metalTriangles(bare));
+    expect(new Set(ranges.map((x) => x.index))).toEqual(new Set([0]));
+    expect(ranges.reduce((sum, x) => sum + x.count, 0)).toBe(metalTriangles(stud) - metalTriangles(bare));
     const drop = buildJewelry(
       specFromParameters('EARRINGS', { size: { earringStyleCode: 'drop' }, stones: [{ stoneCode: 'DIAMOND' }], elements: [heart(), { ...star, sizeMm: 16 }] }),
     );
-    expect(rangesOf(drop).map((x) => x.index)).toEqual([0, 1, 0, 1]);
+    expect(new Set(rangesOf(drop).map((x) => x.index))).toEqual(new Set([0, 1]));
   });
 
   it('turning the model for the view keeps the ranges', () => {

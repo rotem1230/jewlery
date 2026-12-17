@@ -6,6 +6,7 @@ import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import { ChevronDown, ChevronUp } from 'lucide-react-native'
 import { ScreenTopBar } from '@/src/components/layout/ScreenTopBar'
 import { DesignDetailsCard } from '@/src/components/designs/DesignDetailsCard'
+import { DesignExtras } from '@/src/components/designs/DesignExtras'
 import { QuoteOfferCard } from '@/src/components/designs/QuoteOfferCard'
 import { BrandButton } from '@/src/components/ui/BrandButton'
 import { Field } from '@/src/components/ui/Field'
@@ -316,6 +317,17 @@ export function DesignDetailsScreen() {
                   ) : null}
                 </View>
               )}
+
+              {!editing ? (
+                <DesignExtras
+                  key={design.version}
+                  design={design}
+                  editable={actions.editDetails}
+                  onChanged={refresh}
+                  onShow={setViewerUri}
+                  onPlans={() => tabNavigation?.navigate('Profile', { screen: 'Pricing', initial: false })}
+                />
+              ) : null}
 
               {showQuotes ? (
                 <View style={styles.quotes}>

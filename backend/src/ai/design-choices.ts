@@ -1,6 +1,9 @@
 import { PrismaService } from '../database/prisma.service';
 import { CLASPS, CUTS, DEFAULT_PRONGS, LEGACY_SETTINGS, PRONG_COUNTS, chainStyleDef, elementDef, elementText, headHasProngs, paletteColor, settingDef, stoneDef } from '../jewelry/catalog';
-import { MAX_ELEMENTS, MAX_STONES } from '../jewelry/geometry';
+
+/** The most stones and elements told to the AI: the picture is described, not listed out. */
+const MAX_TOLD_STONES = 12;
+const MAX_TOLD_ELEMENTS = 6;
 
 /** The designer's choices, in words for the AI picture (only what was chosen; nothing assumed). */
 export type DesignChoices = {
@@ -113,7 +116,8 @@ export function describeChoices(parameters: unknown, catalog: ChoiceCatalog): De
   }
 
   if (Array.isArray(params.stones)) {
-    for (const item of params.stones.slice(0, MAX_STONES)) {
+    for (const item of params.stones) {
+      if (choices.stones.length >= MAX_TOLD_STONES) break;
       const stone = record(item);
       const stoneCode = code(stone?.stoneCode);
       if (!stoneCode) continue;
@@ -155,11 +159,21 @@ export function describeChoices(parameters: unknown, catalog: ChoiceCatalog): De
   const shank = code(record(params.size)?.shankStyle)?.toUpperCase();
   if (shank && SHANK_WORDS[shank]) choices.shank = SHANK_WORDS[shank];
 
+  // A chain's balls replaced (the client's notes of 17.12).
+  const bead = record(chain?.bead);
+  if (choices.chain && bead) {
+    const element = elementDef(bead.elementCode);
+    const stone = stoneDef(bead.stoneCode);
+    if (element) choices.chain += ` with ${element.labelEn.toLowerCase()} charms in place of its balls`;
+    else if (stone) choices.chain += ` with ${stone.nameEn.toLowerCase()} stones in settings in place of its balls`;
+  }
+
   const finishCode = code(params.finishCode);
   if (finishCode) choices.finish = `${name(catalog.finishes, finishCode)} finish`;
 
   if (Array.isArray(params.elements)) {
-    for (const item of params.elements.slice(0, MAX_ELEMENTS)) {
+    for (const item of params.elements) {
+      if (choices.elements.length >= MAX_TOLD_ELEMENTS) break;
       const element = record(item);
       const elementCode = code(element?.elementCode);
       if (!elementCode) continue;

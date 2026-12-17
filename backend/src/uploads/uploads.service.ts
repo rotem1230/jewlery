@@ -479,7 +479,8 @@ export class UploadsService {
       this.prisma.portfolioItem.count({ where: { uploadId } }),
       this.prisma.message.count({ where: { imageUploadId: uploadId } }),
       this.prisma.designAsset.count({ where: { uploadId } }),
-      this.prisma.aiGenerationJob.count({ where: { outputUploadId: uploadId } }),
+      // A picture of the designer wearing a design is theirs to delete, and is deleted after a while.
+      this.prisma.aiGenerationJob.count({ where: { outputUploadId: uploadId, kind: { not: 'WORN' } } }),
       this.prisma.renderJob.count({ where: { outputUploadId: uploadId } }),
       this.prisma.visualizationJob.count({
         where: {

@@ -103,14 +103,14 @@ describe('Exports are made from the design itself', () => {
   it('a design cannot carry more stones or elements than a piece is built with', async () => {
     const user = await registerVerified(t);
     const design = await createDraftDesign(t, user);
-    const stones = Array.from({ length: 13 }, () => ({ stoneCode: 'DIAMOND' }));
+    const stones = Array.from({ length: 41 }, () => ({ stoneCode: 'DIAMOND' }));
     const res = await t.http
       .patch(`${API}/designs/${design.id}`)
       .set(user.auth)
       .send({ version: 1, parameters: { ...VALID_RING_PARAMETERS, stones } })
       .expect(400);
-    expect(JSON.stringify(res.body.errors)).toContain('at most 12');
-    const elements = Array.from({ length: 7 }, () => ({ elementCode: 'STAR' }));
+    expect(JSON.stringify(res.body.errors)).toContain('at most 40');
+    const elements = Array.from({ length: 13 }, () => ({ elementCode: 'STAR' }));
     await t.http
       .patch(`${API}/designs/${design.id}`)
       .set(user.auth)

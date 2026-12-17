@@ -439,10 +439,10 @@ model EmailVerificationToken {
 model UserConsent {
   id              String   @id @default(uuid()) @db.Uuid
   userId          String   @db.Uuid
-  kind            String // TERMS | MARKETING | PURCHASE | GALLERY_LICENSE | JEWELER_HANDOFF
+  kind            String // TERMS | MARKETING | PURCHASE | GALLERY_LICENSE | JEWELER_HANDOFF | AI_BODY_PHOTO
   granted         Boolean
   documentVersion Int? // TERMS: the version of the published "tos" page accepted
-  source          String // signup | signup_older_app | oauth_signup | preferences | checkout | change_plan | publish | jeweler_handoff
+  source          String // signup | signup_older_app | oauth_signup | preferences | checkout | change_plan | publish | jeweler_handoff | studio_render
   /// What the decision is about: the plan bought (PURCHASE), the design published (GALLERY), the jeweler (JEWELER_HANDOFF).
   subject         String?
   /// The version of that subject (the design's version for GALLERY).
@@ -1053,9 +1053,17 @@ model AiGenerationJob {
   id             String    @id @default(uuid()) @db.Uuid
   designId       String?   @db.Uuid
   requestedById  String    @db.Uuid
+  /// DESIGN (a picture of the design) | WORN (on the designer's own photo) | ELEMENT (a silhouette) | EDIT (a design read from a picture).
+  kind           String    @default("DESIGN")
   prompt         String
   status         JobStatus @default(QUEUED)
+  /// WORN: the designer's photo, deleted as soon as the job ends. EDIT: the picture read.
+  inputUploadId  String?   @db.Uuid
   outputUploadId String?   @db.Uuid
+  /// ELEMENT: { outline }. EDIT: { parameters }.
+  result         Json?
+  /// WORN: when its picture was deleted (kept viz_retention_hours).
+  purgedAt       DateTime?
   errorMessage   String?
   createdAt      DateTime  @default(now())
   finishedAt     DateTime?

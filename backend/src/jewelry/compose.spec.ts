@@ -1,5 +1,5 @@
 import * as jpeg from 'jpeg-js';
-import { MAX_STONES, buildJewelry, specFromParameters } from './geometry';
+import { MAX_ELEMENTS, MAX_STONES, buildJewelry, specFromParameters } from './geometry';
 import { MAX_DECODE_SIDE, applyOrientation, composite, decodePhoto, jpegOrientation, jpegSize, matchLight } from './compose';
 import { decodePng, encodePng, RgbaImage } from './png';
 
@@ -90,9 +90,9 @@ describe('geometry bounds', () => {
     const many = Array.from({ length: 5000 }, () => ({ stoneCode: 'DIAMOND' }));
     const spec = specFromParameters('RING', { stones: many, elements: Array.from({ length: 5000 }, () => ({ elementCode: 'STAR' })) });
     expect(spec.stones).toHaveLength(MAX_STONES);
-    expect(spec.elements.length).toBeLessThanOrEqual(6);
+    expect(spec.elements.length).toBeLessThanOrEqual(MAX_ELEMENTS);
     const triangles = buildJewelry(spec).parts.reduce((s, p) => s + p.mesh.indices.length / 3, 0);
-    expect(triangles).toBeLessThan(60_000);
+    expect(triangles).toBeLessThan(120_000);
   });
 });
 

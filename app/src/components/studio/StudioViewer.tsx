@@ -49,8 +49,21 @@ export function selectFromMessage(data: string): StudioEditTarget | null {
   }
 }
 
-/** Where an element dragged from the list was let go on the piece, or that it missed the piece. */
-export type StudioDropResult = { miss: true } | { angleDeg: number; offsetMm: number; behindHead?: true }
+/** "Delete" or "duplicate" pressed beside the item on the model, or null for any other message. */
+export type StudioModelAction = StudioEditTarget & { action: 'delete' | 'duplicate' }
+export function actionFromMessage(data: string): StudioModelAction | null {
+  if (!data.startsWith('action:')) return null
+  const item = selectFromMessage(`select:${data.slice('action:'.length)}`)
+  if (!item) return null
+  const { action } = JSON.parse(data.slice('action:'.length)) as { action?: unknown }
+  return action === 'delete' || action === 'duplicate' ? { ...item, action } : null
+}
+
+/**
+ * Where something dragged from a tray was let go on the piece (`on`: the stone or element already
+ * there), or that it missed the piece.
+ */
+export type StudioDropResult = { miss: true } | { angleDeg: number; offsetMm: number; behindHead?: true; on?: StudioEditTarget }
 
 /** A drop result posted by the page, or null for any other message. */
 export function dropFromMessage(data: string): StudioDropResult | null {
@@ -63,21 +76,22 @@ export function dropFromMessage(data: string): StudioDropResult | null {
     if (typeof angleDeg !== 'number' || !Number.isFinite(angleDeg) || typeof offsetMm !== 'number' || !Number.isFinite(offsetMm)) {
       return null
     }
-    return value.behindHead === true ? { angleDeg, offsetMm, behindHead: true } : { angleDeg, offsetMm }
+    const on = value.on ? selectFromMessage(`select:${JSON.stringify(value.on)}`) : null
+    return { angleDeg, offsetMm, ...(value.behindHead === true ? { behindHead: true as const } : {}), ...(on ? { on } : {}) }
   } catch {
     return null
   }
 }
 
 /**
- * What the screen drives while an element is dragged from the list over the model (x, y in the
+ * What the screen drives while something is dragged from a tray over the model (x, y in the
  * viewer's own points): show where it would go, drop it (the page answers through `onDrop`), or
  * stop showing it.
  */
 export type StudioViewerHandle = {
   dropHover(x: number, y: number): void
   dropEnd(): void
-  drop(x: number, y: number, element: Record<string, unknown>): void
+  drop(x: number, y: number, kind: 'stone' | 'element', item: Record<string, unknown>): void
 }
 
 type StudioViewerProps = {
@@ -95,13 +109,16 @@ type StudioViewerProps = {
    * here (those standing on their own, not in a fixed place). Null / left out: a touch turns the view.
    */
   grabElements?: number[] | null
-  onSelectElement?: (index: number) => void
   /**
    * The stone or setting tab is open (the meeting of 7.12, note 17): a touch on a stone (or its
    * head) selects it, and a drag moves the ones listed here, their heads with them. Null: off.
    */
   grabStones?: number[] | null
-  onSelectStone?: (index: number) => void
+  /** An item touched on the model, or null: a tap beside every one. */
+  onSelect?: (item: StudioEditTarget | null) => void
+  /** The chosen item: "delete" and "duplicate" stand by it on the model. */
+  selected?: StudioEditTarget | null
+  onAction?: (event: StudioModelAction) => void
   onDrop?: (result: StudioDropResult) => void
   ref?: Ref<StudioViewerHandle>
 }
@@ -152,9 +169,10 @@ export function StudioViewer({
   editTarget = null,
   onPlacement,
   grabElements = null,
-  onSelectElement,
   grabStones = null,
-  onSelectStone,
+  onSelect,
+  selected = null,
+  onAction,
   onDrop,
   ref: handleRef,
 }: StudioViewerProps) {
@@ -175,10 +193,10 @@ export function StudioViewer({
   const editJson = JSON.stringify(edit)
   const onPlacementRef = useRef(onPlacement)
   onPlacementRef.current = onPlacement
-  const onSelectRef = useRef(onSelectElement)
-  onSelectRef.current = onSelectElement
-  const onSelectStoneRef = useRef(onSelectStone)
-  onSelectStoneRef.current = onSelectStone
+  const onSelectRef = useRef(onSelect)
+  onSelectRef.current = onSelect
+  const onActionRef = useRef(onAction)
+  onActionRef.current = onAction
   const onDropRef = useRef(onDrop)
   onDropRef.current = onDrop
 
@@ -187,18 +205,25 @@ export function StudioViewer({
   grabRef.current = grab
   const grabJson = JSON.stringify(grab)
 
+  const removeLabel = t('studioModelDelete')
+  const copyLabel = t('studioModelDuplicate')
+  const select = useMemo(() => ({ type: 'select', item: selected, labels: { remove: removeLabel, copy: copyLabel } }), [selected, removeLabel, copyLabel])
+  const selectRef = useRef(select)
+  selectRef.current = select
+  const selectJson = JSON.stringify(select)
+
   useImperativeHandle(
     handleRef,
     () => ({
       dropHover: (x: number, y: number) => send(ref.current, { type: 'dropHover', x, y }),
       dropEnd: () => send(ref.current, { type: 'dropEnd' }),
-      drop: (x: number, y: number, element: Record<string, unknown>) => send(ref.current, { type: 'drop', x, y, element }),
+      drop: (x: number, y: number, kind: 'stone' | 'element', item: Record<string, unknown>) => send(ref.current, { type: 'drop', x, y, kind, item }),
     }),
     [],
   )
 
   const html = useMemo(() => studioViewerHtml({ itemType }), [itemType])
-  const htmlRev = `studio-${itemType}-parametric-v28`
+  const htmlRev = `studio-${itemType}-parametric-v29`
   const baseUrl = API_BASE_URL.replace(/\/api\/v1\/?$/, '')
   const layout = useRef({ width: 0, height: 0 })
 
@@ -221,6 +246,11 @@ export function StudioViewer({
     if (!ready.current) return
     send(ref.current, grabRef.current)
   }, [grabJson])
+
+  useEffect(() => {
+    if (!ready.current) return
+    send(ref.current, selectRef.current)
+  }, [selectJson])
 
   return (
     <View
@@ -265,8 +295,12 @@ export function StudioViewer({
           }
           if (typeof data === 'string' && data.startsWith('select:')) {
             const item = selectFromMessage(data)
-            if (item?.kind === 'element') onSelectRef.current?.(item.index)
-            else if (item?.kind === 'stone') onSelectStoneRef.current?.(item.index)
+            if (item || data === 'select:null') onSelectRef.current?.(item)
+            return
+          }
+          if (typeof data === 'string' && data.startsWith('action:')) {
+            const action = actionFromMessage(data)
+            if (action) onActionRef.current?.(action)
             return
           }
           if (typeof data === 'string' && data.startsWith('drop:')) {
@@ -282,27 +316,10 @@ export function StudioViewer({
           send(ref.current, designRef.current)
           send(ref.current, editRef.current)
           send(ref.current, grabRef.current)
+          send(ref.current, selectRef.current)
         }}
       />
-      <View style={styles.zoomStack} pointerEvents="box-none">
-        <Pressable
-          onPress={() => send(ref.current, { type: 'zoom', factor: 0.82 })}
-          style={styles.zoomBtn}
-          accessibilityRole="button"
-          accessibilityLabel={t('studioZoomInA11y')}
-        >
-          <Text style={styles.zoomMark}>+</Text>
-        </Pressable>
-        <Pressable
-          onPress={() => send(ref.current, { type: 'zoom', factor: 1.22 })}
-          style={styles.zoomBtn}
-          accessibilityRole="button"
-          accessibilityLabel={t('studioZoomOutA11y')}
-        >
-          <Text style={styles.zoomMark}>−</Text>
-        </Pressable>
-      </View>
-      {/* Front / side / top: one tap turns the model square to that view (the client's notes of 23.11). */}
+      {/* Front / side / top: one tap turns the model square to that view, out of any zoom (the client's notes of 23.11, 17.12). */}
       <View style={styles.viewStack} pointerEvents="box-none">
         {VIEW_BUTTONS.map(({ view, labelKey }) => (
           <Pressable
@@ -331,30 +348,6 @@ const styles = StyleSheet.create({
   web: {
     flex: 1,
     backgroundColor: 'transparent',
-  },
-  zoomStack: {
-    position: 'absolute',
-    left: 18,
-    top: 12,
-    zIndex: 4,
-    gap: 8,
-  },
-  zoomBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: colors.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  zoomMark: {
-    fontFamily: 'Heebo',
-    fontSize: 22,
-    fontWeight: '600',
-    color: colors.brand,
-    marginTop: -1,
   },
   viewStack: {
     position: 'absolute',

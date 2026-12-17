@@ -67,7 +67,7 @@ describe('stone ranges: which stone (with its head) a touch on the model is on (
     );
     // Every part of this ring as the geometry drew it before (3af05e4); 648 designs of every kind
     // were compared the same way when the ranges came in, none different.
-    expect(sha(parts.join('\n'))).toBe('3806ab398722a7a8e564a923d27e93385fb7c9bcb10acd95be7d0c106e54a5ff');
+    expect(sha(parts.join('\n'))).toBe('0a3f67e380a9af379f7cfe401614e5af4a607af58a7b2ddeed8be71a322f446e');
     // The band is no stone: a ring without stones has none.
     expect(stonesDrawn(build('RING', { size }))).toEqual({ inStones: [], onMetal: [] });
   });

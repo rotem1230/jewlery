@@ -6,10 +6,8 @@ import {
   AUTO_PLACEMENT,
   autoAngleDeg,
   earringDrawnPlace,
-  earringXY,
   grabbableElements,
   itemControls,
-  placementFromEarringXY,
   shownAngleDeg,
   elementsFromParameters,
   stonesFromParameters,
@@ -64,21 +62,8 @@ describe('a head chosen before its stone (note 5): elements behave as beside its
   })
 })
 
-describe("an earring's stone or element moves up / down and left / right (note 8)", () => {
-  it('the two sliders give the saved angle and distance (the server keeps those), and back', () => {
-    const behind = { angleDeg: null, offsetMm: 0, rotationDeg: 20, behindHead: true as const }
-    expect(placementFromEarringXY(behind, 0, 6)).toEqual({ angleDeg: 90, offsetMm: 6, rotationDeg: 20 })
-    expect(placementFromEarringXY(behind, -3, 0)).toEqual({ angleDeg: 180, offsetMm: 3, rotationDeg: 20 })
-    expect(placementFromEarringXY(behind, 0, -4)).toEqual({ angleDeg: 270, offsetMm: 4, rotationDeg: 20 })
-    // No farther than the server accepts.
-    expect(placementFromEarringXY(behind, 20, 0)).toEqual({ angleDeg: 0, offsetMm: 15, rotationDeg: 20 })
-    // At the very middle it stays there: a saved 0 would mean "its automatic place".
-    expect(placementFromEarringXY(behind, 0, 0).offsetMm).toBeGreaterThan(0)
-    expect(earringXY({ angleDeg: 90, offsetMm: 6 })).toEqual({ xMm: 0, yMm: 6 })
-    expect(earringXY({ angleDeg: 180, offsetMm: 3 })).toEqual({ xMm: -3, yMm: 0 })
-  })
-
-  it('the sliders start where the model draws the item (the shared geometry), on every kind of earring', () => {
+describe("where an earring's stone or element is drawn", () => {
+  it('is known without the geometry, on every kind of earring (copies find their place by it)', () => {
     const geo = geometry()
     const stones = [
       [],

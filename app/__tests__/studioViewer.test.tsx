@@ -1,7 +1,9 @@
 import { createRef } from 'react'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
 import {
+  actionFromMessage,
   dropFromMessage,
+  placementFromMessage,
   selectFromMessage,
   StudioViewer,
   type StudioViewerHandle,
@@ -66,6 +68,8 @@ describe('the 3D model in the elements tab: touching and dropping elements (1.12
     expect(dropFromMessage('drop:{"angleDeg":10,"offsetMm":0,"behindHead":"yes"}')).toEqual({ angleDeg: 10, offsetMm: 0 })
     expect(dropFromMessage('drop:{"angleDeg":null,"offsetMm":0}')).toBeNull()
     expect(dropFromMessage('drop:{"angleDeg":"x","offsetMm":0}')).toBeNull()
+    expect(dropFromMessage('drop:{"angleDeg":10,"offsetMm":0,"on":{"kind":"stone","index":2}}')).toEqual({ angleDeg: 10, offsetMm: 0, on: { kind: 'stone', index: 2 } })
+    expect(dropFromMessage('drop:{"angleDeg":10,"offsetMm":0,"on":{"kind":"band","index":2}}')).toEqual({ angleDeg: 10, offsetMm: 0 })
     expect(dropFromMessage('drop:{"angleDeg":1}')).toBeNull()
     expect(dropFromMessage('drop:{"miss":"yes"}')).toBeNull()
     expect(dropFromMessage('drop:[1')).toBeNull()
@@ -85,29 +89,53 @@ describe('the 3D model in the elements tab: touching and dropping elements (1.12
     await act(async () => {
       on.tree.update(<StudioViewer parameters={{}} grabStones={[0, 1]} ref={on.handle} />)
     })
-    expect(sent(on.inject).at(-1)).toEqual({ type: 'grab', elements: null, stones: [0, 1] })
+    expect(sent(on.inject).filter((m) => m.type === 'grab').at(-1)).toEqual({ type: 'grab', elements: null, stones: [0, 1] })
   })
 
   it('an element touched on the model is selected; a drop result reaches the screen', async () => {
-    const onSelectElement = jest.fn()
+    const onSelect = jest.fn()
     const onDrop = jest.fn()
-    const viewer = await mount({ grabElements: [0], onSelectElement, onDrop })
+    const viewer = await mount({ grabElements: [0], onSelect, onDrop })
     await viewer.message('select:{"kind":"element","index":0}')
-    expect(onSelectElement).toHaveBeenCalledWith(0)
+    expect(onSelect).toHaveBeenCalledWith({ kind: 'element', index: 0 })
     await viewer.message('drop:{"angleDeg":200,"offsetMm":0}')
     await viewer.message('drop:{"miss":true}')
     expect(onDrop.mock.calls).toEqual([[{ angleDeg: 200, offsetMm: 0 }], [{ miss: true }]])
-    await viewer.message('select:{"kind":"stone","index":0}')
-    expect(onSelectElement).toHaveBeenCalledTimes(1)
+    // A tap beside every item.
+    await viewer.message('select:null')
+    expect(onSelect).toHaveBeenLastCalledWith(null)
+    await viewer.message('select:{"kind":"band","index":0}')
+    expect(onSelect).toHaveBeenCalledTimes(2)
+  })
+
+  it('reads where the finger let go of an item; anything else is ignored', () => {
+    expect(placementFromMessage('placement:{"kind":"stone","index":1,"angleDeg":12.5,"offsetMm":-0.5,"behindHead":false}')).toEqual({ kind: 'stone', index: 1, angleDeg: 12.5, offsetMm: -0.5 })
+    expect(placementFromMessage('placement:{"kind":"element","index":0,"angleDeg":1,"offsetMm":0,"behindHead":true}')).toMatchObject({ behindHead: true })
+    for (const bad of ['ready', 'placement:', 'placement:{', 'placement:{"kind":"band","index":0,"angleDeg":1,"offsetMm":0}', 'placement:{"kind":"stone","index":0.5,"angleDeg":1,"offsetMm":0}', 'placement:{"kind":"stone","index":0,"angleDeg":null,"offsetMm":0}']) {
+      expect(placementFromMessage(bad)).toBeNull()
+    }
+  })
+
+  it('"delete" and "duplicate" stand by the item chosen, and say which was pressed (17.12)', async () => {
+    const onAction = jest.fn()
+    const viewer = await mount({ selected: { kind: 'stone', index: 1 }, onAction })
+    expect(sent(viewer.inject).find((m) => m.type === 'select')).toEqual({ type: 'select', item: { kind: 'stone', index: 1 }, labels: { remove: 'מחיקה', copy: 'שכפול' } })
+    await viewer.message('action:{"action":"duplicate","kind":"stone","index":1}')
+    expect(onAction).toHaveBeenCalledWith({ action: 'duplicate', kind: 'stone', index: 1 })
+    for (const bad of ['action:{"action":"explode","kind":"stone","index":1}', 'action:{"action":"delete","kind":"stone","index":-1}', 'action:{', 'select:{"action":"delete","kind":"stone","index":1}']) {
+      expect(actionFromMessage(bad)).toBeNull()
+    }
+    await act(async () => {
+      viewer.tree.update(<StudioViewer parameters={{}} selected={null} ref={viewer.handle} />)
+    })
+    expect(sent(viewer.inject).at(-1)).toMatchObject({ type: 'select', item: null })
   })
 
   it('a stone touched on the model is selected (the meeting of 7.12, note 17)', async () => {
-    const onSelectElement = jest.fn()
-    const onSelectStone = jest.fn()
-    const viewer = await mount({ grabStones: [0, 1], onSelectElement, onSelectStone })
+    const onSelect = jest.fn()
+    const viewer = await mount({ grabStones: [0, 1], onSelect })
     await viewer.message('select:{"kind":"stone","index":1}')
-    expect(onSelectStone).toHaveBeenCalledWith(1)
-    expect(onSelectElement).not.toHaveBeenCalled()
+    expect(onSelect).toHaveBeenCalledWith({ kind: 'stone', index: 1 })
   })
 
   it('the page picks the stone under the finger (its own triangles, its head\'s, or near its middle), movable ones first', () => {
@@ -165,11 +193,11 @@ describe('the 3D model in the elements tab: touching and dropping elements (1.12
     const viewer = await mount()
     viewer.inject.mockClear()
     viewer.handle.current!.dropHover(10, 20)
-    viewer.handle.current!.drop(30, 40, { elementCode: 'HEART', sizeMm: 7 })
+    viewer.handle.current!.drop(30, 40, 'element', { elementCode: 'HEART', sizeMm: 7 })
     viewer.handle.current!.dropEnd()
     expect(sent(viewer.inject)).toEqual([
       { type: 'dropHover', x: 10, y: 20 },
-      { type: 'drop', x: 30, y: 40, element: { elementCode: 'HEART', sizeMm: 7 } },
+      { type: 'drop', x: 30, y: 40, kind: 'element', item: { elementCode: 'HEART', sizeMm: 7 } },
       { type: 'dropEnd' },
     ])
   })
@@ -205,16 +233,16 @@ describe('the 3D model in the elements tab: touching and dropping elements (1.12
 })
 
 describe('moving a stone or an element on the model (the client notes of 7.12, note 7)', () => {
-  it('on a chain "move on the model" lands within the drop tolerance of it, a stone too', () => {
+  it("a chain's and an earring's item follows the finger in the piece's own plane, so it can hang further out (17.12)", () => {
     const html = studioViewerHtml({ itemType: 'NECKLACE' })
-    // Not only an element picked up: the edit drag (a stone, an element) as well.
-    expect(html).toMatch(/function placeHit\(p, near\) \{[\s\S]*?ITEM === 'NECKLACE' \|\| ITEM === 'BRACELET'[\s\S]*?nearPieceHit\(p\)/)
+    expect(html).toContain("if (ITEM !== 'RING') return facePlaneHit(p) || nearPieceHit(p);")
   })
 
   it("on earrings the finger lands on the earrings' face plane (an item goes round the head, off the metal)", () => {
     const html = studioViewerHtml({ itemType: 'EARRINGS' })
     expect(html).toContain('function facePlaneHit(p)')
-    expect(html).toContain("if (ITEM === 'EARRINGS') return facePlaneHit(p);")
+    // Dropped from a tray too.
+    expect(html).toMatch(/function dropHit\(p\) \{\s+if \(ITEM === 'EARRINGS'\) return facePlaneHit\(p\);/)
     // The plane z = 0 of the piece's own frame; edge-on, nothing.
     expect(html).toContain('ray.intersectPlane(')
   })
@@ -276,7 +304,7 @@ describe('two fingers move the piece; the view stays when the panel opens (the c
     expect(html).toMatch(/function setView\(name\) \{[\s\S]*?frame\(true\);/)
   })
 
-  it('front / side / top keep the zoom: they turn the piece and bring it to the middle, no further away (the meeting of 7.12, note 16)', () => {
+  it('front / side / top leave the zoom: the whole piece, square to that view (17.12)', () => {
     const html = studioViewerHtml({ itemType: 'RING' })
     const views = html.match(/const SQUARE_VIEWS = \{[\s\S]*?\n\};/)
     const set = html.match(/function setView\(name\) \{[\s\S]*?\n\}/)
@@ -299,7 +327,7 @@ describe('two fingers move the piece; the view stays when the panel opens (the c
     const zoomed = { radius: 12, theta: 1, phi: 1 }
     const state = { framed: true, target: 'panned' }
     make(zoomed, state)('side')
-    expect(zoomed).toEqual({ radius: 12, theta: Math.PI / 2, phi: Math.PI / 2 })
+    expect(zoomed).toEqual({ radius: 40, theta: Math.PI / 2, phi: Math.PI / 2 })
     expect(state.target).toBe('centre')
 
     // Before the piece was ever framed, a view button frames it.
@@ -308,9 +336,48 @@ describe('two fingers move the piece; the view stays when the panel opens (the c
     expect(fresh.radius).toBe(40)
   })
 
+  it('zoomed in, strips at the left and the bottom slide the view; not with the whole piece in sight (17.12)', () => {
+    const html = studioViewerHtml({ itemType: 'RING' })
+    const source = html.match(/const ZOOMED = [\s\S]*?\nfunction showStrips\(\) \{[\s\S]*?\n\}/)
+    expect(source).toBeTruthy()
+    const strip = () => ({ style: {} as Record<string, string>, clientWidth: 144, clientHeight: 244, firstElementChild: { style: {} as Record<string, string> } })
+    const strips = { x: strip(), y: strip() }
+    const spherical = { radius: 40 }
+    // The view's centre stands half the piece to the right of its middle, and as high as it goes.
+    const along = { x: 5, y: 10 }
+    // Our own page's text (the viewer runs the same), with stand-ins for the scene.
+    // eslint-disable-next-line no-new-func
+    const show = new Function(
+      'spherical', 'strips', 'target', 'camera', 'THREE',
+      `const fitDistance = 40, frameRadius = 10, framedCentre = {};
+      ${source![0]}
+      return showStrips;`,
+    )(
+      spherical,
+      strips,
+      { clone: () => ({ sub: () => ({ dot: (axis: { name: 'x' | 'y' }) => along[axis.name] }) }) },
+      { updateMatrixWorld: () => undefined },
+      { Vector3: class { setFromMatrixColumn(_m: unknown, column: number) { return { name: column === 0 ? 'x' : 'y' } } } },
+    ) as () => void
+    show()
+    expect([strips.x.style.display, strips.y.style.display]).toEqual(['none', 'none'])
+    spherical.radius = 20
+    show()
+    expect([strips.x.style.display, strips.y.style.display]).toEqual(['block', 'block'])
+    expect([strips.x.firstElementChild.style.left, strips.y.firstElementChild.style.top]).toEqual(['75px', '0px'])
+  })
+
+  it("the page's own script is one a browser can read", () => {
+    for (const itemType of ['RING', 'NECKLACE']) {
+      const module = studioViewerHtml({ itemType }).match(/<script type="module">([\s\S]*?)<\/script>/)![1].replace(/^import .*$/gm, '')
+      // eslint-disable-next-line no-new-func
+      expect(() => new Function(module)).not.toThrow()
+    }
+  })
+
   it('the page is loaded afresh (its version moved on)', () => {
     const source = readFileSync(join(__dirname, '..', 'src', 'components', 'studio', 'StudioViewer.tsx'), 'utf8')
-    expect(source).toContain('`studio-${itemType}-parametric-v28`')
+    expect(source).toContain('`studio-${itemType}-parametric-v29`')
   })
 })
 
@@ -449,7 +516,7 @@ describe('the studio draws only while something changes (clear stones make each 
     let drawn = 0
     // Our own page's text (the viewer runs the same).
     // eslint-disable-next-line no-new-func
-    const run = new Function('requestAnimationFrame', 'renderer', 'scene', 'camera', `${waking![0]}\n${ticking![0]}\nreturn { tick, wake, WAKE_FRAMES };`)(
+    const run = new Function('requestAnimationFrame', 'renderer', 'scene', 'camera', `function placeTools() {}\n${waking![0]}\n${ticking![0]}\nreturn { tick, wake, WAKE_FRAMES };`)(
       (f: () => void) => frames.push(f),
       { render: () => (drawn += 1) },
       {},

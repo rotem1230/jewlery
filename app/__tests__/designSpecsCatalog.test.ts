@@ -28,7 +28,7 @@ describe('design specification with the client catalogue', () => {
         { stoneCode: 'DIAMOND', cutCode: 'ROUND', sizeMm: 2, headCode: 'NOT_A_HEAD' },
       ],
     })['אבנים']
-    expect(value).toContain('קראט, בבית משלה: משבצת סגורה (Bezel), מיקום 140°')
+    expect(value).toContain('קראט, בבית משלה: משבצת סגורה, מיקום 140°')
     expect(value.match(/בבית משלה/g)).toHaveLength(1)
   })
 
@@ -37,11 +37,11 @@ describe('design specification with the client catalogue', () => {
       size: { standard: 'IL', sizeCode: '53.5', bandWidthMm: 3, shankStyle: 'SPLIT' },
       stones: [{ stoneCode: 'DIAMOND', cutCode: 'PEAR', colorCode: 'CRYSTAL', sizeMm: 6 }],
     })
-    expect(value['שינה']).toBe('שינה מפוצלת')
+    expect(value['צורת הטבעת']).toBe('מפוצלת')
     expect(value['מידה']).toBe('53.5 (IL)')
     expect(value['אבנים']).toContain('יהלום טיפה (Pear) Crystal 6 מ״מ')
     // A single shank (or none saved) is the plain ring: no row.
-    expect(rows({ size: { bandWidthMm: 3, shankStyle: 'SINGLE' } })['שינה']).toBeUndefined()
+    expect(rows({ size: { bandWidthMm: 3, shankStyle: 'SINGLE' } })['צורת הטבעת']).toBeUndefined()
   })
 
   it('the head and the band setting', () => {
@@ -52,7 +52,7 @@ describe('design specification with the client catalogue', () => {
         band: { settingCode: 'PAVE', stoneCode: 'DIAMOND', colorCode: 'CRYSTAL', stoneSizeMm: 1.5, rows: 2, count: 9, placement: { angleDeg: 270 } },
       },
     })
-    expect(value['שיבוץ']).toBe('חצי משבצת (Half-Bezel)')
+    expect(value['שיבוץ']).toBe('חצי משבצת')
     expect(value['שיבוץ בטבעת']).toBe('פאווה – 2 שורות ומעלה (Pavé) · יהלום Crystal 1.5 מ״מ · 2 שורות · 9 אבנים בשורה · מיקום 270°')
     expect(rows({ setting: { headCode: 'NONE' } })['שיבוץ']).toBe('ללא בית לאבן')
   })
@@ -61,8 +61,8 @@ describe('design specification with the client catalogue', () => {
     const ring = (parameters: Record<string, unknown>) =>
       Object.fromEntries(specsFromParameters(parameters, 'טבעת', 'RING').map((row) => [row.label, row.value]))
     const stones = [{ stoneCode: 'SAPPHIRE', sizeMm: 5 }]
-    expect(ring({ stones })['שיבוץ']).toBe('סל (Basket)')
-    expect(ring({ stones, setting: { band: { settingCode: 'PAVE', stoneCode: 'DIAMOND' } } })['שיבוץ']).toBe('סל (Basket)')
+    expect(ring({ stones })['שיבוץ']).toBe('סל')
+    expect(ring({ stones, setting: { band: { settingCode: 'PAVE', stoneCode: 'DIAMOND' } } })['שיבוץ']).toBe('סל')
     // No stone, or an older pavé design (its stones were the band): no head to name.
     expect(ring({})['שיבוץ']).toBeUndefined()
     expect(ring({ stones, setting: { settingCode: 'PAVE' } })['שיבוץ']).toBe(rows({ setting: { settingCode: 'PAVE' } })['שיבוץ'])
@@ -73,13 +73,13 @@ describe('design specification with the client catalogue', () => {
       Object.fromEntries(specsFromParameters(parameters, null, itemTypeCode).map((row) => [row.label, row.value]))['שיבוץ']
     const stones = [{ stoneCode: 'SAPPHIRE', sizeMm: 5 }]
     const necklace = { size: { necklaceLengthCm: 45 }, stones }
-    expect(piece('NECKLACE', necklace)).toBe('משבצת סגורה (Bezel)')
-    expect(piece('NECKLACE', { ...necklace, setting: { headCode: 'NONE' } })).toBe('משבצת סגורה (Bezel)')
-    expect(piece('BRACELET', { size: { wristCircumferenceCm: 16 }, stones, setting: { headCode: 'NONE' } })).toBe('משבצת סגורה (Bezel)')
-    expect(piece('EARRINGS', { size: { earringStyleCode: 'stud' }, stones, setting: { headCode: 'NONE' } })).toBe('סל (Basket)')
-    expect(piece('EARRINGS', { size: { earringStyleCode: 'drop' }, stones })).toBe('משבצת סגורה (Bezel)')
+    expect(piece('NECKLACE', necklace)).toBe('משבצת סגורה')
+    expect(piece('NECKLACE', { ...necklace, setting: { headCode: 'NONE' } })).toBe('משבצת סגורה')
+    expect(piece('BRACELET', { size: { wristCircumferenceCm: 16 }, stones, setting: { headCode: 'NONE' } })).toBe('משבצת סגורה')
+    expect(piece('EARRINGS', { size: { earringStyleCode: 'stud' }, stones, setting: { headCode: 'NONE' } })).toBe('סל')
+    expect(piece('EARRINGS', { size: { earringStyleCode: 'drop' }, stones })).toBe('משבצת סגורה')
     // A head chosen is named; no stone and "ללא": nothing is drawn.
-    expect(piece('NECKLACE', { ...necklace, setting: { headCode: 'BASKET' } })).toBe('סל (Basket)')
+    expect(piece('NECKLACE', { ...necklace, setting: { headCode: 'BASKET' } })).toBe('סל')
     expect(piece('NECKLACE', { size: { necklaceLengthCm: 45 }, setting: { headCode: 'NONE' } })).toBe('ללא בית לאבן')
     expect(piece('NECKLACE', { size: { necklaceLengthCm: 45 } })).toBeUndefined()
   })

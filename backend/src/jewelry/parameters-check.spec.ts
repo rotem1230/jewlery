@@ -267,9 +267,9 @@ describe('catalogErrors: a stone duplicated with a head of its own (note 15)', (
     expect(catalogErrors('RING', stones(centre, own(undefined), own(null), own('NONE')))).toEqual([]);
   });
 
-  it('refuses a head on a piece that is not a ring, and a code that is not a head', () => {
-    expect(catalogErrors('NECKLACE', { stones: [centre, own('BEZEL')] })).toEqual(['/stones/1/headCode is for rings only']);
-    expect(catalogErrors('EARRINGS', { stones: [own('BASKET')] })).toEqual(['/stones/0/headCode is for rings only']);
+  it('a head passes on every piece (17.12); a code that is not a head does not', () => {
+    expect(catalogErrors('NECKLACE', { stones: [centre, own('BEZEL')] })).toEqual([]);
+    expect(catalogErrors('EARRINGS', { stones: [own('BASKET')] })).toEqual([]);
     expect(catalogErrors('RING', stones(centre, own('FOO'), own('BAND_BAR'), own(7)))).toEqual([
       '/stones/1/headCode is not a head of the catalogue',
       '/stones/2/headCode is not a head of the catalogue',
@@ -277,9 +277,9 @@ describe('catalogErrors: a stone duplicated with a head of its own (note 15)', (
     ]);
   });
 
-  it('six stones at most have a head of their own', () => {
-    const many = Array.from({ length: 7 }, () => own('BEZEL'));
-    expect(catalogErrors('RING', stones(centre, ...many))).toEqual(['/stones/7/headCode: at most 6 stones may have a head of their own']);
+  it('as many as fit have a head of their own: forty at most', () => {
+    const many = Array.from({ length: 41 }, () => own('BEZEL'));
+    expect(catalogErrors('RING', stones(centre, ...many))).toEqual(['/stones/41/headCode: at most 40 stones may have a head of their own']);
     expect(catalogErrors('RING', stones(centre, ...many.slice(1)))).toEqual([]);
   });
 

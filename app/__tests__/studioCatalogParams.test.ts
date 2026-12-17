@@ -5,7 +5,7 @@ import {
   bandWidthConflict,
   caratLabel,
   copyStepDeg,
-  draftsChanged,
+  changedDrafts,
   duplicateElement,
   elementHosts,
   elementsFromParameters,
@@ -242,6 +242,9 @@ describe('studio setting: the head and the band', () => {
     }
   })
 })
+
+/** Whether any draft holds a choice the saved design does not have. */
+const draftsChanged = (...args: Parameters<typeof changedDrafts>) => Object.values(changedDrafts(...args)).some(Boolean)
 
 describe('changes not saved yet', () => {
   const saved = {

@@ -54,6 +54,14 @@ export function assertNotMinor(user: AgedUser): void {
   }
 }
 
+/** A photo of a minor is never sent to the AI provider, a parent's approval or not (the client's notes of 17.12). */
+export function assertAdultPhoto(user: AgedUser): void {
+  const status = ageStatus(user);
+  if (status === 'MINOR_PENDING' || status === 'MINOR_APPROVED') {
+    throw new ForbiddenException({ success: false, message: 'AI pictures on a photo are for adults only', code: 'AI_PHOTO_ADULTS_ONLY' });
+  }
+}
+
 /** A birth date as given (YYYY-MM-DD), or null when it is not one. */
 export function parseBirthDate(value: unknown, now: Date = new Date()): Date | null {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;

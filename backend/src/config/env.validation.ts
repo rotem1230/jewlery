@@ -66,6 +66,10 @@ class EnvironmentVariables {
 
   @IsOptional()
   @IsString()
+  GEMINI_TEXT_MODEL?: string;
+
+  @IsOptional()
+  @IsString()
   RENDER_ENGINE_URL?: string;
 
   @IsOptional()

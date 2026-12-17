@@ -85,7 +85,7 @@ describe('the quote card in the chat (PRD 5.6)', () => {
       design: { title: 'Solitaire', itemType: { code: 'RING', labelHe: 'טבעת' }, parameters: { metal: { metalCode: 'ROSE_GOLD', purityCode: '18K' } } },
     })
     expect(lines).toEqual({
-      spec: 'טבעת · זהב ורוד 18K',
+      spec: 'טבעת · זהב אדום 18K',
       total: '₪ 4,500.50',
       materials: '₪ 3,200',
       labor: '₪ 1,300.50',

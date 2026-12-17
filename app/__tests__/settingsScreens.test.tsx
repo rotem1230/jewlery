@@ -1,4 +1,4 @@
-import { Linking, Switch, Text } from 'react-native'
+import { Switch, Text } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
 import { getAiQuota } from '../src/api/ai'
 import { getMyData, getPreferences, updatePreferences } from '../src/api/auth'

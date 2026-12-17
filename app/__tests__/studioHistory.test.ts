@@ -1,5 +1,4 @@
 import { emptyHistory, recordState, redoState, undoState, MAX_HISTORY, canUndo, canRedo } from '../src/lib/studioHistory'
-import { mirrorStone, resetPiece, type StudioStone } from '../src/lib/studioParams'
 
 /** The client's design experience (images §1): undo / redo in the studio. */
 describe('the studio history: undo and redo', () => {
@@ -47,43 +46,4 @@ describe('the studio history: undo and redo', () => {
 })
 
 /** The client's design experience (images §1): a stone copied symmetrically. */
-describe('mirrorStone', () => {
-  const stone = (angleDeg: number | null, extra: Partial<StudioStone> = {}): StudioStone => ({
-    stoneCode: 'RUBY',
-    cutCode: 'ROUND',
-    colorCode: 'RUBY',
-    sizeMm: 2.5,
-    placement: { angleDeg, offsetMm: 0.4, rotationDeg: 20 },
-    ...extra,
-  })
-
-  it('a copy on the other side of the piece: its angle mirrored about the axis (180° − angle), its turn mirrored', () => {
-    const list = [stone(null), stone(60)]
-    const next = mirrorStone(list, 1, null, 60)
-    expect(next).toHaveLength(3)
-    expect(next[2]).toEqual({ ...stone(120), placement: { angleDeg: 120, offsetMm: 0.4, rotationDeg: -20 } })
-    // Shown where the model puts it when it has no angle of its own.
-    expect(mirrorStone(list, 0, null, 30)[2].placement.angleDeg).toBe(150)
-    expect(mirrorStone([stone(200)], 0, null, 200)[1].placement.angleDeg).toBe(340)
-  })
-
-  it('a stone on the axis (the top of a ring, the bottom of a chain) has no other side: no copy', () => {
-    const list = [stone(90), stone(270)]
-    expect(mirrorStone(list, 0, null, 90)).toBe(list)
-    expect(mirrorStone(list, 1, null, 270)).toBe(list)
-  })
-
-  it("the ring's centre stone mirrored is copied in the ring's head; a stone's own head goes with it; none at the most stones", () => {
-    expect(mirrorStone([stone(null)], 0, 'BEZEL', 40)[1].headCode).toBe('BEZEL')
-    expect(mirrorStone([stone(null), stone(40, { headCode: 'BASKET' })], 1, null, 40)[2].headCode).toBe('BASKET')
-    const full = Array.from({ length: 6 }, (_, i) => stone(i * 10 + 5))
-    expect(mirrorStone(full, 0, null, 5)).toBe(full)
-  })
-})
-
 /** The client's design experience (images §1): reset the design to its starting point. */
-describe('resetPiece', () => {
-  it('no stones, no elements, no head or band; the size and the metal stay', () => {
-    expect(resetPiece()).toEqual({ setting: { headCode: '', band: null }, stones: [], elements: [] })
-  })
-})

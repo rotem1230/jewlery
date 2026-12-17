@@ -1,4 +1,4 @@
-import { stoneClearness, stoneOptics } from './catalog';
+import { finishOf, stoneClearness, stoneOptics } from './catalog';
 import { JewelryModel, METAL_REFLECTANCE, STONE_COLORS, modelBounds, turnedModel, viewTurn } from './geometry';
 import { RgbaImage } from './png';
 
@@ -229,6 +229,8 @@ interface Material {
   opaque: boolean;
   color: V3;
   rough: number;
+  /** Metal with fine scratches across it (the finish "scratched"). */
+  scratched?: boolean;
   /** A stone that lets light through: its refractive index and its red-to-blue spread (catalog stoneOptics). */
   ior: number;
   dispersion: number;
@@ -244,8 +246,32 @@ function materialFor(part: JewelryModel['parts'][number], finishCode: string): M
     const color = hexToLinear(hex).map((c) => srgbToLinear(linearToSrgb(c) + (1 - linearToSrgb(c)) * lift)) as V3;
     return { stone: true, opaque: false, color, rough: 0, ...optics };
   }
-  const matte = /MATTE|BRUSH|SATIN|SAND/i.test(finishCode);
-  return { stone: false, opaque: false, color: METAL_REFLECTANCE[part.code] ?? METAL_REFLECTANCE.YELLOW_GOLD, rough: matte ? 0.55 : 0.08, ior: 1, dispersion: 0 };
+  const finish = finishOf(finishCode);
+  return { stone: false, opaque: false, color: METAL_REFLECTANCE[part.code] ?? METAL_REFLECTANCE.YELLOW_GOLD, rough: finish === 'MATTE' ? 0.55 : finish === 'SCRATCHED' ? 0.2 : 0.08, scratched: finish === 'SCRATCHED', ior: 1, dispersion: 0 };
+}
+
+/** The directions fine scratches run across, and how many lie in a millimetre (the studio's shader has the same). */
+const SCRATCHES: ReadonlyArray<[number, number, number, number]> = [
+  [0.82, 0.31, 0.48, 5],
+  [0.7, 0.52, 0.49, 3.5],
+  [0.24, -0.62, 0.75, 2],
+];
+
+/** How far, and which way, fine scratches tip the metal's surface at a point: added to its normal. */
+function scratchTilt(x: number, y: number, z: number, out: Float64Array): void {
+  out[0] = out[1] = out[2] = 0;
+  for (let k = 0; k < SCRATCHES.length; k++) {
+    const [dx, dy, dz, per] = SCRATCHES[k];
+    const u = (x * dx + y * dy + z * dz) * per;
+    const line = Math.floor(u);
+    const h = Math.abs(Math.sin(line * 12.9898 + k * 78.233) * 43758.5453) % 1;
+    if (h < 0.5) continue;
+    // Across the line it falls one way, then the other; the deeper lines catch more light.
+    const tilt = Math.sin((u - line) * Math.PI * 2) * (h - 0.5) * 0.6;
+    out[0] += dx * tilt;
+    out[1] += dy * tilt;
+    out[2] += dz * tilt;
+  }
 }
 
 /**
@@ -441,7 +467,7 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
     stoneTent(dx * right[0] + dy * right[1] + dz * right[2], dx * up[0] + dy * up[1] + dz * up[2], dx * vx + dy * vy + dz * vz, out);
 
   // Vertex data per part: screen position, 1/depth, world position and normal.
-  const parts = model.parts.map((part) => {
+  const parts = model.parts.flatMap((part) => {
     const p = part.mesh.positions;
     const n = part.mesh.normals;
     const count = p.length / 3;
@@ -459,7 +485,14 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
       sy[i] = H / 2 - (cy / cz) * focal;
       iz[i] = 1 / cz;
     }
-    return { indices: part.mesh.indices, p, n, sx, sy, iz, material: materialFor(part, model.spec.finishCode) };
+    const drawn = { indices: part.mesh.indices, p, n, sx, sy, iz, material: materialFor(part, model.spec.finishCode) };
+    const polished = (part.polishedTriangles ?? 0) * 3;
+    if (!polished || finishOf(model.spec.finishCode) === 'POLISHED') return [drawn];
+    // A chain stays polished; the finish is its pendants' (the client's notes of 17.12).
+    return [
+      { ...drawn, indices: part.mesh.indices.slice(0, polished), material: materialFor(part, 'POLISHED') },
+      { ...drawn, indices: part.mesh.indices.slice(polished) },
+    ];
   });
 
   const depth = new Float32Array(W * H);
@@ -550,7 +583,13 @@ function* renderSteps(source: JewelryModel, options: RenderOptions): Generator<v
     let nx = (n[a3] * q0 + n[b3] * q1 + n[c3] * q2) * qs;
     let ny = (n[a3 + 1] * q0 + n[b3 + 1] * q1 + n[c3 + 1] * q2) * qs;
     let nz = (n[a3 + 2] * q0 + n[b3 + 2] * q1 + n[c3 + 2] * q2) * qs;
-    let nl = Math.hypot(nx, ny, nz) || 1;
+    if (material.scratched) {
+      scratchTilt(wx, wy, wz, env);
+      nx += env[0];
+      ny += env[1];
+      nz += env[2];
+    }
+    const nl = Math.hypot(nx, ny, nz) || 1;
     nx /= nl;
     ny /= nl;
     nz /= nl;

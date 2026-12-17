@@ -1,178 +1,163 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Alert, Animated, Linking, Pressable, Share, StyleSheet, Text, View } from 'react-native'
-// The panel scrolls in the gesture handler's system, so an add chip's long-press drag takes the touch from it.
-import { ScrollView } from 'react-native-gesture-handler'
+import { Alert, Animated, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { ChevronRight, Redo2, Undo2 } from 'lucide-react-native'
 import { useNavigation, usePreventRemove, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { GuideBubble } from '@/src/components/GuideBubble'
 import { HomeHeader } from '@/src/components/home/HomeHeader'
 import {
   StudioViewer,
   type StudioDropResult,
+  type StudioModelAction,
   type StudioPlacementEvent,
   type StudioViewerHandle,
 } from '@/src/components/studio/StudioViewer'
-import { StudioTabBar, type StudioTabId } from '@/src/components/studio/StudioTabBar'
-import { StudioSizePanel } from '@/src/components/studio/StudioSizePanel'
-import { StudioMetalPanel } from '@/src/components/studio/StudioMetalPanel'
-import { StudioSettingPanel, offeredSettingCodes } from '@/src/components/studio/StudioSettingPanel'
-import { StudioStonePanel } from '@/src/components/studio/StudioStonePanel'
-import { StudioElementPanel } from '@/src/components/studio/StudioElementPanel'
-import { StudioInspirationPanel } from '@/src/components/studio/StudioInspirationPanel'
-import { StudioPlacementControls } from '@/src/components/studio/StudioPlacementControls'
+import { OutlineShape } from '@/src/components/studio/OutlineShape'
+import { StudioAiHistory } from '@/src/components/studio/StudioAiHistory'
+import { StudioBar } from '@/src/components/studio/StudioBar'
+import { tileSource } from '@/src/components/studio/StudioTile'
+import {
+  ChainTray,
+  ClaspTray,
+  ElementSizeTray,
+  ElementsTray,
+  FinishTray,
+  HeadPlaceTray,
+  HeadsTray,
+  MetalTray,
+  PersonalElementTray,
+  RenderPromptTray,
+  RenderSourceTray,
+  RowStoneTray,
+  RowTray,
+  ShapeTray,
+  SizeTray,
+  StoneStepTray,
+  StonesTray,
+  stonePicture,
+  type ExistingItem,
+} from '@/src/components/studio/StudioTrays'
+import type { TileDrag } from '@/src/components/studio/TrayStrip'
 import { TryOnPlacement } from '@/src/components/studio/TryOnPlacement'
-import { BrandButton } from '@/src/components/ui/BrandButton'
+import { useStudioRender } from '@/src/components/studio/useStudioRender'
 import { ErrorState } from '@/src/components/ui/ErrorState'
 import { ChatImageViewer } from '@/src/components/chats/ChatImageViewer'
-import { finishDesign, getDesign, shareDesign, unlockDesign, updateDesign } from '@/src/api/designs'
-import { canRedo, canUndo, emptyHistory, recordState, redoState, undoState, type History } from '@/src/lib/studioHistory'
-import { clearLocalDraft, readLocalDraft, saveLocalDraft } from '@/src/lib/studioLocalDraft'
-import { createInspiration, getAiQuota, listAiJobs, reportAiJob, waitForAiJob, type AiGenerationJob } from '@/src/api/ai'
-import { StudioAiHistory } from '@/src/components/studio/StudioAiHistory'
-import { createRenderJob, waitForRenderJob, type RenderExportFormat } from '@/src/api/renderJobs'
+import { finishDesign, getDesign, unlockDesign, updateDesign } from '@/src/api/designs'
+import { listAiJobs, reportAiJob, type AiGenerationJob } from '@/src/api/ai'
 import { createVisualizationJob, getFeatureFlags, getTryOnOverlay } from '@/src/api/visualization'
 import { getMyEntitlements } from '@/src/api/subscriptions'
-import {
-  CATEGORY_CODE,
-  listElements,
-  listMetals,
-  listSettings,
-  listStones,
-  listWizardSizeCharts,
-} from '@/src/api/masterData'
-import { deleteUpload, uploadChatFile } from '@/src/api/uploads'
-import { linkForUpload, mediaUrl } from '@/src/lib/media'
+import { CATEGORY_CODE, listElements, listMetals, listSettings, listStones, listWizardSizeCharts } from '@/src/api/masterData'
+import { deleteUpload, uploadChatFile, type LocalFile } from '@/src/api/uploads'
+import { canRedo, canUndo, emptyHistory, recordState, redoState, undoState, type History } from '@/src/lib/studioHistory'
+import { clearLocalDraft, readLocalDraft, saveLocalDraft } from '@/src/lib/studioLocalDraft'
+import { mediaUrl } from '@/src/lib/media'
 import { attachedAiJob, rememberPendingAiJob, takeFinishedAiJob } from '@/src/lib/pendingAiJobs'
-import { pickChatPhoto, pickTryOnPhoto, takeTryOnPhoto } from '@/src/lib/chatAttachments'
-import { apiErrorCode, parseApiError } from '@/src/lib/api'
-import { aiQuotaMessage } from '@/src/lib/plans'
+import { parseApiError } from '@/src/lib/api'
 import { isDesignReadOnly } from '@/src/lib/designActions'
+import { guideDone, type GuideStep } from '@/src/lib/guide'
 import { jobRefusal, tryOnGate, withPhotoRemovedOnRefusal } from '@/src/lib/tryOn'
 import { tryOnRequestPlacement, type TryOnPlacementValue, type TryOnView } from '@/src/lib/tryOnPlacement'
 import {
+  centreHead,
+  copyItem,
+  deleteItem,
+  dropElement,
+  dropStone,
+  emptyCentre,
+  fillCentre,
+  onEarPart,
+  pieceFromParameters,
+  usualDrop,
+  withoutCentreHead,
+  type Dropped,
+  type ItemRef,
+  type Outcome,
+  type StudioPiece,
+} from '@/src/lib/studioActions'
+import { TAB_HELP, TAB_LABEL, firstStep, previousStep, rowForHead, studioTabs, type StudioTabId, type TrayState } from '@/src/lib/studioSteps'
+import {
+  AUTO_PLACEMENT,
   FALLBACK_METALS,
-  STUDIO_MAX_ELEMENTS,
-  STUDIO_MAX_STONES,
   WRIST_MAX_CM,
   WRIST_MIN_CM,
   addElement,
+  addStone,
+  bandThicknessOf,
   bandWidthConflict,
-  centreHeadCode,
   changedDrafts,
-  copyStepDeg,
-  duplicateElement,
-  duplicateStone,
-  stonesOverlapping,
-  mirrorStone,
-  resetPiece,
   elementPayload,
-  elementsFromParameters,
   grabbableElements,
   grabbableStones,
-  hasCentreHead,
-  inspirationUploadFromParameters,
-  shownHeadCode,
   isNecklaceLength,
-  itemControls,
-  metalFromParameters,
   metalPayload,
-  noteFromParameters,
+  newBand,
   pieceRadiusMm,
-  AUTO_PLACEMENT,
   ringChartDiameterMm,
-  settingFromParameters,
-  settingSetsBand,
+  rowMostStones,
   settingPayload,
-  shownAngleDeg,
-  sizeFromParameters,
+  settingSetsBand,
   sizePayload,
   stonePayload,
-  stonesFromParameters,
+  stonesOverlapping,
   viewerParameters,
   withDraggedPlacement,
   withGeneratedInspiration,
+  withHead,
+  withStoneCode,
   type StudioBand,
   type StudioElement,
-  type StudioMetal,
-  type StudioSetting,
-  type StudioSize,
-  type StudioStone,
+  type StudioItemType,
 } from '@/src/lib/studioParams'
-import { elementDef, settingDef } from '@/src/lib/jewelryCatalog.generated'
+import { chainAdvice, elementDef, settingDef, stoneDef } from '@/src/lib/jewelryCatalog.generated'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { useAppSelector } from '@/src/store/hooks'
-import { useTranslation, type TranslationKey } from '@/src/i18n'
+import { useTranslation } from '@/src/i18n'
 import { colors } from '@/src/theme/tokens'
-import type { DesignerTabParamList, HomeStackParamList, JewelryCategory } from '@/src/navigation/types'
-import type { DesignDetail } from '@/src/types/api'
+import type { DesignerTabParamList, HomeStackParamList } from '@/src/navigation/types'
+import type { DesignDetail, SettingItem } from '@/src/types/api'
 
 type Nav = NativeStackNavigationProp<HomeStackParamList, 'DesignStudio'>
 type TabNav = BottomTabNavigationProp<DesignerTabParamList>
 type Route = RouteProp<HomeStackParamList, 'DesignStudio'>
 
-/** How often (ms) at most the model is told where an element carried over it would go. */
+/** How often (ms) at most the model is told where something carried over it would go. */
 const DROP_HOVER_MS = 50
+/** How long (ms) a word over the model stays. */
+const NOTICE_MS = 3500
 
-const TAB_TITLE: Record<StudioTabId, TranslationKey> = {
-  size: 'studioTabSize',
-  metal: 'studioTabMetal',
-  setting: 'studioTabSetting',
-  stone: 'studioTabStone',
-  elements: 'studioTabElements',
-  inspiration: 'studioTabInspiration',
+/** The tour's step each button belongs to (a basic ring). */
+const TAB_GUIDE: Partial<Record<StudioTabId, GuideStep>> = {
+  shape: 'studioShape',
+  size: 'studioSize',
+  metal: 'studioMetal',
+  heads: 'studioHead',
+  stones: 'studioStone',
 }
 
-/** Before the try-on asks for a photo: whose hand / ear / neck to photograph (notes of 24.11). */
-const TRY_ON_INTRO: Record<'RING' | 'NECKLACE' | 'BRACELET' | 'EARRINGS', TranslationKey> = {
-  RING: 'studioTryOnIntroRing',
-  EARRINGS: 'studioTryOnIntroEarrings',
-  NECKLACE: 'studioTryOnIntroNecklace',
-  BRACELET: 'studioTryOnIntroBracelet',
-}
-
-/** Each panel's "?": what to do there and what comes next (the client's notes of 23.11). */
-const TAB_HELP: Record<StudioTabId, { title: TranslationKey; body: TranslationKey }> = {
-  size: { title: 'studioHelpSizeTitle', body: 'studioHelpSizeBody' },
-  metal: { title: 'studioHelpMetalTitle', body: 'studioHelpMetalBody' },
-  setting: { title: 'studioHelpSettingTitle', body: 'studioHelpSettingBody' },
-  stone: { title: 'studioHelpStoneTitle', body: 'studioHelpStoneBody' },
-  elements: { title: 'studioHelpElementsTitle', body: 'studioHelpElementsBody' },
-  inspiration: { title: 'studioHelpInspirationTitle', body: 'studioHelpInspirationBody' },
-}
-
-/** The first design step: the band (its width and size); earrings have none, so the metal. */
-function firstTab(itemType: string): StudioTabId {
-  return itemType === 'EARRINGS' ? 'metal' : 'size'
-}
-
-function itemTypeCode(code: string | undefined): 'RING' | 'NECKLACE' | 'BRACELET' | 'EARRINGS' {
+function itemTypeCode(code: string | undefined): StudioItemType {
   if (code === 'NECKLACE' || code === 'BRACELET' || code === 'EARRINGS' || code === 'RING') return code
   return CATEGORY_CODE.ring
 }
 
-function jewelryCategory(code: string | undefined): JewelryCategory {
-  if (code === 'NECKLACE') return 'necklace'
-  if (code === 'BRACELET') return 'bracelet'
-  if (code === 'EARRINGS') return 'earrings'
-  return 'ring'
+const samePiece = (a: StudioPiece, b: StudioPiece) => JSON.stringify(a) === JSON.stringify(b)
+
+/** The settings the server offers for a kind of piece (an admin can turn one off). */
+function offeredSettings(settings: SettingItem[], itemType: StudioItemType): string[] {
+  return settings.filter((s) => !s.itemTypes?.length || s.itemTypes.some((link) => link.itemType?.code === itemType || link.itemTypeId === itemType)).map((s) => s.code)
 }
 
-/** What the model shows, for undo / redo: every tab's value. */
-type StudioSnapshot = {
-  size: StudioSize
-  metal: StudioMetal
-  setting: StudioSetting
-  stones: StudioStone[]
-  elements: StudioElement[]
-}
-
-const sameSnapshot = (a: StudioSnapshot, b: StudioSnapshot) => JSON.stringify(a) === JSON.stringify(b)
+/** What a finger carries from a tray to the model. */
+type Carried =
+  | { kind: 'stone'; stoneCode: string; headCode?: string }
+  | { kind: 'element'; elementCode?: string; outline?: number[][][] }
 
 /**
- * Figma 3D wizard: the piece built from its parameters + six live tabs. PATCH parameters on סיימתי.
- * Inspiration generate is the only path that creates an AI job (an inspiration picture).
- * A completed design (accepted quote) opens in view mode: no edit tabs, nothing is saved.
+ * The studio (the client's notes and drawings of 17.12): the piece built from its parameters, at
+ * most ten buttons under it, the last one "✓". A button opens its tray of pictures; every choice
+ * shows on the model at once, and stones, settings and elements are put on it by the finger only.
+ * What the piece cannot take is not done, and said. A completed design opens to look at only.
  */
 export function DesignStudioScreen() {
   const { t, locale } = useTranslation()
@@ -181,377 +166,260 @@ export function DesignStudioScreen() {
   const route = useRoute<Route>()
   const insets = useSafeAreaInsets()
   const accessToken = useAppSelector((s) => s.auth.accessToken)
-  const [tab, setTab] = useState<StudioTabId | null>(null)
-  const [sizeDraft, setSizeDraft] = useState<StudioSize | null>(null)
-  const [metalDraft, setMetalDraft] = useState<StudioMetal | null>(null)
-  const [settingDraft, setSettingDraft] = useState<StudioSetting | null>(null)
-  // The setting as it was when the stone tab opened: the band's stones are changed there, so
-  // "ביטול" in that tab puts the setting back too.
-  const settingAtStoneTab = useRef<StudioSetting | null>(null)
-  // The stones as they were when the setting tab opened: the centre stone is moved there with its
-  // head (the meeting of 7.12), so "ביטול" in that tab puts the stones back too.
-  const stonesAtSettingTab = useRef<StudioStone[] | null>(null)
-  // A ring size typed in the size tab that is not one: "סיימתי" waits for a size that is.
-  const [customSizeInvalid, setCustomSizeInvalid] = useState(false)
-  const [stonesDraft, setStonesDraft] = useState<StudioStone[] | null>(null)
-  const [elementsDraft, setElementsDraft] = useState<StudioElement[] | null>(null)
-  /** The stone / element open in its tab, and whether a drag on the model moves it. */
-  const [stoneIndex, setStoneIndex] = useState(0)
-  const [elementIndex, setElementIndex] = useState(0)
-  const [moving, setMoving] = useState(false)
-  const [noteDraft, setNoteDraft] = useState<string | null>(null)
-  const [jewelerNotesDraft, setJewelerNotesDraft] = useState<string | null>(null)
-  const [inspirationUploadDraft, setInspirationUploadDraft] = useState<string | null>(null)
-  /** Signed link of the picture just uploaded or generated (the saved design carries inspirationUrl). */
-  const [inspirationLink, setInspirationLink] = useState<string | null>(null)
+  const [tray, setTray] = useState<TrayState | null>(null)
+  /** What the designer changed and has not saved yet; null: nothing. */
+  const [draft, setDraft] = useState<StudioPiece | null>(null)
+  /** The stone or element chosen on the model, or the ring's row of small stones. */
+  const [selected, setSelected] = useState<ItemRef | null>(null)
+  const [rowChosen, setRowChosen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [previewUri, setPreviewUri] = useState<string | null>(null)
-  /** The photo being placed for a try-on (uploaded; removed again if the designer cancels). */
+  /** The photo being placed by hand for a try-on (uploaded; removed again if the designer cancels). */
   const [tryOnPhoto, setTryOnPhoto] = useState<{ uri: string; uploadId: string } | null>(null)
-  /** "העיצוב שלך נשמר בהצלחה!" a moment after a save (the client's images §10). */
-  const [savedNotice, setSavedNotice] = useState(false)
-  /** The AI pictures made for the design, shown in the inspiration tab (the client's images §3). */
+  /** A word over the model: saved, or why something was not done. */
+  const [notice, setNotice] = useState<{ text: string; refused: boolean } | null>(null)
   const [aiJobs, setAiJobs] = useState<AiGenerationJob[]>([])
-  /** What the model has shown, for undo / redo (the client's design experience, images §1). */
-  const [history, setHistory] = useState<History<StudioSnapshot>>(emptyHistory)
+  const [personal, setPersonal] = useState<number[][][][]>([])
+  const [personalPrompt, setPersonalPrompt] = useState('')
+  const [history, setHistory] = useState<History<StudioPiece>>(emptyHistory)
 
-  const load = useCallback(
-    (signal: AbortSignal) => getDesign(route.params.designId, signal),
-    [route.params.designId],
-  )
-  const { data: design, error, retry, refresh } = useAsyncData(load, {
-    deps: [accessToken, route.params.designId],
-  })
+  const load = useCallback((signal: AbortSignal) => getDesign(route.params.designId, signal), [route.params.designId])
+  const { data: design, error, retry, refresh } = useAsyncData(load, { deps: [accessToken, route.params.designId] })
   const metalsQuery = useAsyncData((signal) => listMetals(signal), { deps: [] })
   const settingsQuery = useAsyncData((signal) => listSettings(signal), { deps: [] })
   const stonesQuery = useAsyncData((signal) => listStones(signal), { deps: [] })
   const elementsQuery = useAsyncData((signal) => listElements(signal), { deps: [] })
-  const chartsQuery = useAsyncData(
-    (signal) => listWizardSizeCharts(itemTypeCode(design?.itemType?.code), signal),
-    { deps: [design?.itemType?.code], immediate: Boolean(design?.itemType?.code) },
-  )
+  const chartsQuery = useAsyncData((signal) => listWizardSizeCharts(itemTypeCode(design?.itemType?.code), signal), {
+    deps: [design?.itemType?.code],
+    immediate: Boolean(design?.itemType?.code),
+  })
 
-  const parameters = design?.parameters ?? {}
+  const parameters = useMemo(() => design?.parameters ?? {}, [design?.parameters])
   const itemType = itemTypeCode(design?.itemType?.code)
   const readOnly = design ? isDesignReadOnly(design) : false
   const sizeLocked = Boolean(design?.lockedFields?.includes('size'))
-  const savedSize = sizeFromParameters(parameters)
-  const previewSize = sizeDraft ?? savedSize
-  const previewSetting = settingDraft ?? settingFromParameters(itemType, parameters)
-  const previewNote = noteDraft ?? noteFromParameters(parameters)
-  const previewJewelerNotes = jewelerNotesDraft ?? design?.jewelerNotes ?? ''
-  const previewInspiration = inspirationUploadDraft ?? inspirationUploadFromParameters(parameters)
-  // The link that serves the picture in use: the design's own (signed again at each load) once it is
-  // saved, else the one kept from the upload / generation.
-  const inspirationUri = mediaUrl(linkForUpload(previewInspiration, design?.inspirationUrl, inspirationLink))
-  // Live check of the server rules: a ring band no narrower than the chosen setting's minimum, and
-  // no side stones on a split shank.
-  const previewStones = stonesDraft ?? stonesFromParameters(parameters)
-  const bandConflict =
-    bandWidthConflict(itemType, previewSize.bandWidthMm, previewSetting, settingsQuery.data ?? [], locale === 'en' ? 'en' : 'he', previewStones) ??
-    (itemType === 'RING' && previewSize.shankStyle === 'SPLIT' && settingSetsBand(previewSetting, parameters, itemType)
-      ? { message: t('studioSplitShankNoBand') }
-      : null)
-  // A size typed in that is not one: the size panel says so under the field itself.
-  const sizeTypedConflict = tab === 'size' && customSizeInvalid ? { message: t('sizeCustomInvalid') } : null
-  // In the stone tab, a stone's own head the band is too narrow for (the client's notes of 7.12, note 15).
-  const stoneHeadConflict =
-    tab === 'stone'
-      ? bandWidthConflict(itemType, previewSize.bandWidthMm, { headCode: 'NONE', band: null }, settingsQuery.data ?? [], locale === 'en' ? 'en' : 'he', previewStones)
-      : null
-  // What the 3D viewer builds: the saved design with the open tab's choices applied.
-  const previewParameters = useMemo(
-    () =>
-      viewerParameters(itemType, design?.parameters, {
-        size: sizeDraft,
-        metal: metalDraft,
-        setting: settingDraft,
-        stones: stonesDraft,
-        elements: elementsDraft,
-      }),
-    [itemType, design?.parameters, sizeDraft, metalDraft, settingDraft, stonesDraft, elementsDraft],
-  )
-  // The ring's band of small stones, if any: its style is chosen in the setting tab, its stones in
-  // the stone tab (a section of their own).
-  const bandDef = itemType === 'RING' && previewSetting.band ? settingDef(previewSetting.band.settingCode) : undefined
-  const bandName = bandDef ? (locale === 'en' ? bandDef.labelEn : bandDef.labelHe) : null
-  const onBandChange = (band: StudioBand) =>
-    setSettingDraft((current) => ({ ...(current ?? settingFromParameters(itemType, parameters)), band }))
-  const chartDiameter = ringChartDiameterMm(chartsQuery.data ?? [], previewSize)
-  // Stones that go into one another (the client's professional rules, images §2): said in her
-  // words in the stone and setting tabs, and nothing is saved until they are apart.
-  const overlap = stonesOverlapping(itemType, previewStones, previewParameters, pieceRadiusMm(itemType, previewSize, chartDiameter, AUTO_PLACEMENT))
-  // A design saved with stones touching before the rule (or by an older studio) is told, not held:
-  // only a new overlap waits for the stones to be apart.
-  const savedOverlap = stonesOverlapping(
-    itemType,
-    stonesFromParameters(parameters),
-    parameters,
-    pieceRadiusMm(itemType, savedSize, ringChartDiameterMm(chartsQuery.data ?? [], savedSize), AUTO_PLACEMENT),
-  )
-  const overlapMessage = overlap
-    ? `${t('studioStoneDoesNotFit')} ${t('studioStonesOverlap').replace('{{a}}', String(overlap[0] + 1)).replace('{{b}}', String(overlap[1] + 1))}`
-    : null
-  const overlapConflict = overlapMessage && !savedOverlap ? { message: overlapMessage } : null
-  const overlapNotice = overlapMessage && savedOverlap && (tab === 'size' || tab === 'stone' || tab === 'setting') ? overlapMessage : null
-  const panelConflict =
-    sizeTypedConflict ??
-    (tab === 'size' ? bandConflict : tab === 'setting' ? bandConflict ?? overlapConflict : tab === 'stone' ? stoneHeadConflict ?? overlapConflict : stoneHeadConflict)
-  const stonesCount = Array.isArray(previewParameters.stones) ? previewParameters.stones.length : 0
-
-  const metals =
-    (metalsQuery.data ?? []).length > 0 ? (metalsQuery.data ?? []) : FALLBACK_METALS
-  // What the server offers (an admin can turn items off); empty while loading = the whole catalogue.
+  const savedPiece = useMemo(() => pieceFromParameters(itemType, parameters), [itemType, parameters])
+  const piece = draft ?? savedPiece
+  const settings = settingsQuery.data ?? []
+  // What the server offers; empty while loading = the whole catalogue.
+  const offeredHeads = offeredSettings(settings, itemType)
   const offeredStones = (stonesQuery.data ?? []).map((stone) => stone.code)
   const offeredElements = (elementsQuery.data ?? []).map((element) => element.code)
+  const metals = (metalsQuery.data ?? []).length > 0 ? (metalsQuery.data ?? []) : FALLBACK_METALS
+  const named = (item: { labelHe: string; labelEn: string } | null | undefined) => (item ? (locale === 'en' ? item.labelEn : item.labelHe) : '')
 
-  /** A text element (a name, a date) needs its text before it can be saved. */
-  const missingText = (list: StudioElement[] | null): string | null => {
-    const empty = (list ?? []).find((element) => elementDef(element.elementCode)?.text && !element.text)
-    if (!empty) return null
-    const def = elementDef(empty.elementCode)
-    const name = def ? (locale === 'en' ? def.labelEn : def.labelHe) : ''
-    return t('studioElementTextNeeded').replace('{{name}}', name)
+  const previewParameters = useMemo(() => viewerParameters(itemType, parameters, draft ?? {}), [itemType, parameters, draft])
+  const chartDiameter = ringChartDiameterMm(chartsQuery.data ?? [], piece.size)
+  const radiusMm = pieceRadiusMm(itemType, piece.size, chartDiameter, AUTO_PLACEMENT)
+
+  // ---------------------------------------------------------------------------------------------
+  // Changing the piece: only to one that can be made
+  // ---------------------------------------------------------------------------------------------
+
+  /** Why a piece cannot be made (the jewelers' rules), or null. */
+  const conflictOf = (next: StudioPiece): string | null => {
+    const asShown = viewerParameters(itemType, parameters, next)
+    const narrow = bandWidthConflict(itemType, next.size.bandWidthMm, next.setting, settings, locale === 'en' ? 'en' : 'he', next.stones)
+    if (narrow) return narrow.message
+    if (itemType === 'RING' && next.size.shankStyle === 'SPLIT' && settingSetsBand(next.setting, parameters, itemType)) return t('studioSplitShankNoBand')
+    const radius = pieceRadiusMm(itemType, next.size, ringChartDiameterMm(chartsQuery.data ?? [], next.size), AUTO_PLACEMENT)
+    if (stonesOverlapping(itemType, next.stones, asShown, radius)) return t('studioStoneDoesNotFit')
+    if (onEarPart(itemType, next, asShown)) return t('trayEarPart')
+    return null
+  }
+
+  const refuse = (text: string) => setNotice({ text, refused: true })
+
+  /**
+   * Makes the piece `next`, or, when it cannot be made, leaves it as it was and says why (the
+   * client's notes of 17.12: one step back). A design saved with such a fault can still be changed.
+   */
+  const apply = (next: StudioPiece): boolean => {
+    if (readOnly) return false
+    if (sizeLocked && JSON.stringify(next.size) !== JSON.stringify(piece.size)) {
+      askUnlockSize()
+      return false
+    }
+    const conflict = conflictOf(next)
+    if (conflict && !conflictOf(piece)) {
+      refuse(conflict)
+      return false
+    }
+    setDraft(next)
+    return true
+  }
+
+  /** What a finger did on the model: the piece after it and what is chosen then; whether it was done. */
+  const take = (outcome: Outcome): boolean => {
+    if ('refused' in outcome) {
+      refuse(t(outcome.refused))
+      return false
+    }
+    if (!apply(outcome.piece)) return false
+    setSelected(outcome.selected)
+    setRowChosen(false)
+    return true
   }
 
   const onPlacement = (event: StudioPlacementEvent) => {
-    if (event.kind === 'stone') setStonesDraft((current) => (current ? withDraggedPlacement(current, event.index, event) : current))
-    else setElementsDraft((current) => (current ? withDraggedPlacement(current, event.index, event) : current))
-  }
-  // The elements tab (the notes of 1.12): a touch on the model selects an element and moves those
-  // standing on their own (not in a fixed place); elsewhere it turns the view.
-  const grabElements = useMemo(
-    () => (tab === 'elements' && elementsDraft ? grabbableElements(itemType, elementsDraft, previewParameters) : null),
-    [tab, elementsDraft, itemType, previewParameters],
-  )
-  // The stone tab, and the setting tab for the centre stone in its head (the meeting of 7.12, note
-  // 17): a touch on a stone selects it, and a drag moves it with its head.
-  const headStone =
-    tab === 'setting' && stonesDraft?.[0] && hasCentreHead(itemType, previewParameters) && itemControls(itemType, 'STONE', 0, previewParameters).angle
-      ? stonesDraft[0]
-      : null
-  const grabStones = useMemo(
-    () => (tab === 'stone' && stonesDraft ? grabbableStones(itemType, stonesDraft, previewParameters) : headStone ? [0] : null),
-    [tab, stonesDraft, itemType, previewParameters, headStone],
-  )
-  // The centre head taken away in the setting tab ends dragging it: choosing a head again does not
-  // move the stone by itself.
-  useEffect(() => {
-    if (tab === 'setting' && !headStone && moving) setMoving(false)
-  }, [tab, headStone, moving])
-  const onSelectStone = (index: number) => {
-    if (tab !== 'stone') return
-    setStoneIndex(index)
-    setMoving(false)
+    apply(
+      event.kind === 'stone'
+        ? { ...piece, stones: withDraggedPlacement(piece.stones, event.index, event) }
+        : { ...piece, elements: withDraggedPlacement(piece.elements, event.index, event) },
+    )
   }
 
-  // An element dragged from the list onto the model: where the screen and the model are in the
-  // window (measured when the drag starts), whether the finger is over the model, and the element
-  // whose drop the model is placing.
+  const onModelAction = ({ action, kind, index }: StudioModelAction) => {
+    const item = { kind, index }
+    take(action === 'delete' ? deleteItem(itemType, piece, item) : copyItem(itemType, piece, item, previewParameters, radiusMm))
+  }
+
+  const onSelect = (item: ItemRef | null) => {
+    setSelected(item)
+    if (item) setRowChosen(false)
+    // The open tray goes on with what was touched: a stone's steps, an element's size.
+    if (item?.kind === 'stone' && tray?.tab === 'stones' && tray.step === 'list') setTray({ tab: 'stones', step: 'color' })
+    if (item?.kind === 'element' && tray?.tab === 'elements') setTray({ tab: 'elements', step: 'size' })
+  }
+
+  const grabElements = useMemo(
+    () => (readOnly || !design ? null : grabbableElements(itemType, piece.elements, previewParameters)),
+    [readOnly, design, itemType, piece.elements, previewParameters],
+  )
+  const grabStones = useMemo(
+    () => (readOnly || !design ? null : grabbableStones(itemType, piece.stones, previewParameters)),
+    [readOnly, design, itemType, piece.stones, previewParameters],
+  )
+  // Undoing may take the chosen item away.
+  const shownSelected = selected && (selected.kind === 'stone' ? piece.stones : piece.elements)[selected.index] ? selected : null
+  const chosenStone = shownSelected?.kind === 'stone' ? piece.stones[shownSelected.index] : null
+  const chosenElement = shownSelected?.kind === 'element' ? piece.elements[shownSelected.index] : null
+  const band = itemType === 'RING' ? piece.setting.band : null
+
+  // ---------------------------------------------------------------------------------------------
+  // Carrying a tile from a tray onto the model
+  // ---------------------------------------------------------------------------------------------
+
   const viewerHandle = useRef<StudioViewerHandle>(null)
   const rootRef = useRef<View>(null)
   const viewerSlotRef = useRef<View>(null)
   type Frame = { x: number; y: number; width: number; height: number }
-  const listDrag = useRef<{ code: string; root: Frame | null; frame: Frame | null; over: boolean; hoverAt: number } | null>(null)
-  const pendingDrop = useRef<string | null>(null)
-  const [dragLabel, setDragLabel] = useState<string | null>(null)
+  const drag = useRef<{ what: Carried; root: Frame | null; frame: Frame | null; over: boolean; hoverAt: number } | null>(null)
+  const pendingDrop = useRef<Carried | null>(null)
+  const [carried, setCarried] = useState<Carried | null>(null)
   const dragPos = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current
   const inFrame = (frame: Frame | null, x: number, y: number): frame is Frame =>
     frame != null && x >= frame.x && x <= frame.x + frame.width && y >= frame.y && y <= frame.y + frame.height
 
-  const onElementDragStart = (code: string) => {
-    const drag = { code, root: null as Frame | null, frame: null as Frame | null, over: false, hoverAt: 0 }
-    listDrag.current = drag
-    rootRef.current?.measureInWindow((x, y, width, height) => {
-      drag.root = { x, y, width, height }
-    })
-    viewerSlotRef.current?.measureInWindow((x, y, width, height) => {
-      drag.frame = { x, y, width, height }
-    })
-    const def = elementDef(code)
-    setDragLabel(def ? (locale === 'en' ? def.labelEn : def.labelHe) : code)
+  /** The carried thing as it would be saved, for the model to place it at its own size. */
+  const carriedPayload = (what: Carried): Record<string, unknown> => {
+    if (what.kind === 'element') {
+      const added = addElement(itemType, piece.elements, what, piece.size.bandWidthMm, piece.stones.length)
+      return elementPayload(added[added.length - 1] ?? ({ sizeMm: null, placement: AUTO_PLACEMENT } as StudioElement))
+    }
+    const stone = addStone(itemType, [], what.stoneCode)[0]
+    return stonePayload(withHead(stone, what.headCode ?? null))
   }
-  const onElementDragMove = (x: number, y: number) => {
-    const drag = listDrag.current
-    if (!drag) return
-    dragPos.setValue({ x: x - (drag.root?.x ?? 0), y: y - (drag.root?.y ?? 0) })
-    if (inFrame(drag.frame, x, y)) {
-      // Where it would go, on the model: at most every DROP_HOVER_MS.
-      const now = Date.now()
-      if (!drag.over || now - drag.hoverAt >= DROP_HOVER_MS) {
-        drag.hoverAt = now
-        viewerHandle.current?.dropHover(x - drag.frame.x, y - drag.frame.y)
+
+  const dragOf = (what: Carried): TileDrag => ({
+    onStart: () => {
+      const now = { what, root: null as Frame | null, frame: null as Frame | null, over: false, hoverAt: 0 }
+      drag.current = now
+      rootRef.current?.measureInWindow((x, y, width, height) => {
+        now.root = { x, y, width, height }
+      })
+      viewerSlotRef.current?.measureInWindow((x, y, width, height) => {
+        now.frame = { x, y, width, height }
+      })
+      setCarried(what)
+    },
+    onMove: (x, y) => {
+      const now = drag.current
+      if (!now) return
+      dragPos.setValue({ x: x - (now.root?.x ?? 0), y: y - (now.root?.y ?? 0) })
+      if (inFrame(now.frame, x, y)) {
+        const at = Date.now()
+        if (!now.over || at - now.hoverAt >= DROP_HOVER_MS) {
+          now.hoverAt = at
+          viewerHandle.current?.dropHover(x - now.frame.x, y - now.frame.y)
+        }
+        now.over = true
+      } else if (now.over) {
+        now.over = false
+        viewerHandle.current?.dropEnd()
       }
-      drag.over = true
-    } else if (drag.over) {
-      drag.over = false
+    },
+    onEnd: (x, y) => {
+      const now = drag.current
+      drag.current = null
+      setCarried(null)
+      if (!now || !inFrame(now.frame, x, y)) {
+        viewerHandle.current?.dropEnd()
+        return
+      }
+      pendingDrop.current = what
+      viewerHandle.current?.drop(x - now.frame.x, y - now.frame.y, what.kind, carriedPayload(what))
+    },
+    onCancel: () => {
+      drag.current = null
+      setCarried(null)
       viewerHandle.current?.dropEnd()
+    },
+  })
+
+  const put = (what: Carried, drop: Dropped) => {
+    if (what.kind === 'stone') {
+      if (!take(dropStone(itemType, piece, what, drop))) return
+      setTray(what.headCode ? { tab: 'heads', step: 'list' } : { tab: 'stones', step: 'color' })
+      return
     }
+    if (take(dropElement(itemType, piece, what, drop))) setTray({ tab: 'elements', step: 'size' })
   }
-  const endListDrag = () => {
-    listDrag.current = null
-    setDragLabel(null)
-  }
-  const onElementDragEnd = (x: number, y: number) => {
-    const drag = listDrag.current
-    endListDrag()
-    if (!drag) return
-    const list = elementsDraft ?? []
-    if (inFrame(drag.frame, x, y) && list.length < STUDIO_MAX_ELEMENTS) {
-      // The model places it on the design with it added (its size for that place), then answers.
-      const added = addElement(itemType, list, { elementCode: drag.code }, previewSize.bandWidthMm, stonesCount)
-      pendingDrop.current = drag.code
-      viewerHandle.current?.drop(x - drag.frame.x, y - drag.frame.y, elementPayload(added[added.length - 1]))
-    } else {
-      viewerHandle.current?.dropEnd()
-    }
-  }
-  const onElementDragCancel = () => {
-    endListDrag()
-    viewerHandle.current?.dropEnd()
-  }
-  /** The model's answer to a drop: added where it landed (a fixed-place element in its place), or not at all. */
+  /** The model's answer to a drop: where it landed, or that it missed the piece. */
   const onDrop = (result: StudioDropResult) => {
-    const code = pendingDrop.current
+    const what = pendingDrop.current
     pendingDrop.current = null
-    if (!code || 'miss' in result) return
-    setElementsDraft((current) => {
-      // The tab was closed (cancelled / done) before the answer came: nothing to add it to.
-      if (!current) return current
-      const added = addElement(itemType, current, { elementCode: code }, previewSize.bandWidthMm, stonesCount)
-      if (added === current) return current
-      const slot = current.filter((element) => element.placement.onElement == null).length
-      const fixed = !itemControls(itemType, 'ELEMENT', slot, previewParameters).angle
-      // Placed as a drag on the model places it: the angle 0-360°, an earring's distance up to what
-      // the server takes (the geometry answers -180..180° and any distance).
-      const next = fixed ? added : withDraggedPlacement(added, added.length - 1, result)
-      setElementIndex(next.length - 1)
-      return next
-    })
-    setMoving(false)
+    if (!what) return
+    if ('miss' in result) refuse(t('trayMissed'))
+    else put(what, result)
   }
-  /** A copy of the chosen element, a step along the piece from it (in its automatic place if it is). */
-  const onDuplicateElement = () => {
-    setElementsDraft((current) => {
-      const list = current ?? []
-      const source = list[elementIndex]
-      if (!source) return list
-      const step = copyStepDeg(source.sizeMm ?? 6, pieceRadiusMm(itemType, previewSize, chartDiameter, source.placement))
-      const next = duplicateElement(list, elementIndex, step)
-      if (next !== list) setElementIndex(next.length - 1)
-      return next
-    })
-    setMoving(false)
-  }
+  /** A screen reader's "activate": put in the usual place, there is no finger to say where. */
+  const putUsual = (what: Carried) => put(what, usualDrop(itemType, piece, previewParameters, radiusMm))
+  const dragHint = () => setNotice({ text: t('trayDragHint'), refused: false })
 
-  /**
-   * A copy of the chosen stone a step along the piece past where it is shown, chosen; on a ring in a
-   * head of its own (the client's notes of 7.12, note 15), a little further for the head's prongs.
-   */
-  const onDuplicateStone = () => {
-    setStonesDraft((current) => {
-      const source = current?.[stoneIndex]
-      if (!current || !source) return current
-      const list = current
-      const centreHead = centreHeadCode(itemType, previewParameters)
-      const headed = itemType === 'RING' && Boolean(source.headCode ?? (stoneIndex === 0 ? centreHead : null))
-      const size = (source.sizeMm ?? (headed || stoneIndex === 0 ? 5 : 2.5)) + (headed ? 1 : 0)
-      const step = copyStepDeg(size, pieceRadiusMm(itemType, previewSize, chartDiameter, source.placement))
-      const shown = shownAngleDeg(itemType, 'STONE', stoneIndex, source.placement, previewParameters)
-      const next = duplicateStone(list, stoneIndex, step, centreHead, shown)
-      if (next !== list) setStoneIndex(next.length - 1)
-      return next
-    })
-    setMoving(false)
-  }
+  // ---------------------------------------------------------------------------------------------
+  // Undo / redo, saving and leaving
+  // ---------------------------------------------------------------------------------------------
 
-  // Undo / redo (the client's design experience, images §1): every state the model shows is a
-  // step; undoing sets the drafts to the one before (saved or not: leaving then asks, as for any
-  // change). A state the drafts are set back to is the one already in the history: no new step.
-  const snapshot = useMemo<StudioSnapshot | null>(
-    () =>
-      design
-        ? {
-            size: previewSize,
-            metal: metalDraft ?? metalFromParameters(parameters),
-            setting: previewSetting,
-            stones: previewStones,
-            elements: elementsDraft ?? elementsFromParameters(parameters),
-          }
-        : null,
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [design, JSON.stringify([previewSize, metalDraft, previewSetting, previewStones, elementsDraft])],
-  )
+  const pieceKey = JSON.stringify(piece)
   useEffect(() => {
-    if (snapshot && !readOnly) setHistory((current) => recordState(current, snapshot, sameSnapshot, Date.now()))
-  }, [snapshot, readOnly])
-  const showSnapshot = (state: StudioSnapshot | null) => {
-    if (!state) return
-    setSizeDraft(state.size)
-    setMetalDraft(state.metal)
-    setSettingDraft(state.setting)
-    setStonesDraft(state.stones)
-    setElementsDraft(state.elements)
-    setStoneIndex((index) => Math.max(0, Math.min(index, state.stones.length - 1)))
-    setElementIndex((index) => Math.max(0, Math.min(index, state.elements.length - 1)))
-    setMoving(false)
-  }
-  const onUndo = () => {
-    const back = undoState(history)
-    setHistory(back)
-    showSnapshot(back.present)
-  }
-  const onRedo = () => {
-    const forward = redoState(history)
-    setHistory(forward)
-    showSnapshot(forward.present)
-  }
-  /** Back to the start, once confirmed: no stones, elements or setting; the size and metal stay. */
-  const onReset = () => {
-    Alert.alert(t('studioResetTitle'), t('studioResetBody'), [
-      { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('studioResetConfirm'),
-        style: 'destructive',
-        onPress: () => {
-          if (snapshot) showSnapshot({ ...snapshot, ...resetPiece() })
-        },
-      },
-    ])
-  }
-  /** A mirror copy of the chosen stone, on the other side of the piece (the client's images §1). */
-  const onMirrorStone = () => {
-    setStonesDraft((current) => {
-      const source = current?.[stoneIndex]
-      if (!current || !source) return current
-      const shown = shownAngleDeg(itemType, 'STONE', stoneIndex, source.placement, previewParameters)
-      const next = mirrorStone(current, stoneIndex, centreHeadCode(itemType, previewParameters), shown)
-      if (next === current) Alert.alert(t('studioMirror'), t(next.length >= STUDIO_MAX_STONES ? 'studioMirrorFull' : 'studioMirrorOnAxis'))
-      else setStoneIndex(next.length - 1)
-      return next
-    })
-    setMoving(false)
+    if (design && !readOnly) setHistory((current) => recordState(current, piece, samePiece, Date.now()))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [design?.id, pieceKey, readOnly])
+  const step = (next: History<StudioPiece>) => {
+    setHistory(next)
+    if (next.present) setDraft(next.present)
   }
 
-  const editTarget =
-    moving && tab === 'stone' && stonesDraft?.[stoneIndex]
-      ? { kind: 'stone' as const, index: stoneIndex }
-      : moving && headStone
-        ? { kind: 'stone' as const, index: 0 }
-      : // An element put on another one moves with it: a drag does not take it out of it.
-        moving && tab === 'elements' && elementsDraft?.[elementIndex] && elementsDraft[elementIndex].placement.onElement == null
-        ? { kind: 'element' as const, index: elementIndex }
-        : null
+  const sizeError = (): string | null => {
+    const { size } = piece
+    if (itemType === 'RING' && !size.sizeCode) return t('sizeNeedRingSize')
+    if (itemType === 'NECKLACE' && !isNecklaceLength(size.necklaceLengthCm)) return t('dzNeedNecklaceLength')
+    if (itemType === 'BRACELET') {
+      const wrist = size.wristCircumferenceCm
+      if (wrist == null || wrist < WRIST_MIN_CM || wrist > WRIST_MAX_CM) return t('sizeNeedWrist')
+    }
+    return null
+  }
 
-  const persist = async (next: Record<string, unknown>, extra?: { jewelerNotes?: string }) => {
+  const changes = changedDrafts(itemType, parameters, draft ?? {})
+  const unsaved = Boolean(design) && !readOnly && Object.values(changes).some(Boolean)
+
+  const persist = async (next: Record<string, unknown>): Promise<DesignDetail | null> => {
     if (!design) return null
     setBusy(true)
     try {
-      const updated = await updateDesign(design.id, {
-        version: design.version,
-        parameters: next,
-        ...extra,
-      })
+      const updated = await updateDesign(design.id, { version: design.version, parameters: next })
       await refresh()
       return updated
     } catch (err) {
@@ -562,148 +430,46 @@ export function DesignStudioScreen() {
     }
   }
 
-  // A generation the studio stopped waiting for on an earlier visit is attached once it is done
-  // (only while the design can still be edited). The latest values are read through a ref so the
-  // check runs once per design, not on every render.
-  const latestForAi = useRef({ persist, parameters, editable: Boolean(design) && !readOnly })
-  latestForAi.current = { persist, parameters, editable: Boolean(design) && !readOnly }
-  const loadedDesignId = design?.id
-  useEffect(() => {
-    if (!loadedDesignId) return
-    let cancelled = false
-    const attachFinished = async () => {
-      const job = await takeFinishedAiJob(loadedDesignId)
-      if (cancelled || !job?.outputUploadId) return
-      const { persist: save, parameters: current, editable } = latestForAi.current
-      // The finished picture becomes the inspiration picture (nothing to do when it already is).
-      const next = editable ? withGeneratedInspiration(current, job.outputUploadId) : null
-      if (!next) {
-        await attachedAiJob(loadedDesignId, job.id)
-        return
-      }
-      if (await save(next)) {
-        await attachedAiJob(loadedDesignId, job.id)
-      }
-    }
-    attachFinished().catch(() => undefined)
-    return () => {
-      cancelled = true
-    }
-  }, [loadedDesignId])
-
-  const sizeDraftError = (draft: StudioSize): string | null => {
-    if (itemType === 'RING' && !draft.sizeCode) return t('sizeNeedRingSize')
-    if (itemType === 'NECKLACE' && !isNecklaceLength(draft.necklaceLengthCm)) return t('dzNeedNecklaceLength')
-    if (itemType === 'BRACELET') {
-      const wrist = draft.wristCircumferenceCm
-      if (wrist == null || wrist < WRIST_MIN_CM || wrist > WRIST_MAX_CM) return t('sizeNeedWrist')
-    }
-    return null
-  }
-
-  // What differs from the saved design. A tab only opened is no change (a locked size never is).
-  const changes = changedDrafts(itemType, parameters, {
-    size: sizeLocked ? null : sizeDraft,
-    metal: metalDraft,
-    setting: settingDraft,
-    stones: stonesDraft,
-    elements: elementsDraft,
-  })
-  const notesChanged =
-    noteDraft != null &&
-    (noteDraft !== noteFromParameters(parameters) ||
-      (jewelerNotesDraft ?? '') !== (design?.jewelerNotes ?? '') ||
-      (inspirationUploadDraft || undefined) !== (inspirationUploadFromParameters(parameters) || undefined))
-
   /**
-   * Saves every tab's changes in one update: what the model shows is what is saved (a band picked
-   * in one tab and stones added in another are one design). Only what changed is checked and
-   * written: a tab only opened (an older design's letters without text, a size not picked yet)
-   * neither blocks the save nor is rewritten. The saved design, 'unchanged' when there was nothing
-   * to save, or null when it could not be saved (the user was told why).
+   * Saves what the model shows. Only what changed is checked and written: an older design's letters
+   * without text, or a size not picked yet, neither block the save nor are rewritten.
    */
-  const saveDrafts = async (): Promise<DesignDetail | 'unchanged' | null> => {
-    if (!design) return null
-    if (readOnly) return 'unchanged'
-    if (bandConflict && (changes.size || changes.setting || changes.stones)) {
-      Alert.alert(t('authErrorTitle'), bandConflict.message)
-      return null
-    }
-    if (overlapConflict && (changes.size || changes.setting || changes.stones)) {
-      Alert.alert(t('authErrorTitle'), overlapConflict.message)
-      return null
-    }
-    const textError = changes.elements ? missingText(elementsDraft) : null
-    if (textError) {
-      Alert.alert(t('authErrorTitle'), textError)
-      return null
-    }
-    if (changes.size && sizeDraft) {
-      const error = sizeDraftError(sizeDraft)
-      if (error) {
-        Alert.alert(t('authErrorTitle'), error)
-        return null
-      }
+  const save = async (): Promise<boolean> => {
+    if (!design) return false
+    if (!unsaved || !draft) return true
+    const bare = changes.elements ? draft.elements.find((element) => elementDef(element.elementCode)?.text && !element.text) : undefined
+    const problem = bare
+      ? t('studioElementTextNeeded').replace('{{name}}', named(elementDef(bare.elementCode)))
+      : changes.size
+        ? sizeError()
+        : null
+    if (problem) {
+      Alert.alert(t('authErrorTitle'), problem)
+      return false
     }
     const next: Record<string, unknown> = { ...parameters }
-    let extra: { jewelerNotes?: string } | undefined
-    let dirty = false
-    if (changes.size && sizeDraft) {
-      next.size = sizePayload(itemType, sizeDraft)
-      dirty = true
-    }
-    if (changes.metal && metalDraft) {
-      next.metal = metalPayload(itemType, metalDraft, parameters.metal)
-      dirty = true
-    }
-    if (changes.setting && settingDraft) {
-      next.setting = settingPayload(settingDraft, parameters, itemType)
-      dirty = true
-    }
-    if (changes.stones && stonesDraft) {
-      next.stones = stonesDraft.map(stonePayload)
-      dirty = true
-    }
-    if (changes.elements && elementsDraft) {
-      next.elements = elementsDraft.map(elementPayload)
-      dirty = true
-    }
-    if (notesChanged) {
-      next.personalNote = previewNote
-      if (previewInspiration) next.inspirationUploadId = previewInspiration
-      extra = { jewelerNotes: previewJewelerNotes }
-      dirty = true
-    }
-    if (!dirty) return 'unchanged'
-    const updated = await persist(next, extra)
-    if (!updated) return null
-    // Saved: leaving no longer asks, even before the cleared drafts render; the phone's copy goes.
+    if (changes.size) next.size = sizePayload(itemType, draft.size)
+    if (changes.metal) next.metal = metalPayload(itemType, draft.metal, parameters.metal)
+    if (changes.setting) next.setting = settingPayload(draft.setting, parameters, itemType)
+    if (changes.stones) next.stones = draft.stones.map(stonePayload)
+    if (changes.elements) next.elements = draft.elements.map(elementPayload)
+    if (changes.finish) next.finishCode = draft.finish
+    if (!(await persist(next))) return false
+    // Saved: leaving no longer asks, even before this renders again; the phone's copy goes.
     unsavedRef.current = false
     void clearLocalDraft(design.id)
-    setSavedNotice(true)
-    setSizeDraft(null)
-    setMetalDraft(null)
-    setSettingDraft(null)
-    setStonesDraft(null)
-    setElementsDraft(null)
-    setNoteDraft(null)
-    setJewelerNotesDraft(null)
-    setInspirationUploadDraft(null)
-    setMoving(false)
-    return updated
+    setDraft(null)
+    setNotice({ text: t('studioSavedNotice'), refused: false })
+    return true
   }
 
-  const flushDrafts = async (): Promise<boolean> => (await saveDrafts()) !== null
-
-  // Changes not saved yet (a tab only opened is none): leaving asks first (back button, Android's
-  // back, iOS's swipe), so a band or stones the model shows are never dropped without a word.
-  const unsaved = Boolean(design) && !readOnly && (Object.values(changes).some(Boolean) || notesChanged)
   const unsavedRef = useRef(unsaved)
   unsavedRef.current = unsaved
   const busyRef = useRef(busy)
   busyRef.current = busy
-  const saveDraftsRef = useRef(saveDrafts)
-  saveDraftsRef.current = saveDrafts
+  const saveRef = useRef(save)
+  saveRef.current = save
+  // Leaving with changes not saved asks first (the back button, Android's back, iOS's swipe).
   usePreventRemove(unsaved, ({ data }) => {
     // Saved a moment ago, before this screen rendered again: nothing left to ask about.
     if (!unsavedRef.current) {
@@ -728,16 +494,15 @@ export function DesignStudioScreen() {
         text: t('studioUnsavedSave'),
         onPress: () => {
           void (async () => {
-            if ((await saveDraftsRef.current()) !== null) navigation.dispatch(data.action)
+            if (await saveRef.current()) navigation.dispatch(data.action)
           })()
         },
       },
     ])
   })
 
-  // The unsaved changes kept on the phone (the client's images §1: "שמירה גם במקרה של סגירת
-  // האפליקציה"): offered back when the design opens again on the version they were made on; then
-  // kept while there are changes, cleared once saved or thrown away.
+  // The unsaved changes kept on the phone: offered back when the design opens again on the version
+  // they were made on; kept while there are changes, cleared once saved or thrown away.
   const localChecked = useRef<string | null>(null)
   const [localReady, setLocalReady] = useState(false)
   useEffect(() => {
@@ -762,7 +527,8 @@ export function DesignStudioScreen() {
         {
           text: t('studioLocalDraftRestore'),
           onPress: () => {
-            showSnapshot(kept.state as StudioSnapshot)
+            // A copy an older studio kept has no finish of its own: the saved one.
+            setDraft({ ...savedPiece, ...(kept.state as Partial<StudioPiece>) })
             setLocalReady(true)
           },
         },
@@ -770,311 +536,81 @@ export function DesignStudioScreen() {
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [design?.id, readOnly])
-  // Kept only when the piece itself changed (the copy holds the five tabs, not the notes), a moment
-  // after the change stops: not on every step of a drag.
-  const pieceChanged = Boolean(design) && !readOnly && Object.values(changes).some(Boolean)
   useEffect(() => {
-    if (!design || !localReady || !snapshot) return
-    if (!pieceChanged) {
+    if (!design || !localReady) return
+    if (!unsaved) {
       void clearLocalDraft(design.id)
       return
     }
-    const timer = setTimeout(() => void saveLocalDraft(design.id, design.version, snapshot), 500)
+    const timer = setTimeout(() => void saveLocalDraft(design.id, design.version, piece), 500)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [snapshot, pieceChanged, localReady])
+  }, [pieceKey, unsaved, localReady])
+
   useEffect(() => {
-    if (!savedNotice) return
-    const timer = setTimeout(() => setSavedNotice(false), 2500)
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(null), NOTICE_MS)
     return () => clearTimeout(timer)
-  }, [savedNotice])
+  }, [notice])
 
-  const closePanel = () => {
-    setMoving(false)
-    if (tab === 'size') setSizeDraft(null)
-    else if (tab === 'metal') setMetalDraft(null)
-    else if (tab === 'setting') setSettingDraft(null)
-    else if (tab === 'stone') setStonesDraft(null)
-    else if (tab === 'elements') setElementsDraft(null)
-    else if (tab === 'inspiration') {
-      setNoteDraft(null)
-      setJewelerNotesDraft(null)
-      setInspirationUploadDraft(null)
-    }
-    setTab(null)
+  /** A size locked by an older studio: the designer opens it again here. */
+  const askUnlockSize = () => {
+    Alert.alert(t('traySize'), t('studioSizeLocked'), [
+      { text: t('cancel'), style: 'cancel' },
+      {
+        text: t('studioUnlockSize'),
+        onPress: () => {
+          if (!design) return
+          setBusy(true)
+          unlockDesign(design.id, { fields: ['size'] })
+            .then(() => refresh())
+            .catch((err) => Alert.alert(t('authErrorTitle'), parseApiError(err) || t('designSaveFailed')))
+            .finally(() => setBusy(false))
+        },
+      },
+    ])
   }
 
-  /** "ביטול": the open tab's changes are dropped; in the stone tab, the band's stones changed there too. */
-  const cancelPanel = () => {
-    if (tab === 'stone') setSettingDraft(settingAtStoneTab.current)
-    if (tab === 'setting') setStonesDraft(stonesAtSettingTab.current)
-    closePanel()
-  }
+  // ---------------------------------------------------------------------------------------------
+  // The bar and its trays
+  // ---------------------------------------------------------------------------------------------
 
+  const tab = tray?.tab ?? null
+  /** The tour goes on once the tray of its step was used and left. */
+  const leaveTray = () => {
+    const done = tab ? TAB_GUIDE[tab] : undefined
+    if (done) guideDone(done)
+  }
   const selectTab = (id: StudioTabId) => {
-    if (tab === id) {
-      setTab(null)
-      return
-    }
-    if (id === 'size' && sizeDraft == null) setSizeDraft(sizeFromParameters(parameters))
-    if (id === 'metal' && metalDraft == null) setMetalDraft(metalFromParameters(parameters))
-    setMoving(false)
-    if (id === 'setting' && settingDraft == null) setSettingDraft(settingFromParameters(itemType, parameters))
-    if (id === 'setting') {
-      stonesAtSettingTab.current = stonesDraft
-      if (stonesDraft == null) {
-        setStonesDraft(stonesFromParameters(parameters))
-        setStoneIndex(0)
-      }
-    }
-    if (id === 'stone') settingAtStoneTab.current = settingDraft
-    if (id === 'stone' && stonesDraft == null) {
-      setStonesDraft(stonesFromParameters(parameters))
-      setStoneIndex(0)
-    }
-    if (id === 'elements' && elementsDraft == null) {
-      setElementsDraft(elementsFromParameters(parameters))
-      setElementIndex(0)
-    }
-    if (id === 'inspiration' && noteDraft == null) {
-      setNoteDraft(noteFromParameters(parameters))
-      setJewelerNotesDraft(design?.jewelerNotes ?? '')
-      setInspirationUploadDraft(inspirationUploadFromParameters(parameters) ?? '')
-    }
-    setTab(id)
+    leaveTray()
+    setTray(tab === id ? null : id === 'elements' && chosenElement ? { tab: 'elements', step: 'size' } : firstStep(id))
   }
 
-  /**
-   * A size locked by an older studio (it offered to lock the size): the designer opens it again
-   * here, so a draft can be reused in another size or band width (the client's notes of 23.11).
-   */
-  const onUnlockSize = async () => {
-    if (!design) return
-    setBusy(true)
-    try {
-      await unlockDesign(design.id, { fields: ['size'] })
-      await refresh()
-    } catch (err) {
-      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('designSaveFailed'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  /**
-   * "סיימתי": saves the open tab together with every other tab's changes the model shows (a band
-   * picked in the setting tab before the stones were added is saved with them, not dropped). After
-   * the band width comes the metal: it opens next (the client's notes of 23.11).
-   */
-  const onFinish = async () => {
-    if (panelConflict) {
-      Alert.alert(t('authErrorTitle'), panelConflict.message)
-      return
-    }
-    const fromSize = tab === 'size'
-    const updated = await saveDrafts()
-    if (updated === null) return
-    const current = updated === 'unchanged' ? design : updated
-    closePanel()
-    if (fromSize && current) {
-      setMetalDraft(metalFromParameters(current.parameters ?? {}))
-      setTab('metal')
-    }
-  }
-
-  // A design just made in the wizard opens on its first step (the band), once.
+  // A design just made in the wizard opens on its first button, once.
   const startedRef = useRef<string | null>(null)
   useEffect(() => {
     if (!route.params.start || !design || readOnly || startedRef.current === design.id) return
     startedRef.current = design.id
-    const first = firstTab(design.itemType?.code ?? 'RING')
-    if (first === 'size') setSizeDraft(sizeFromParameters(design.parameters ?? {}))
-    else setMetalDraft(metalFromParameters(design.parameters ?? {}))
-    setTab(first)
+    setTray(firstStep(studioTabs(itemTypeCode(design.itemType?.code))[0]))
   }, [design, readOnly, route.params.start])
 
-  const onPanelHelp = () => {
-    if (!tab) return
-    // The size tab of a necklace or a bracelet has no ring size or shank.
-    const body = tab === 'size' && itemType !== 'RING' ? 'studioHelpSizeBodyOther' : TAB_HELP[tab].body
-    Alert.alert(t(TAB_HELP[tab].title), t(body))
-  }
-
-  // The pictures made for the design, when its inspiration tab opens (and again after a new one).
-  const loadAiJobs = useCallback(async () => {
-    if (!design?.id) return
-    try {
-      setAiJobs(await listAiJobs(design.id))
-    } catch {
-      // The history is a help, not the tab: without it the tab works as before.
-    }
-  }, [design?.id])
-  useEffect(() => {
-    if (tab === 'inspiration') void loadAiJobs()
-  }, [tab, loadAiJobs])
-  const onPickAiJob = (job: { outputUploadId: string | null; outputUrl?: string | null }) => {
-    if (!job.outputUploadId) return
-    setInspirationUploadDraft(job.outputUploadId)
-    setInspirationLink(job.outputUrl ?? null)
-  }
-  const onReportAiJob = async (job: { id: string }, reason: string) => {
-    try {
-      const reported = await reportAiJob(job.id, reason)
-      setAiJobs((list) => list.map((item) => (item.id === reported.id ? { ...item, ...reported } : item)))
-      Alert.alert(t('studioAiReportTitle'), t('studioAiReportThanks'))
-    } catch (err) {
-      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioAiReportFailed'))
-    }
-  }
-
-  /**
-   * Before an AI picture (the client's images §3, QA 09.12, 09.13, 09.16): how many are left, that
-   * the picture only illustrates (the final spec is the jeweler's), and what goes to the provider;
-   * made only once confirmed. None left: said, with the plans, and none made.
-   */
-  const askingQuota = useRef(false)
-  const onGenerateInspiration = async () => {
+  const openDetails = () => {
     if (!design) return
-    const note = previewNote.trim()
-    // The AI works from the note, and from the inspiration picture when there is one: one of them
-    // is needed.
-    if (!previewInspiration && note.length < 3) {
-      Alert.alert(t('studioInspirationGenerate'), t('studioInspirationNeedInput'))
+    navigation.reset({ index: 0, routes: [{ name: 'HomeMain' }] })
+    tabNavigation?.navigate('MyDesigns', { screen: 'DesignDetails', params: { designId: design.id }, initial: false })
+  }
+
+  /** "✓": closes the open tray and saves; with none open, the design is done and its details open. */
+  const onConfirm = async () => {
+    if (!design || busy) return
+    if (tray) {
+      leaveTray()
+      if (await save()) setTray(null)
       return
     }
-    // A second tap while the balance is asked for opens no second dialog.
-    if (askingQuota.current) return
-    askingQuota.current = true
-    let remaining: number | null | undefined
-    try {
-      remaining = (await getAiQuota()).remaining
-    } catch {
-      remaining = undefined
-    } finally {
-      askingQuota.current = false
-    }
-    if (remaining === 0) {
-      Alert.alert(t('studioAiNoQuotaTitle'), t('studioAiNoQuotaBody'), [
-        { text: t('cancel'), style: 'cancel' },
-        { text: t('studioAiNoQuotaCta'), onPress: () => tabNavigation?.navigate('Profile', { screen: 'Pricing', initial: false }) },
-      ])
-      return
-    }
-    const balance = typeof remaining === 'number' ? `${t('studioAiConfirmBalance').replace('{{n}}', String(remaining))}\n\n` : ''
-    Alert.alert(t('studioAiConfirmTitle'), `${balance}${t('studioAiConfirmIllustration')}\n\n${t('studioAiConfirmProvider')}`, [
-      { text: t('cancel'), style: 'cancel' },
-      { text: t('studioAiConfirmCta'), onPress: () => void generateInspiration() },
-    ])
-  }
-
-  const generateInspiration = async () => {
-    if (!design) return
-    const note = previewNote.trim()
-    // The server reads the picture from the saved design. Saving closes the panel's drafts; they
-    // are opened again with what was saved, so the panel stays while the picture is made.
-    const panel = {
-      note: previewNote,
-      jewelerNotes: previewJewelerNotes,
-      picture: previewInspiration ?? '',
-      link: inspirationLink,
-    }
-    if (!(await flushDrafts())) return
-    setNoteDraft(panel.note)
-    setJewelerNotesDraft(panel.jewelerNotes)
-    setInspirationUploadDraft(panel.picture)
-    setInspirationLink(panel.link)
-    const prompt = (note.length >= 3 ? note : t('studioInspirationPhotoPrompt')).slice(0, 500)
-    try {
-      setBusy(true)
-      const queued = await createInspiration({ designId: design.id, prompt })
-      // Remembered until attached: if the wait below ends first (or fails), the next visit
-      // attaches the result.
-      await rememberPendingAiJob(design.id, queued.id)
-      const job = await waitForAiJob(queued.id)
-      if (job.status === 'SUCCEEDED' && job.outputUploadId) {
-        // Saved on the design as it is now: the notes saved above made a newer version than the
-        // one this function started with.
-        const { persist: save, parameters: current } = latestForAi.current
-        const next = withGeneratedInspiration(current, job.outputUploadId)
-        if (!next || (await save(next))) {
-          await attachedAiJob(design.id, queued.id)
-          setInspirationUploadDraft(job.outputUploadId)
-          setInspirationLink(job.outputUrl ?? null)
-        }
-        void loadAiJobs()
-        return
-      }
-      if (job.status === 'QUEUED' || job.status === 'RUNNING') {
-        Alert.alert(t('studioInspirationGenerate'), t('studioInspirationStillRunning'))
-        return
-      }
-      await attachedAiJob(design.id, queued.id)
-      Alert.alert(t('authErrorTitle'), job.errorMessage || t('studioInspirationGenerateFailed'))
-    } catch (err) {
-      if (apiErrorCode(err) === 'AI_JOB_IN_PROGRESS') {
-        Alert.alert(t('studioInspirationGenerate'), t('studioInspirationStillRunning'))
-        return
-      }
-      if (apiErrorCode(err) === 'AI_NOT_CONFIGURED') {
-        Alert.alert(t('studioInspirationGenerate'), t('studioInspirationUnavailable'))
-        return
-      }
-      const quota = aiQuotaMessage(err, locale)
-      if (quota) {
-        if (quota.upgrade) showPaywall(quota.message)
-        else Alert.alert(t('studioInspirationGenerate'), quota.message)
-        return
-      }
-      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioInspirationGenerateFailed'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const onUploadInspiration = async () => {
-    try {
-      const file = await pickChatPhoto()
-      if (!file) return
-      setBusy(true)
-      const upload = await uploadChatFile(file)
-      setInspirationUploadDraft(upload.id)
-      setInspirationLink(upload.contentUrl ?? null)
-    } catch (err) {
-      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('designSaveFailed'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const onUploadElement = async () => {
-    if ((elementsDraft ?? []).length >= STUDIO_MAX_ELEMENTS) return
-    try {
-      const file = await pickChatPhoto()
-      if (!file) return
-      setBusy(true)
-      const upload = await uploadChatFile(file)
-      setElementsDraft((current) => {
-        const list = current ?? []
-        const next = addElement(itemType, list, { customUploadId: upload.id }, previewSize.bandWidthMm, stonesCount)
-        if (next !== list) setElementIndex(next.length - 1)
-        return next
-      })
-    } catch (err) {
-      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('designSaveFailed'))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const onHelp = () => {
-    Alert.alert(t('studioHelpTitle'), t('studioHelpBody'))
-  }
-
-  const onContinue = async () => {
-    if (!design) return
-    if (!(await flushDrafts())) return
-    // The designer finished the design: it moves to "jewelry I finished" (the meeting of 7.12).
-    // Saved already, so a mark that fails does not hold them here; they are told.
+    if (!(await save())) return
+    guideDone('studioDone')
+    // Saved already, so a mark that fails does not hold the designer here; they are told.
     if (design.status === 'DRAFT' && !design.finishedAt) {
       try {
         await finishDesign(design.id)
@@ -1082,85 +618,168 @@ export function DesignStudioScreen() {
         Alert.alert(t('authErrorTitle'), t('studioFinishFailed'))
       }
     }
-    navigation.reset({ index: 0, routes: [{ name: 'HomeMain' }] })
-    tabNavigation?.navigate('MyDesigns', { screen: 'DesignDetails', params: { designId: design.id }, initial: false })
+    openDetails()
   }
 
-  const showPaywall = (message: string) => {
+  const setBand = (next: StudioBand | null) => apply({ ...piece, setting: { ...piece.setting, band: next } })
+  const chooseRow = (trayAfter: TrayState) => {
+    setSelected(null)
+    setRowChosen(true)
+    setTray(trayAfter)
+  }
+  const headPicture = (code: string) => tileSource(`head_${code.toLowerCase()}`)
+  const centreCode = piece.setting.headCode === 'NONE' ? '' : piece.setting.headCode || (piece.stones.length ? (itemType === 'RING' ? 'BASKET' : 'BEZEL') : '')
+  const rowItem = (id: string, after: TrayState): ExistingItem[] =>
+    band
+      ? [
+          {
+            id,
+            label: `${t('trayRow')} · ${named(settingDef(band.settingCode))}`,
+            picture: tileSource(`row_${band.settingCode.toLowerCase()}`),
+            selected: rowChosen,
+            onSelect: () => chooseRow(after),
+            onRemove: () => {
+              setRowChosen(false)
+              setBand(null)
+            },
+          },
+        ]
+      : []
+  const existingHeads: ExistingItem[] = [
+    ...(centreCode
+      ? [
+          {
+            id: 'has-centre',
+            label: `${t('trayCentre')} · ${named(settingDef(centreCode))}`,
+            picture: headPicture(centreCode),
+            selected: shownSelected?.kind === 'stone' && shownSelected.index === 0,
+            onSelect: () => onSelect(piece.stones.length ? { kind: 'stone', index: 0 } : null),
+            onRemove: () => void take(withoutCentreHead(itemType, piece)),
+          },
+        ]
+      : []),
+    ...piece.stones.flatMap((stone, index) =>
+      stone.headCode && stone.headCode !== 'NONE' && !(index === 0 && centreCode)
+        ? [
+            {
+              id: `has-head-${index}`,
+              label: named(settingDef(stone.headCode)),
+              picture: headPicture(stone.headCode),
+              selected: shownSelected?.kind === 'stone' && shownSelected.index === index,
+              onSelect: () => onSelect({ kind: 'stone' as const, index }),
+              onRemove: () => void take(deleteItem(itemType, piece, { kind: 'stone', index })),
+            },
+          ]
+        : [],
+    ),
+    ...rowItem('has-row', { tab: 'heads', step: 'row' }),
+  ]
+  const existingStones: ExistingItem[] = [
+    ...piece.stones.map((stone, index) => ({
+      id: `has-stone-${index}`,
+      label: locale === 'en' ? (stoneDef(stone.stoneCode)?.nameEn ?? '') : (stoneDef(stone.stoneCode)?.nameHe ?? ''),
+      picture: stonePicture(stone.stoneCode),
+      selected: shownSelected?.kind === 'stone' && shownSelected.index === index,
+      onSelect: () => onSelect({ kind: 'stone' as const, index }),
+      onRemove: () => void take(deleteItem(itemType, piece, { kind: 'stone', index })),
+    })),
+    ...rowItem('has-row-stones', { tab: 'stones', step: 'color' }),
+  ]
+
+  /** A stone tapped in the tray: the chosen stone's kind, the empty centre's stone; else it is carried. */
+  const onPickStone = (stoneCode: string) => {
+    if (rowChosen && band) {
+      if (setBand({ ...band, stoneCode, colorCode: stoneDef(stoneCode)?.defaultColor ?? band.colorCode })) setTray({ tab: 'stones', step: 'color' })
+      return
+    }
+    if (chosenStone && shownSelected) {
+      const { index } = shownSelected
+      if (apply({ ...piece, stones: piece.stones.map((s, i) => (i === index ? withStoneCode(s, stoneCode) : s)) })) setTray({ tab: 'stones', step: 'color' })
+      return
+    }
+    if (emptyCentre(piece)) {
+      if (take(fillCentre(itemType, piece, stoneCode))) setTray({ tab: 'stones', step: 'color' })
+      return
+    }
+    dragHint()
+  }
+
+  const onHelp = () => {
+    if (tab) Alert.alert(t(TAB_LABEL[tab]), t(TAB_HELP[tab]))
+    else Alert.alert(t('studioHelpTitle'), t('studioHelpBody'))
+  }
+
+  // ---------------------------------------------------------------------------------------------
+  // Renders (the "render" tray)
+  // ---------------------------------------------------------------------------------------------
+
+  const openPlans = () => tabNavigation?.navigate('Profile', { screen: 'Pricing', initial: false })
+  const showPaywall = (message: string) =>
     Alert.alert(t('authErrorTitle'), message, [
       { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('studioPaywallCta'),
-        onPress: () => tabNavigation?.navigate('Profile', { screen: 'Pricing', initial: false }),
-      },
+      { text: t('studioPaywallCta'), onPress: openPlans },
     ])
+
+  // The latest values, for work that ends after this render.
+  const latest = useRef({ persist, parameters, editable: false })
+  latest.current = { persist, parameters, editable: Boolean(design) && !readOnly }
+
+  const designId = design?.id
+  const loadAiJobs = useCallback(async () => {
+    if (!designId) return
+    try {
+      setAiJobs(await listAiJobs(designId))
+    } catch {
+      // The history is a help: without it the tray works as before.
+    }
+  }, [designId])
+  useEffect(() => {
+    if (tab === 'render') void loadAiJobs()
+  }, [tab, loadAiJobs])
+
+  /** Keeps a finished picture as the design's inspiration picture, on the design as it is now. */
+  const attachPicture = async (job: AiGenerationJob) => {
+    if (!designId || !job.outputUploadId) return
+    const next = latest.current.editable ? withGeneratedInspiration(latest.current.parameters, job.outputUploadId) : null
+    if (!next || (await latest.current.persist(next))) await attachedAiJob(designId, job.id)
   }
+  // A picture the studio stopped waiting for on an earlier visit is attached once it is done.
+  useEffect(() => {
+    if (!designId) return
+    let cancelled = false
+    void takeFinishedAiJob(designId)
+      .then((job) => (job && !cancelled ? attachPicture(job) : undefined))
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [designId])
 
   /**
-   * Try-on (PRD 5.10). The personal photo is picked and uploaded only once the feature is on and
-   * the plan includes it, so a refused try-on never sends the photo. A refusal after the upload
-   * (e.g. the daily limit) deletes the photo again (`withPhotoRemovedOnRefusal`).
+   * Try-on by hand (PRD 5.10): the photo is uploaded only once the feature is on and the plan
+   * includes it; a refusal after that deletes it again.
    */
-  const onTryOn = async () => {
-    if (!design) return
-    if (!(await flushDrafts())) return
+  const placeByHand = async (photo: LocalFile) => {
+    if (!design || !(await save())) return
     setBusy(true)
-    let gate: ReturnType<typeof tryOnGate>
     try {
-      const [flags, entitlements] = await Promise.all([
-        getFeatureFlags().catch(() => null),
-        getMyEntitlements(),
-      ])
-      gate = tryOnGate(flags, entitlements)
-    } catch (err) {
-      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioTryOnFailed'))
-      return
-    } finally {
-      setBusy(false)
-    }
-    if (gate === 'coming_soon') {
-      Alert.alert(t('dzTryOnComingSoonTitle'), t('dzTryOnComingSoon'))
-      return
-    }
-    if (gate === 'paywall') {
-      showPaywall(t('studioTryOnPaywall'))
-      return
-    }
-    // First say what the photo is for: the piece is shown on the designer's own hand / ear / neck
-    // (the client's notes of 24.11: a request for a photo came with no explanation), and let them
-    // take it there and then or pick one (the notes of 7.12, note 4).
-    const source = await new Promise<'camera' | 'gallery' | null>((resolve) =>
-      Alert.alert(
-        t('studioTryOnIntroTitle'),
-        t(TRY_ON_INTRO[itemType]),
-        [
-          { text: t('cancel'), style: 'cancel', onPress: () => resolve(null) },
-          { text: t('studioTryOnCamera'), onPress: () => resolve('camera') },
-          { text: t('studioTryOnGallery'), onPress: () => resolve('gallery') },
-        ],
-        { cancelable: true, onDismiss: () => resolve(null) },
-      ),
-    )
-    if (!source) return
-    try {
-      const file = source === 'camera' ? await takeTryOnPhoto() : await pickTryOnPhoto()
-      if (!file) return
-      setBusy(true)
-      const upload = await uploadChatFile(file)
-      // Next the designer places the piece on the photo (TryOnPlacement), then confirms.
-      setTryOnPhoto({ uri: file.uri, uploadId: upload.id })
+      const [flags, entitlements] = await Promise.all([getFeatureFlags().catch(() => null), getMyEntitlements()])
+      const gate = tryOnGate(flags, entitlements)
+      if (gate === 'coming_soon') Alert.alert(t('dzTryOnComingSoonTitle'), t('dzTryOnComingSoon'))
+      else if (gate === 'paywall') showPaywall(t('studioTryOnPaywall'))
+      else setTryOnPhoto({ uri: photo.uri, uploadId: (await uploadChatFile(photo)).id })
     } catch (err) {
       Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioTryOnFailed'))
     } finally {
       setBusy(false)
     }
   }
-
   const onConfirmTryOn = async (placement: TryOnPlacementValue, view: TryOnView) => {
     if (!design || !tryOnPhoto) return
     const photo = tryOnPhoto
+    setBusy(true)
     try {
-      setBusy(true)
       const job = await withPhotoRemovedOnRefusal(
         photo.uploadId,
         () => createVisualizationJob({ designId: design.id, inputUploadId: photo.uploadId, placement: tryOnRequestPlacement(placement, view) }),
@@ -1168,11 +787,8 @@ export function DesignStudioScreen() {
       )
       setTryOnPhoto(null)
       const output = mediaUrl(job.outputUrl)
-      if (job.status === 'SUCCEEDED' && output) {
-        setPreviewUri(output)
-        return
-      }
-      Alert.alert(t('authErrorTitle'), t('studioTryOnFailed'))
+      if (job.status === 'SUCCEEDED' && output) setPreviewUri(output)
+      else Alert.alert(t('authErrorTitle'), t('studioTryOnFailed'))
     } catch (err) {
       setTryOnPhoto(null)
       const refusal = jobRefusal(err)
@@ -1184,7 +800,6 @@ export function DesignStudioScreen() {
       setBusy(false)
     }
   }
-
   const onCancelTryOn = () => {
     const photo = tryOnPhoto
     setTryOnPhoto(null)
@@ -1192,444 +807,302 @@ export function DesignStudioScreen() {
     if (photo) void deleteUpload(photo.uploadId).catch(() => undefined)
   }
 
-  const runExport = async (exportFormat: RenderExportFormat) => {
-    if (!design) return
-    if (!(await flushDrafts())) return
+  const render = useStudioRender({
+    designId,
+    itemType,
+    save,
+    onPicture: async (job) => {
+      await attachPicture(job)
+      void loadAiJobs()
+    },
+    onParameters: (proposed) => {
+      setSelected(null)
+      setDraft(pieceFromParameters(itemType, { ...latest.current.parameters, ...proposed }))
+      setTray(null)
+      setNotice({ text: t('renderEditDone'), refused: false })
+    },
+    onOutline: (outline) => {
+      setPersonal((list) => [outline, ...list])
+      setPersonalPrompt('')
+      setTray({ tab: 'elements', step: 'list' })
+      dragHint()
+    },
+    onPlaceByHand: (photo) => void placeByHand(photo),
+    onShow: setPreviewUri,
+    onPlans: openPlans,
+    remember: (jobId) => (designId ? rememberPendingAiJob(designId, jobId) : Promise.resolve()),
+  })
+  const takePhoto = async (camera: boolean) => {
+    if (await render.take(camera)) setTray({ tab: 'render', step: 'prompt' })
+  }
+  const onReportAiJob = async (job: { id: string }, reason: string) => {
     try {
-      setBusy(true)
-      const job = await waitForRenderJob(await createRenderJob({ designId: design.id, exportFormat }))
-      const uri = mediaUrl(job.outputUrl)
-      if (job.status !== 'SUCCEEDED' || !uri) {
-        Alert.alert(t('authErrorTitle'), job.errorMessage || t('studioExportFailed'))
-        return
-      }
-      if (exportFormat === 'PNG_HD') {
-        setPreviewUri(uri)
-        return
-      }
-      try {
-        await Linking.openURL(uri)
-      } catch {
-        Alert.alert(t('studioExportReady'), uri)
-      }
+      const reported = await reportAiJob(job.id, reason)
+      setAiJobs((list) => list.map((item) => (item.id === reported.id ? { ...item, ...reported } : item)))
+      Alert.alert(t('studioAiReportTitle'), t('studioAiReportThanks'))
     } catch (err) {
-      // HD needs the hd_export entitlement (PRD 5.8); STL is free.
-      const refusal = jobRefusal(err)
-      if (refusal === 'paywall') showPaywall(t('dzExportPaywall'))
-      else if (refusal === 'quota') Alert.alert(t('authErrorTitle'), t('dzExportQuota'))
-      else Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioExportFailed'))
-    } finally {
-      setBusy(false)
+      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioAiReportFailed'))
     }
   }
 
-  /**
-   * Share (the client's design experience, images §1): the design is saved, the server makes a
-   * picture of it with the MyJewel watermark, and the phone's share sheet opens with its link.
-   */
-  const onShare = async () => {
-    if (!design) return
-    if (!(await flushDrafts())) return
-    try {
-      setBusy(true)
-      const { url } = await shareDesign(design.id)
-      const link = mediaUrl(url) ?? url
-      await Share.share({ message: `${t('studioShareMessage')}\n${link}`, url: link })
-    } catch (err) {
-      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioShareFailed'))
-    } finally {
-      setBusy(false)
+  const back = tray ? previousStep(tray) : null
+  const outerRadiusMm = (chartDiameter ?? 17.35) / 2 + bandThicknessOf(piece.size)
+
+  const trayBody = () => {
+    if (!tray) return null
+    switch (tray.tab) {
+      case 'shape':
+        return <ShapeTray size={piece.size} metal={piece.metal} onSize={(size) => void apply({ ...piece, size })} onMetal={(metal) => void apply({ ...piece, metal })} />
+      case 'size':
+        return <SizeTray itemType={itemType} size={piece.size} metal={piece.metal} onSize={(size) => void apply({ ...piece, size })} onMetal={(metal) => void apply({ ...piece, metal })} />
+      case 'metal':
+        return <MetalTray metals={metals} value={piece.metal} onChange={(metal) => void apply({ ...piece, metal })} />
+      case 'finish':
+        return <FinishTray value={piece.finish} onChange={(finish) => void apply({ ...piece, finish })} />
+      case 'clasp':
+        return <ClaspTray itemType={itemType} earringStyle={piece.size.earringStyleCode} value={piece.metal} onChange={(metal) => void apply({ ...piece, metal })} />
+      case 'chain':
+        return <ChainTray step={tray.step} value={piece.metal} advice={chainAdvice(itemType, piece.metal.chain?.styleCode, piece.stones.length + piece.elements.length > 0, locale === 'en' ? 'en' : 'he')} onChange={(metal) => void apply({ ...piece, metal })} onBeads={() => setTray({ tab: 'chain', step: 'beads' })} />
+      case 'heads':
+        if (tray.step === 'where') {
+          const what: Carried = { kind: 'stone', stoneCode: piece.stones[piece.stones.length - 1]?.stoneCode ?? 'DIAMOND', headCode: tray.headCode }
+          return (
+            <HeadPlaceTray
+              headCode={tray.headCode}
+              canRow={itemType === 'RING' && piece.size.shankStyle !== 'SPLIT'}
+              onCentre={() => {
+                if (take(centreHead(itemType, piece, tray.headCode))) setTray({ tab: 'heads', step: 'list' })
+              }}
+              sideDrag={dragOf(what)}
+              onSideHint={dragHint}
+              onSideAuto={() => putUsual(what)}
+              onRow={() => {
+                const settingCode = rowForHead(tray.headCode)
+                if (setBand(band ? { ...band, settingCode } : newBand(settingCode))) chooseRow({ tab: 'heads', step: 'row' })
+              }}
+            />
+          )
+        }
+        if (tray.step === 'row' && band) return <RowTray band={band} most={rowMostStones(band, outerRadiusMm)} offered={offeredHeads} onChange={(next) => void setBand(next)} />
+        return <HeadsTray existing={existingHeads} offered={offeredHeads} onPick={(headCode) => setTray({ tab: 'heads', step: 'where', headCode })} />
+      case 'stones':
+        if (tray.step !== 'list' && rowChosen && band) {
+          return <RowStoneTray step={tray.step} band={band} onChange={(next) => void setBand(next)} onNext={() => setTray({ tab: 'stones', step: 'size' })} />
+        }
+        if (tray.step !== 'list' && chosenStone && shownSelected) {
+          const { index } = shownSelected
+          return (
+            <StoneStepTray
+              step={tray.step}
+              stone={chosenStone}
+              onChange={(next) => void apply({ ...piece, stones: piece.stones.map((s, i) => (i === index ? next : s)) })}
+              onNext={() => setTray({ tab: 'stones', step: tray.step === 'color' ? 'cut' : 'size' })}
+            />
+          )
+        }
+        return (
+          <StonesTray
+            existing={existingStones}
+            offered={offeredStones}
+            selected={rowChosen ? band?.stoneCode : chosenStone?.stoneCode}
+            onPick={onPickStone}
+            dragFor={(stoneCode) => dragOf({ kind: 'stone', stoneCode })}
+          />
+        )
+      case 'elements':
+        if (tray.step === 'ai') return <PersonalElementTray value={personalPrompt} onChange={setPersonalPrompt} working={render.working} onMake={() => void render.makeElement(personalPrompt)} />
+        if (tray.step === 'size' && chosenElement && shownSelected) {
+          const { index } = shownSelected
+          return <ElementSizeTray element={chosenElement} onChange={(next) => void apply({ ...piece, elements: piece.elements.map((e, i) => (i === index ? next : e)) })} />
+        }
+        return (
+          <ElementsTray
+            offered={offeredElements}
+            dragFor={(elementCode) => dragOf({ kind: 'element', elementCode })}
+            onHint={dragHint}
+            onAuto={(elementCode) => putUsual({ kind: 'element', elementCode })}
+            onPersonal={() => setTray({ tab: 'elements', step: 'ai' })}
+            personal={personal}
+            dragPersonal={(outline) => dragOf({ kind: 'element', outline })}
+            onAutoPersonal={(outline) => putUsual({ kind: 'element', outline })}
+          />
+        )
+      case 'render':
+        if (tray.step === 'prompt') {
+          const body = render.picture != null && 'body' in render.picture
+          return (
+            <RenderPromptTray
+              pictureUri={render.picture?.uri ?? null}
+              prompt={render.prompt}
+              onPrompt={render.setPrompt}
+              working={render.working || busy}
+              onMake={() => void render.generate()}
+              onEdit={body ? undefined : () => void render.edit()}
+            />
+          )
+        }
+        return (
+          <>
+            <RenderSourceTray
+              onAi={() => {
+                render.setPicture(null)
+                setTray({ tab: 'render', step: 'prompt' })
+              }}
+              onCamera={() => void takePhoto(true)}
+              onGallery={() => void takePhoto(false)}
+            />
+            <StudioAiHistory
+              jobs={aiJobs}
+              onPick={(job) => {
+                const uri = mediaUrl(job.outputUrl)
+                if (!uri || !job.outputUploadId) return
+                render.setPicture({ uri, uploadId: job.outputUploadId })
+                setTray({ tab: 'render', step: 'prompt' })
+              }}
+              onReport={(job, reason) => void onReportAiJob(job, reason)}
+            />
+          </>
+        )
     }
   }
 
-  const onExport = () => {
-    // What each file is, in plain words (the client's notes of 24.11).
-    Alert.alert(t('studioExportTitle'), t('studioExportExplain'), [
-      { text: t('cancel'), style: 'cancel' },
-      { text: t('studioExportStl'), onPress: () => void runExport('STL') },
-      { text: t('studioExportPng'), onPress: () => void runExport('PNG_HD') },
-    ])
-  }
+  const carriedPicture = carried
+    ? carried.kind === 'stone'
+      ? carried.headCode
+        ? headPicture(carried.headCode)
+        : stonePicture(carried.stoneCode)
+      : carried.elementCode
+        ? tileSource(`element_${carried.elementCode.toLowerCase()}`)
+        : null
+    : null
 
   return (
-    <View ref={rootRef} testID="studio-root" collapsable={false} style={[styles.root, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-      <HomeHeader backdropColor="#F6F2FF" onBack={() => navigation.goBack()} />
-      {design && tryOnPhoto ? (
-        <TryOnPlacement
-          visible
-          photoUri={tryOnPhoto.uri}
-          itemType={design.itemType?.code}
-          loadOverlay={(view, signal) => getTryOnOverlay(design.id, design.version, view, signal)}
-          busy={busy}
-          onConfirm={(placement, view) => void onConfirmTryOn(placement, view)}
-          onCancel={onCancelTryOn}
-        />
-      ) : null}
-
-      {error && !design ? (
-        <View style={styles.errorWrap}>
-          <ErrorState
-            title={t('commonLoadingErrorTitle')}
-            message={t('commonLoadingErrorMessage')}
-            retryLabel={t('commonRetry')}
-            onRetry={retry}
+    <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <View ref={rootRef} testID="studio-root" collapsable={false} style={[styles.root, { paddingBottom: Math.max(insets.bottom, 4) }]}>
+        <HomeHeader backdropColor="#F6F2FF" onBack={() => navigation.goBack()} onHelp={onHelp} />
+        {itemType === 'RING' && design && !readOnly ? <GuideBubble steps={['studioShape', 'studioSize', 'studioMetal', 'studioHead', 'studioStone', 'studioDone']} /> : null}
+        {design && tryOnPhoto ? (
+          <TryOnPlacement
+            visible
+            photoUri={tryOnPhoto.uri}
+            itemType={design.itemType?.code}
+            loadOverlay={(view, signal) => getTryOnOverlay(design.id, design.version, view, signal)}
+            busy={busy}
+            onConfirm={(placement, view) => void onConfirmTryOn(placement, view)}
+            onCancel={onCancelTryOn}
           />
-        </View>
-      ) : (
-        <>
-          <View style={styles.stage}>
-            <View ref={viewerSlotRef} testID="studio-viewer-slot" collapsable={false} style={styles.viewerSlot}>
-            <StudioViewer
-              ref={viewerHandle}
-              itemType={itemType}
-              parameters={previewParameters}
-              ringChartDiameterMm={chartDiameter}
-              editTarget={editTarget}
-              onPlacement={onPlacement}
-              grabElements={grabElements}
-              onSelectElement={setElementIndex}
-              grabStones={grabStones}
-              onSelectStone={onSelectStone}
-              onDrop={onDrop}
-            />
-            {savedNotice ? (
-              <View style={styles.savedNotice} pointerEvents="none" accessibilityLiveRegion="polite">
-                <Text style={styles.savedNoticeText}>{t('studioSavedNotice')}</Text>
-              </View>
-            ) : null}
-            {design && !readOnly ? (
-              <View style={styles.historyRow}>
-                <Pressable
-                  testID="studio-undo"
-                  onPress={onUndo}
-                  disabled={!canUndo(history) || busy}
-                  hitSlop={6}
-                  style={[styles.historyBtn, (!canUndo(history) || busy) && styles.historyOff]}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('studioUndo')}
-                  accessibilityState={{ disabled: !canUndo(history) || busy }}
-                >
-                  <Text style={styles.historyMark}>↶</Text>
-                </Pressable>
-                <Pressable
-                  testID="studio-redo"
-                  onPress={onRedo}
-                  disabled={!canRedo(history) || busy}
-                  hitSlop={6}
-                  style={[styles.historyBtn, (!canRedo(history) || busy) && styles.historyOff]}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('studioRedo')}
-                  accessibilityState={{ disabled: !canRedo(history) || busy }}
-                >
-                  <Text style={styles.historyMark}>↷</Text>
-                </Pressable>
-                <Pressable
-                  testID="studio-reset"
-                  onPress={onReset}
-                  disabled={busy}
-                  hitSlop={6}
-                  style={[styles.historyBtn, busy && styles.historyOff]}
-                  accessibilityRole="button"
-                  accessibilityLabel={t('studioReset')}
-                >
-                  <Text style={styles.historyMark}>⟲</Text>
-                </Pressable>
-              </View>
-            ) : null}
-            {!tab ? (
-              <Pressable
-                onPress={onHelp}
-                style={styles.helpBtn}
-                accessibilityRole="button"
-                accessibilityLabel={t('studioHelpA11y')}
-              >
-                <Text style={styles.helpMark}>?</Text>
-              </Pressable>
-            ) : null}
-            </View>
-          {tab ? (
-            <View style={styles.panel} pointerEvents="auto">
-              <View style={styles.panelHead}>
-                <Text style={styles.panelTitle}>{t(TAB_TITLE[tab])}</Text>
-                <Pressable
-                  testID="panel-help"
-                  onPress={onPanelHelp}
-                  hitSlop={10}
-                  style={styles.panelHelp}
-                  accessibilityRole="button"
-                  accessibilityLabel={t(TAB_HELP[tab].title)}
-                >
-                  <Text style={styles.panelHelpMark}>?</Text>
-                </Pressable>
-              </View>
-              <ScrollView
-                testID="studio-panel-scroll"
-                scrollEnabled={!dragLabel}
-                style={styles.panelBody}
-                contentContainerStyle={styles.panelBodyContent}
-                keyboardShouldPersistTaps="handled"
-              >
-              {tab === 'size' && sizeDraft ? (
-                <StudioSizePanel
-                  itemType={itemType}
-                  charts={chartsQuery.data ?? []}
-                  value={sizeDraft}
-                  locked={sizeLocked}
-                  onUnlock={() => void onUnlockSize()}
-                  busy={busy}
-                  onCustomInvalid={setCustomSizeInvalid}
-                  onChange={setSizeDraft}
-                  onMeasureGuide={() =>
-                    navigation.navigate('MeasurementGuide', { category: jewelryCategory(design?.itemType?.code) })
-                  }
-                />
-              ) : null}
-              {tab === 'metal' && metalDraft ? (
-                <StudioMetalPanel
-                  metals={metals}
-                  itemType={itemType}
-                  earringStyle={previewSize.earringStyleCode}
-                  value={metalDraft}
-                  onChange={setMetalDraft}
-                  carriesPendant={stonesCount > 0 || elementsFromParameters(previewParameters).length > 0}
-                />
-              ) : null}
-              {tab === 'setting' && settingDraft ? (
-                <StudioSettingPanel
-                  settings={settingsQuery.data ?? []}
-                  itemTypeCode={itemType}
-                  value={settingDraft}
-                  onChange={setSettingDraft}
-                  offeredStones={offeredStones}
-                  shankStyle={previewSize.shankStyle}
-                  shownHeadCode={shownHeadCode(itemType, previewParameters)}
-                />
-              ) : null}
-              {tab === 'setting' && settingDraft && headStone ? (
-                <StudioPlacementControls
-                  ring={itemType === 'RING'}
-                  controls={itemControls(itemType, 'STONE', 0, previewParameters)}
-                  placement={headStone.placement}
-                  shownAngleDeg={shownAngleDeg(itemType, 'STONE', 0, headStone.placement, previewParameters)}
-                  bandWidthMm={previewSize.bandWidthMm}
-                  onChange={(placement) =>
-                    setStonesDraft((current) => current?.map((stone, index) => (index === 0 ? { ...stone, placement } : stone)) ?? current)
-                  }
-                  moving={moving}
-                  onToggleMove={() => setMoving((on) => !on)}
-                />
-              ) : null}
-              {tab === 'stone' && stonesDraft ? (
-                <StudioStonePanel
-                  itemType={itemType}
-                  stones={stonesDraft}
-                  onChange={setStonesDraft}
-                  offered={offeredStones}
-                  parameters={previewParameters}
-                  bandWidthMm={previewSize.bandWidthMm}
-                  selected={stoneIndex}
-                  onSelect={(index) => {
-                    setStoneIndex(index)
-                    setMoving(false)
-                  }}
-                  moving={moving}
-                  onToggleMove={() => setMoving((on) => !on)}
-                  band={itemType === 'RING' ? previewSetting.band : null}
-                  bandName={bandName}
-                  onBandChange={onBandChange}
-                  onDuplicate={onDuplicateStone}
-                  onMirror={onMirrorStone}
-                  offeredHeads={offeredSettingCodes(settingsQuery.data ?? [], itemType)}
-                />
-              ) : null}
-              {tab === 'elements' && elementsDraft ? (
-                <StudioElementPanel
-                  itemType={itemType}
-                  elements={elementsDraft}
-                  onChange={setElementsDraft}
-                  onAdd={(elementCode) =>
-                    setElementsDraft((current) =>
-                      addElement(itemType, current ?? [], { elementCode }, previewSize.bandWidthMm, stonesCount),
-                    )
-                  }
-                  onUpload={() => void onUploadElement()}
-                  offered={offeredElements}
-                  parameters={previewParameters}
-                  bandWidthMm={previewSize.bandWidthMm}
-                  selected={elementIndex}
-                  onSelect={(index) => {
-                    setElementIndex(index)
-                    setMoving(false)
-                  }}
-                  moving={moving}
-                  onToggleMove={() => setMoving((on) => !on)}
-                  onDuplicate={onDuplicateElement}
-                  onDragStart={onElementDragStart}
-                  onDragMove={onElementDragMove}
-                  onDragEnd={onElementDragEnd}
-                  onDragCancel={onElementDragCancel}
-                />
-              ) : null}
-              {tab === 'inspiration' && noteDraft != null && jewelerNotesDraft != null ? (
-                <StudioInspirationPanel
-                  note={previewNote}
-                  jewelerNotes={previewJewelerNotes}
-                  hasImage={Boolean(previewInspiration)}
-                  imageUri={inspirationUri}
-                  generating={busy}
-                  onChangeNote={setNoteDraft}
-                  onChangeJewelerNotes={setJewelerNotesDraft}
-                  onUpload={() => void onUploadInspiration()}
-                  onGenerate={() => void onGenerateInspiration()}
-                />
-              ) : null}
-              {tab === 'inspiration' && noteDraft != null ? (
-                <StudioAiHistory jobs={aiJobs} onPick={onPickAiJob} onReport={(job, reason) => void onReportAiJob(job, reason)} />
-              ) : null}
-              </ScrollView>
-              {panelConflict && !sizeTypedConflict ? <Text style={styles.warning}>{panelConflict.message}</Text> : null}
-              {!panelConflict && overlapNotice ? <Text style={styles.warning}>{overlapNotice}</Text> : null}
-              <View style={styles.panelActions}>
-                <BrandButton
-                  label={t('studioFinishCta')}
-                  hug
-                  flex={false}
-                  disabled={busy || Boolean(panelConflict)}
-                  onPress={() => void onFinish()}
-                />
-                <BrandButton
-                  label={t('cancel')}
-                  variant="outline"
-                  hug
-                  flex={false}
-                  onPress={cancelPanel}
-                  disabled={busy}
-                />
-              </View>
-            </View>
-          ) : null}
+        ) : null}
+
+        {error && !design ? (
+          <View style={styles.errorWrap}>
+            <ErrorState title={t('commonLoadingErrorTitle')} message={t('commonLoadingErrorMessage')} retryLabel={t('commonRetry')} onRetry={retry} />
           </View>
-
-          {!tab && design ? (
-            <View style={styles.exitBar}>
-              {readOnly ? <Text style={styles.readOnly}>{t('dzStudioReadOnly')}</Text> : null}
-              <View style={styles.exitRow}>
-                <BrandButton
-                  label={t('studioTryOnCta')}
-                  variant="outline"
-                  disabled={busy}
-                  onPress={() => void onTryOn()}
-                />
-                <BrandButton
-                  label={t('studioExportCta')}
-                  variant="outline"
-                  disabled={busy}
-                  onPress={onExport}
-                />
-                <BrandButton
-                  testID="studio-share"
-                  label={t('studioShareCta')}
-                  variant="outline"
-                  disabled={busy}
-                  onPress={() => void onShare()}
-                />
-              </View>
-              <BrandButton
-                label={t('studioDoneCta')}
-                flex={false}
-                disabled={busy}
-                onPress={() => void onContinue()}
+        ) : (
+          <>
+            <View ref={viewerSlotRef} testID="studio-viewer-slot" collapsable={false} style={styles.viewerSlot}>
+              <StudioViewer
+                ref={viewerHandle}
+                itemType={itemType}
+                parameters={previewParameters}
+                ringChartDiameterMm={chartDiameter}
+                onPlacement={onPlacement}
+                grabElements={grabElements}
+                grabStones={grabStones}
+                onSelect={onSelect}
+                selected={readOnly ? null : shownSelected}
+                onAction={onModelAction}
+                onDrop={onDrop}
               />
+              {notice ? (
+                <View style={[styles.notice, notice.refused && styles.noticeRefused]} pointerEvents="none" accessibilityLiveRegion="polite">
+                  <Text style={styles.noticeText}>{notice.text}</Text>
+                </View>
+              ) : null}
+              {design && !readOnly ? (
+                <View style={styles.historyRow}>
+                  <HistoryButton testID="studio-undo" label={t('studioUndo')} disabled={!canUndo(history) || busy} onPress={() => step(undoState(history))}>
+                    <Undo2 size={19} color={colors.brand} strokeWidth={2.2} />
+                  </HistoryButton>
+                  <HistoryButton testID="studio-redo" label={t('studioRedo')} disabled={!canRedo(history) || busy} onPress={() => step(redoState(history))}>
+                    <Redo2 size={19} color={colors.brand} strokeWidth={2.2} />
+                  </HistoryButton>
+                </View>
+              ) : null}
             </View>
-          ) : null}
 
-          {readOnly ? null : <StudioTabBar active={tab} onSelect={selectTab} />}
-        </>
-      )}
-      <ChatImageViewer imageUri={previewUri} onClose={() => setPreviewUri(null)} />
-      {dragLabel ? (
-        // The element carried from the list, just above the finger (over the model and the panel).
-        <Animated.View
-          testID="studio-drag-label"
-          pointerEvents="none"
-          style={[styles.dragLabel, { transform: dragPos.getTranslateTransform() }]}
-        >
-          <Text style={styles.dragLabelText} numberOfLines={1}>
-            {dragLabel}
-          </Text>
-        </Animated.View>
-      ) : null}
-    </View>
+            {tray ? (
+              <View style={styles.tray} testID="studio-tray">
+                <View style={styles.trayHead}>
+                  <Text style={styles.trayTitle}>{t(TAB_LABEL[tray.tab])}</Text>
+                  {back ? (
+                    <Pressable testID="tray-back" onPress={() => setTray(back)} hitSlop={12} style={styles.trayBack} accessibilityRole="button" accessibilityLabel={t('trayBack')}>
+                      <Text style={styles.trayBackText}>{t('trayBack')}</Text>
+                      <ChevronRight size={18} color={colors.brand} strokeWidth={2.2} style={styles.flip} />
+                    </Pressable>
+                  ) : null}
+                </View>
+                {trayBody()}
+              </View>
+            ) : null}
+
+            {readOnly ? (
+              <Text style={styles.readOnly}>{t('dzStudioReadOnly')}</Text>
+            ) : design ? (
+              <StudioBar itemType={itemType} active={tab} onSelect={selectTab} onConfirm={() => void onConfirm()} busy={busy} />
+            ) : null}
+          </>
+        )}
+        <ChatImageViewer imageUri={previewUri} onClose={() => setPreviewUri(null)} />
+        {carried ? (
+          // What is carried, just above the finger (over the model and the tray).
+          <Animated.View testID="studio-carried" pointerEvents="none" style={[styles.carried, { transform: dragPos.getTranslateTransform() }]}>
+            {carriedPicture ? (
+              <Image source={carriedPicture} style={styles.carriedPicture} resizeMode="contain" />
+            ) : carried.kind === 'element' && carried.outline ? (
+              <OutlineShape outline={carried.outline} size={56} />
+            ) : null}
+          </Animated.View>
+        ) : null}
+      </View>
+    </KeyboardAvoidingView>
+  )
+}
+
+function HistoryButton({ testID, label, disabled, onPress, children }: { testID: string; label: string; disabled: boolean; onPress: () => void; children: React.ReactNode }) {
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      disabled={disabled}
+      hitSlop={6}
+      style={[styles.historyBtn, disabled && styles.historyOff]}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+    >
+      {children}
+    </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  dragLabel: {
+  root: { flex: 1, backgroundColor: '#FFFFFF' },
+  errorWrap: { flex: 1, padding: 24, justifyContent: 'center' },
+  viewerSlot: { flex: 1, minHeight: 160, overflow: 'hidden', backgroundColor: '#F6F2FF' },
+  notice: {
     position: 'absolute',
-    left: -70,
-    top: -64,
-    width: 140,
-    alignItems: 'center',
-    zIndex: 50,
-    elevation: 50,
-  },
-  dragLabelText: {
-    fontFamily: 'Heebo',
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    backgroundColor: colors.brand,
-    borderRadius: 18,
-    overflow: 'hidden',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  errorWrap: {
-    flex: 1,
-    padding: 24,
-    justifyContent: 'center',
-  },
-  stage: {
-    flex: 1,
-    minHeight: 280,
-    overflow: 'hidden',
-    backgroundColor: '#F6F2FF',
-  },
-  viewerSlot: {
-    flex: 1,
-    minHeight: 160,
-    position: 'relative',
-    overflow: 'hidden',
-    backgroundColor: '#F6F2FF',
-  },
-  savedNotice: {
-    position: 'absolute',
-    top: 12,
+    top: 56,
     alignSelf: 'center',
-    zIndex: 4,
+    maxWidth: '78%',
+    zIndex: 6,
     backgroundColor: colors.brand,
     borderRadius: 16,
     paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingVertical: 7,
   },
-  savedNoticeText: {
-    fontFamily: 'Heebo',
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#FFFFFF',
-  },
-  historyRow: {
-    position: 'absolute',
-    left: 12,
-    top: 12,
-    zIndex: 3,
-    flexDirection: 'row',
-    gap: 8,
-  },
+  noticeRefused: { backgroundColor: '#B42318' },
+  noticeText: { fontFamily: 'Heebo', fontSize: 13, fontWeight: '600', color: '#FFFFFF', textAlign: 'center', writingDirection: 'rtl' },
+  historyRow: { position: 'absolute', left: 12, top: 12, zIndex: 5, flexDirection: 'row', gap: 8 },
   historyBtn: {
     width: 36,
     height: 36,
@@ -1640,112 +1113,39 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  historyOff: {
-    opacity: 0.35,
-  },
-  historyMark: {
-    fontSize: 18,
-    color: colors.brand,
-  },
-  helpBtn: {
-    position: 'absolute',
-    left: 18,
-    bottom: 18,
-    zIndex: 3,
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: colors.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  helpMark: {
-    fontFamily: 'Heebo',
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.textInverse,
-    marginTop: -1,
-  },
-  panel: {
+  historyOff: { opacity: 0.35 },
+  tray: {
     width: '100%',
-    flexShrink: 0,
     backgroundColor: colors.surface,
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 10,
-    gap: 16,
-    maxHeight: '42%',
-  },
-  panelBody: {
-    flexGrow: 0,
-    maxHeight: 280,
-  },
-  panelBodyContent: {
-    gap: 12,
-    paddingBottom: 4,
-  },
-  panelHead: {
-    flexDirection: 'row-reverse',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  panelTitle: {
-    fontFamily: 'Heebo',
-    fontSize: 16,
-    fontWeight: '600',
-    color: colors.ink,
-    textAlign: 'right',
-    writingDirection: 'rtl',
-  },
-  panelHelp: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    borderWidth: 1.5,
-    borderColor: colors.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  panelHelpMark: {
-    fontFamily: 'Heebo',
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.brand,
-    marginTop: -1,
-  },
-  warning: {
-    fontFamily: 'Heebo',
-    fontSize: 13,
-    fontWeight: '500',
-    color: '#B42318',
-    textAlign: 'right',
-    writingDirection: 'rtl',
-  },
-  readOnly: {
-    fontFamily: 'Heebo',
-    fontSize: 13,
-    fontWeight: '500',
-    color: colors.textSecondary,
-    textAlign: 'center',
-    writingDirection: 'rtl',
-  },
-  panelActions: {
-    flexDirection: 'row',
-    width: '100%',
-    justifyContent: 'space-between',
-    direction: 'ltr',
-  },
-  exitBar: {
-    width: '100%',
-    paddingHorizontal: 20,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    borderTopWidth: 1,
+    borderTopColor: colors.borderSubtle,
+    paddingHorizontal: 14,
     paddingTop: 10,
-    paddingBottom: 4,
-    gap: 10,
-    backgroundColor: colors.surface,
+    paddingBottom: 10,
+    gap: 8,
   },
-  exitRow: {
-    width: '100%',
-    flexDirection: 'row',
-    gap: 12,
+  trayHead: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', minHeight: 22 },
+  trayTitle: { fontFamily: 'Heebo', fontSize: 15, fontWeight: '600', color: colors.ink, writingDirection: 'rtl' },
+  trayBack: { flexDirection: 'row-reverse', alignItems: 'center', gap: 2 },
+  trayBackText: { fontFamily: 'Heebo', fontSize: 13, fontWeight: '600', color: colors.brand },
+  flip: { transform: [{ scaleX: -1 }] },
+  readOnly: { fontFamily: 'Heebo', fontSize: 13, fontWeight: '500', color: colors.textSecondary, textAlign: 'center', writingDirection: 'rtl', padding: 12 },
+  carried: {
+    position: 'absolute',
+    left: -34,
+    top: -82,
+    width: 68,
+    height: 68,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: colors.brand,
+    zIndex: 50,
+    elevation: 50,
   },
+  carriedPicture: { width: 58, height: 58 },
 })

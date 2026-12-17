@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Alert, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useState } from 'react'
+import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -7,12 +7,11 @@ import { GuideBubble } from '@/src/components/GuideBubble'
 import { HomeHeader } from '@/src/components/home/HomeHeader'
 import { CheckerBackdrop } from '@/src/components/home/CheckerBackdrop'
 import { Button } from '@/src/components/ui/Button'
-import { SizeWheel } from '@/src/components/ui/SizeWheel'
+import { SizeChooser, useSizeRange } from '@/src/components/ui/SizeChooser'
 import { colors } from '@/src/theme/tokens'
 import { useTranslation, type TranslationKey } from '@/src/i18n'
 import { guideDone } from '@/src/lib/guide'
-import { ringSizeLabel } from '@/src/lib/ringSizes'
-import { SIZE_WHEELS, sizeParameters, typedSize, wheelIndex, wheelSizes, type SizedCategory } from '@/src/lib/sizeWheels'
+import { SIZE_WHEELS, sizeParameters, type SizedCategory } from '@/src/lib/sizeWheels'
 import { createWizardDesign, wizardFailAlert } from '@/src/lib/wizard'
 import type { HomeStackParamList } from '@/src/navigation/types'
 
@@ -36,34 +35,18 @@ export function SizeSelectScreen() {
   const route = useRoute<Route>()
   const insets = useSafeAreaInsets()
   const category = route.params.category as SizedCategory
-  const wheel = SIZE_WHEELS[category]
-  const sizes = useMemo(() => wheelSizes(category), [category])
-
-  const [size, setSize] = useState(wheel.initial)
-  /** What is typed, while it is not (yet) a size the wheel follows. */
-  const [text, setText] = useState(String(wheel.initial))
+  const [size, setSize] = useState<number | null>(SIZE_WHEELS[category].initial)
   const [busy, setBusy] = useState(false)
-  const typed = typedSize(category, text)
-  const unit = category === 'ring' ? '' : ` ${t('sizeCm')}`
-
-  const choose = (index: number) => {
-    setSize(sizes[index])
-    setText(String(sizes[index]))
-  }
-  const type = (value: string) => {
-    setText(value)
-    const next = typedSize(category, value)
-    if (next !== null) setSize(next)
-  }
+  const range = useSizeRange(category)
 
   const onContinue = async () => {
-    if (typed === null) {
-      Alert.alert(t('authErrorTitle'), rangeHint)
+    if (size === null) {
+      Alert.alert(t('authErrorTitle'), range)
       return
     }
     setBusy(true)
     try {
-      const id = await createWizardDesign(category, t(CATEGORY_TITLE_KEY[category]), sizeParameters(category, typed))
+      const id = await createWizardDesign(category, t(CATEGORY_TITLE_KEY[category]), sizeParameters(category, size))
       guideDone('size')
       // `start`: the studio opens on the first design step.
       navigation.navigate('DesignStudio', { designId: id, start: true })
@@ -74,7 +57,6 @@ export function SizeSelectScreen() {
     }
   }
 
-  const rangeHint = t('sizeWheelRange').replace('{{min}}', String(wheel.min)).replace('{{max}}', String(wheel.max))
 
   return (
     <View style={styles.root}>
@@ -94,37 +76,13 @@ export function SizeSelectScreen() {
           </View>
 
           <View style={styles.card}>
-            <SizeWheel
-              testID="size-wheel"
-              accessibilityLabel={t('sizeHeadingPrefix')}
-              values={sizes}
-              index={wheelIndex(category, size)}
-              onChange={choose}
-              format={(value) => `${value}${unit}`}
-            />
-            {category === 'ring' && typed !== null ? (
-              <Text style={styles.hint}>{ringSizeLabel({ standard: 'IL', sizeCode: String(typed) })}</Text>
-            ) : null}
-            <View style={styles.typeRow}>
-              <Text style={styles.typeLabel}>{t('sizeTypeLabel')}</Text>
-              <TextInput
-                testID="size-input"
-                value={text}
-                onChangeText={type}
-                accessibilityLabel={t('sizeTypeLabel')}
-                keyboardType="decimal-pad"
-                maxLength={5}
-                style={[styles.input, typed === null && styles.inputBad]}
-              />
-              {unit ? <Text style={styles.typeLabel}>{t('sizeCm')}</Text> : null}
-            </View>
-            {typed === null ? <Text style={[styles.hint, styles.bad]}>{rangeHint}</Text> : null}
+            <SizeChooser category={category} onChange={setSize} />
           </View>
         </View>
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: 16 + insets.bottom }]}>
-        <Button variant="primary" fullWidth disabled={busy || typed === null} onPress={() => void onContinue()}>
+        <Button variant="primary" fullWidth disabled={busy || size === null} onPress={() => void onContinue()}>
           {t('sizeContinueCta')}
         </Button>
       </View>
@@ -149,23 +107,5 @@ const styles = StyleSheet.create({
     borderColor: colors.borderSubtle,
     backgroundColor: colors.surface,
   },
-  hint: { fontFamily: 'Heebo', fontSize: 13, color: colors.textSecondary, textAlign: 'center', writingDirection: 'rtl' },
-  bad: { color: '#B42318' },
-  typeRow: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'center', gap: 10 },
-  typeLabel: { fontFamily: 'Heebo', fontSize: 14, color: colors.ink, writingDirection: 'rtl' },
-  input: {
-    width: 96,
-    borderWidth: 1,
-    borderColor: colors.formBorder,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    fontFamily: 'Heebo',
-    fontSize: 18,
-    fontWeight: '600',
-    color: colors.ink,
-    textAlign: 'center',
-  },
-  inputBad: { borderColor: '#B42318' },
   footer: { width: '100%', padding: 16, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.borderSubtle },
 })

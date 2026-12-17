@@ -203,8 +203,8 @@ describe('stones in pictures let light through and sparkle (the client notes of 
       createHash('sha256').update(Buffer.from(renderModel(model, { size: 96, supersample: 1 }).data)).digest('hex').slice(0, 16);
     expect(hash(ring('YELLOW_GOLD'))).toBe('c33e731bec27349c');
     expect(hash(ring('WHITE_GOLD'))).toBe('60d1ce43d18b73bb');
-    expect(hash(ring('YELLOW_GOLD', 'OPAL'))).toBe('3e3eb0a1c6557a66');
-    expect(hash(ring('ROSE_GOLD', 'TURQUOISE'))).toBe('657ff27221e3eb2e');
+    expect(hash(ring('YELLOW_GOLD', 'OPAL'))).toBe('c49cbc3a0b2549aa');
+    expect(hash(ring('ROSE_GOLD', 'TURQUOISE'))).toBe('a4a9ffa03208e92a');
   });
 });
 
@@ -217,7 +217,7 @@ describe('the try-on picture: a soft shadow under the piece and the body in fron
     // drawn in its light tent since: the stones' tests above).
     const chain = buildJewelry(specFromParameters('NECKLACE', {}));
     expect(sha(renderModel(ring('YELLOW_GOLD'), transparent).data)).toBe('1f50af9a79808db3');
-    expect(sha(renderModel(ring('YELLOW_GOLD', 'OPAL'), transparent).data)).toBe('90f955e170a18918');
+    expect(sha(renderModel(ring('YELLOW_GOLD', 'OPAL'), transparent).data)).toBe('5aae7aef21aa2367');
     expect(sha(renderModel(chain, transparent).data)).toBe('409c8364fb0de7df');
     // The options turned off are no options at all.
     const diamond = ring('YELLOW_GOLD', 'DIAMOND');

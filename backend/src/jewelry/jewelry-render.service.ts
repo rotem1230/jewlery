@@ -158,8 +158,8 @@ export class JewelryRenderService {
   /** The brand mark stamped on free-plan pictures (seed-assets/brand, shipped in the image). */
   private watermark(): RgbaImage | null {
     if (this.watermarkImage !== undefined) return this.watermarkImage;
-    const path = join(__dirname, '..', '..', 'seed-assets', 'brand', 'malinovsky-logo.png');
-    const fallback = join(process.cwd(), 'seed-assets', 'brand', 'malinovsky-logo.png');
+    const path = join(__dirname, '..', '..', 'seed-assets', 'brand', 'myjewel-logo.png');
+    const fallback = join(process.cwd(), 'seed-assets', 'brand', 'myjewel-logo.png');
     try {
       const file = existsSync(path) ? path : fallback;
       this.watermarkImage = decodePng(readFileSync(file));
