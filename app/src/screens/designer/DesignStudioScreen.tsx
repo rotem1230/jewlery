@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Animated, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
-import { ChevronRight, Redo2, Undo2 } from 'lucide-react-native'
+import { ChevronLeft, ChevronRight, Redo2, Undo2 } from 'lucide-react-native'
 import { useNavigation, usePreventRemove, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { GuideBubble } from '@/src/components/GuideBubble'
-import { HomeHeader } from '@/src/components/home/HomeHeader'
+import { BrandLogo } from '@/src/components/brand/BrandLogo'
 import {
   StudioViewer,
   type StudioDropResult,
@@ -52,11 +52,12 @@ import { CATEGORY_CODE, listElements, listMetals, listSettings, listStones, list
 import { deleteUpload, uploadChatFile, type LocalFile } from '@/src/api/uploads'
 import { canRedo, canUndo, emptyHistory, recordState, redoState, undoState, type History } from '@/src/lib/studioHistory'
 import { clearLocalDraft, readLocalDraft, saveLocalDraft } from '@/src/lib/studioLocalDraft'
+import { forgetLoosePhoto, rememberLoosePhoto, removeLoosePhoto } from '@/src/lib/loosePhoto'
 import { mediaUrl } from '@/src/lib/media'
 import { attachedAiJob, rememberPendingAiJob, takeFinishedAiJob } from '@/src/lib/pendingAiJobs'
-import { parseApiError } from '@/src/lib/api'
+import { apiErrorCode, parseApiError } from '@/src/lib/api'
 import { isDesignReadOnly } from '@/src/lib/designActions'
-import { guideDone, type GuideStep } from '@/src/lib/guide'
+import { guideDone, guideReached, type GuideStep } from '@/src/lib/guide'
 import { jobRefusal, tryOnGate, withPhotoRemovedOnRefusal } from '@/src/lib/tryOn'
 import { tryOnRequestPlacement, type TryOnPlacementValue, type TryOnView } from '@/src/lib/tryOnPlacement'
 import {
@@ -84,6 +85,7 @@ import {
   WRIST_MIN_CM,
   addElement,
   addStone,
+  addStoneAt,
   bandThicknessOf,
   bandWidthConflict,
   changedDrafts,
@@ -94,23 +96,23 @@ import {
   metalPayload,
   newBand,
   pieceRadiusMm,
-  ringChartDiameterMm,
+  ringDiameterMm,
   rowMostStones,
   settingPayload,
   settingSetsBand,
   sizePayload,
+  stableJson,
   stonePayload,
   stonesOverlapping,
   viewerParameters,
   withDraggedPlacement,
   withGeneratedInspiration,
-  withHead,
   withStoneCode,
   type StudioBand,
   type StudioElement,
   type StudioItemType,
 } from '@/src/lib/studioParams'
-import { chainAdvice, elementDef, settingDef, stoneDef } from '@/src/lib/jewelryCatalog.generated'
+import { BEADED_CHAINS, chainAdvice, elementDef, settingDef, stoneDef } from '@/src/lib/jewelryCatalog.generated'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { useAppSelector } from '@/src/store/hooks'
 import { useTranslation } from '@/src/i18n'
@@ -141,7 +143,7 @@ function itemTypeCode(code: string | undefined): StudioItemType {
   return CATEGORY_CODE.ring
 }
 
-const samePiece = (a: StudioPiece, b: StudioPiece) => JSON.stringify(a) === JSON.stringify(b)
+const samePiece = (a: StudioPiece, b: StudioPiece) => stableJson(a) === stableJson(b)
 
 /** The settings the server offers for a kind of piece (an admin can turn one off). */
 function offeredSettings(settings: SettingItem[], itemType: StudioItemType): string[] {
@@ -171,6 +173,11 @@ export function DesignStudioScreen() {
   const [draft, setDraft] = useState<StudioPiece | null>(null)
   /** The stone or element chosen on the model, or the ring's row of small stones. */
   const [selected, setSelected] = useState<ItemRef | null>(null)
+  const selectedNow = useRef<ItemRef | null>(null)
+  const choose = (item: ItemRef | null) => {
+    selectedNow.current = item
+    setSelected(item)
+  }
   const [rowChosen, setRowChosen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [previewUri, setPreviewUri] = useState<string | null>(null)
@@ -200,6 +207,23 @@ export function DesignStudioScreen() {
   const sizeLocked = Boolean(design?.lockedFields?.includes('size'))
   const savedPiece = useMemo(() => pieceFromParameters(itemType, parameters), [itemType, parameters])
   const piece = draft ?? savedPiece
+  /** The piece as it is this very moment: what the model and the AI answer with comes between renders. */
+  const current = useRef(piece)
+  current.current = piece
+  const draftNow = useRef(draft)
+  draftNow.current = draft
+  const change = (next: StudioPiece) => {
+    current.current = next
+    draftNow.current = next
+    setDraft(next)
+  }
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const settings = settingsQuery.data ?? []
   // What the server offers; empty while loading = the whole catalogue.
   const offeredHeads = offeredSettings(settings, itemType)
@@ -209,7 +233,7 @@ export function DesignStudioScreen() {
   const named = (item: { labelHe: string; labelEn: string } | null | undefined) => (item ? (locale === 'en' ? item.labelEn : item.labelHe) : '')
 
   const previewParameters = useMemo(() => viewerParameters(itemType, parameters, draft ?? {}), [itemType, parameters, draft])
-  const chartDiameter = ringChartDiameterMm(chartsQuery.data ?? [], piece.size)
+  const chartDiameter = ringDiameterMm(chartsQuery.data ?? [], piece.size)
   const radiusMm = pieceRadiusMm(itemType, piece.size, chartDiameter, AUTO_PLACEMENT)
 
   // ---------------------------------------------------------------------------------------------
@@ -222,7 +246,7 @@ export function DesignStudioScreen() {
     const narrow = bandWidthConflict(itemType, next.size.bandWidthMm, next.setting, settings, locale === 'en' ? 'en' : 'he', next.stones)
     if (narrow) return narrow.message
     if (itemType === 'RING' && next.size.shankStyle === 'SPLIT' && settingSetsBand(next.setting, parameters, itemType)) return t('studioSplitShankNoBand')
-    const radius = pieceRadiusMm(itemType, next.size, ringChartDiameterMm(chartsQuery.data ?? [], next.size), AUTO_PLACEMENT)
+    const radius = pieceRadiusMm(itemType, next.size, ringDiameterMm(chartsQuery.data ?? [], next.size), AUTO_PLACEMENT)
     if (stonesOverlapping(itemType, next.stones, asShown, radius)) return t('studioStoneDoesNotFit')
     if (onEarPart(itemType, next, asShown)) return t('trayEarPart')
     return null
@@ -236,16 +260,17 @@ export function DesignStudioScreen() {
    */
   const apply = (next: StudioPiece): boolean => {
     if (readOnly) return false
-    if (sizeLocked && JSON.stringify(next.size) !== JSON.stringify(piece.size)) {
+    const now = current.current
+    if (sizeLocked && stableJson(next.size) !== stableJson(now.size)) {
       askUnlockSize()
       return false
     }
     const conflict = conflictOf(next)
-    if (conflict && !conflictOf(piece)) {
+    if (conflict && !conflictOf(now)) {
       refuse(conflict)
       return false
     }
-    setDraft(next)
+    change(next)
     return true
   }
 
@@ -256,12 +281,13 @@ export function DesignStudioScreen() {
       return false
     }
     if (!apply(outcome.piece)) return false
-    setSelected(outcome.selected)
+    choose(outcome.selected)
     setRowChosen(false)
     return true
   }
 
   const onPlacement = (event: StudioPlacementEvent) => {
+    const piece = current.current
     apply(
       event.kind === 'stone'
         ? { ...piece, stones: withDraggedPlacement(piece.stones, event.index, event) }
@@ -270,12 +296,16 @@ export function DesignStudioScreen() {
   }
 
   const onModelAction = ({ action, kind, index }: StudioModelAction) => {
+    // A second tap before the model has heard of the first: that item is no longer the chosen one.
+    const chosen = selectedNow.current
+    if (readOnly || !chosen || chosen.kind !== kind || chosen.index !== index) return
     const item = { kind, index }
+    const piece = current.current
     take(action === 'delete' ? deleteItem(itemType, piece, item) : copyItem(itemType, piece, item, previewParameters, radiusMm))
   }
 
   const onSelect = (item: ItemRef | null) => {
-    setSelected(item)
+    choose(item)
     if (item) setRowChosen(false)
     // The open tray goes on with what was touched: a stone's steps, an element's size.
     if (item?.kind === 'stone' && tray?.tab === 'stones' && tray.step === 'list') setTray({ tab: 'stones', step: 'color' })
@@ -317,8 +347,10 @@ export function DesignStudioScreen() {
       const added = addElement(itemType, piece.elements, what, piece.size.bandWidthMm, piece.stones.length)
       return elementPayload(added[added.length - 1] ?? ({ sizeMm: null, placement: AUTO_PLACEMENT } as StudioElement))
     }
-    const stone = addStone(itemType, [], what.stoneCode)[0]
-    return stonePayload(withHead(stone, what.headCode ?? null))
+    // At the size it will have there, so it lands under the finger.
+    const list = piece.stones
+    const added = addStoneAt(itemType, list, what, AUTO_PLACEMENT)
+    return stonePayload(added[added.length - 1] ?? addStone(itemType, [], what.stoneCode)[0])
   }
 
   const dragOf = (what: Carried): TileDrag => ({
@@ -368,12 +400,17 @@ export function DesignStudioScreen() {
   })
 
   const put = (what: Carried, drop: Dropped) => {
+    const piece = current.current
+    // An earring's first item is its middle, wherever it was let go.
+    const first = itemType === 'EARRINGS' && (what.kind === 'stone' ? piece.stones.length === 0 : piece.stones.length === 0 && piece.elements.length === 0)
     if (what.kind === 'stone') {
       if (!take(dropStone(itemType, piece, what, drop))) return
       setTray(what.headCode ? { tab: 'heads', step: 'list' } : { tab: 'stones', step: 'color' })
-      return
+    } else {
+      if (!take(dropElement(itemType, piece, what, drop))) return
+      setTray({ tab: 'elements', step: 'size' })
     }
-    if (take(dropElement(itemType, piece, what, drop))) setTray({ tab: 'elements', step: 'size' })
+    if (first) setNotice({ text: t('trayFirstCentre'), refused: false })
   }
   /** The model's answer to a drop: where it landed, or that it missed the piece. */
   const onDrop = (result: StudioDropResult) => {
@@ -391,14 +428,18 @@ export function DesignStudioScreen() {
   // Undo / redo, saving and leaving
   // ---------------------------------------------------------------------------------------------
 
-  const pieceKey = JSON.stringify(piece)
+  const pieceKey = stableJson(piece)
   useEffect(() => {
     if (design && !readOnly) setHistory((current) => recordState(current, piece, samePiece, Date.now()))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [design?.id, pieceKey, readOnly])
   const step = (next: History<StudioPiece>) => {
     setHistory(next)
-    if (next.present) setDraft(next.present)
+    if (!next.present) return
+    change(next.present)
+    // What stands at that place now may be another item.
+    choose(null)
+    setRowChosen(false)
   }
 
   const sizeError = (): string | null => {
@@ -423,7 +464,10 @@ export function DesignStudioScreen() {
       await refresh()
       return updated
     } catch (err) {
-      Alert.alert(t('authErrorTitle'), parseApiError(err) || t('designSaveFailed'))
+      // Saved from elsewhere meanwhile (an AI picture attached, another phone): read again, the changes kept.
+      const stale = apiErrorCode(err) === 'STALE_VERSION'
+      if (stale) await refresh()
+      Alert.alert(t('authErrorTitle'), stale ? t('studioStale') : parseApiError(err) || t('designSaveFailed'))
       return null
     } finally {
       setBusy(false)
@@ -437,6 +481,7 @@ export function DesignStudioScreen() {
   const save = async (): Promise<boolean> => {
     if (!design) return false
     if (!unsaved || !draft) return true
+    const sent = draft
     const bare = changes.elements ? draft.elements.find((element) => elementDef(element.elementCode)?.text && !element.text) : undefined
     const problem = bare
       ? t('studioElementTextNeeded').replace('{{name}}', named(elementDef(bare.elementCode)))
@@ -455,8 +500,11 @@ export function DesignStudioScreen() {
     if (changes.elements) next.elements = draft.elements.map(elementPayload)
     if (changes.finish) next.finishCode = draft.finish
     if (!(await persist(next))) return false
+    // Something changed while it was being saved stays, not saved yet.
+    if (draftNow.current !== sent) return true
     // Saved: leaving no longer asks, even before this renders again; the phone's copy goes.
     unsavedRef.current = false
+    draftNow.current = null
     void clearLocalDraft(design.id)
     setDraft(null)
     setNotice({ text: t('studioSavedNotice'), refused: false })
@@ -528,7 +576,7 @@ export function DesignStudioScreen() {
           text: t('studioLocalDraftRestore'),
           onPress: () => {
             // A copy an older studio kept has no finish of its own: the saved one.
-            setDraft({ ...savedPiece, ...(kept.state as Partial<StudioPiece>) })
+            change({ ...savedPiece, ...(kept.state as Partial<StudioPiece>) })
             setLocalReady(true)
           },
         },
@@ -545,7 +593,7 @@ export function DesignStudioScreen() {
     const timer = setTimeout(() => void saveLocalDraft(design.id, design.version, piece), 500)
     return () => clearTimeout(timer)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pieceKey, unsaved, localReady])
+  }, [pieceKey, unsaved, localReady, design?.version])
 
   useEffect(() => {
     if (!notice) return
@@ -554,12 +602,20 @@ export function DesignStudioScreen() {
   }, [notice])
 
   /** A size locked by an older studio: the designer opens it again here. */
+  const askingUnlock = useRef(false)
   const askUnlockSize = () => {
+    // A slider asks at every step of the finger: one question is enough.
+    if (askingUnlock.current) return
+    askingUnlock.current = true
+    const answered = () => {
+      askingUnlock.current = false
+    }
     Alert.alert(t('traySize'), t('studioSizeLocked'), [
-      { text: t('cancel'), style: 'cancel' },
+      { text: t('cancel'), style: 'cancel', onPress: answered },
       {
         text: t('studioUnlockSize'),
         onPress: () => {
+          answered()
           if (!design) return
           setBusy(true)
           unlockDesign(design.id, { fields: ['size'] })
@@ -568,7 +624,7 @@ export function DesignStudioScreen() {
             .finally(() => setBusy(false))
         },
       },
-    ])
+    ], { cancelable: true, onDismiss: answered })
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -583,6 +639,9 @@ export function DesignStudioScreen() {
   }
   const selectTab = (id: StudioTabId) => {
     leaveTray()
+    // The tour follows the designer to the button they open.
+    const here = TAB_GUIDE[id]
+    if (here) guideReached(here)
     setTray(tab === id ? null : id === 'elements' && chosenElement ? { tab: 'elements', step: 'size' } : firstStep(id))
   }
 
@@ -608,7 +667,7 @@ export function DesignStudioScreen() {
       if (await save()) setTray(null)
       return
     }
-    if (!(await save())) return
+    if (!(await save()) || draftNow.current) return
     guideDone('studioDone')
     // Saved already, so a mark that fails does not hold the designer here; they are told.
     if (design.status === 'DRAFT' && !design.finishedAt) {
@@ -623,7 +682,7 @@ export function DesignStudioScreen() {
 
   const setBand = (next: StudioBand | null) => apply({ ...piece, setting: { ...piece.setting, band: next } })
   const chooseRow = (trayAfter: TrayState) => {
-    setSelected(null)
+    choose(null)
     setRowChosen(true)
     setTray(trayAfter)
   }
@@ -737,24 +796,48 @@ export function DesignStudioScreen() {
     if (tab === 'render') void loadAiJobs()
   }, [tab, loadAiJobs])
 
+  /** A picture as the design's inspiration picture, which a jeweler sees too; on the design as it is now. */
+  const keepPicture = async (uploadId: string): Promise<boolean> => {
+    const next = latest.current.editable ? withGeneratedInspiration(latest.current.parameters, uploadId) : null
+    return !next || (await latest.current.persist(next)) !== null
+  }
   /** Keeps a finished picture as the design's inspiration picture, on the design as it is now. */
   const attachPicture = async (job: AiGenerationJob) => {
-    if (!designId || !job.outputUploadId) return
-    const next = latest.current.editable ? withGeneratedInspiration(latest.current.parameters, job.outputUploadId) : null
-    if (!next || (await latest.current.persist(next))) await attachedAiJob(designId, job.id)
+    // Left meanwhile: the next visit attaches it, on the design as it is then.
+    if (!designId || !job.outputUploadId || !mounted.current) return
+    if (await keepPicture(job.outputUploadId)) await attachedAiJob(designId, job.id)
   }
-  // A picture the studio stopped waiting for on an earlier visit is attached once it is done.
-  useEffect(() => {
+  /** What the studio stopped waiting for on an earlier visit, once it is done: paid for, so not lost. */
+  const receive = async (job: AiGenerationJob) => {
     if (!designId) return
+    if (job.kind === 'ELEMENT') {
+      if (job.result?.outline) onOutline(job.result.outline)
+    } else if (job.kind === 'EDIT') {
+      const proposed = job.result?.parameters
+      if (proposed) {
+        Alert.alert(t('renderEditTitle'), t('renderEditReady'), [
+          { text: t('cancel'), style: 'cancel' },
+          { text: t('renderEditCta'), onPress: () => onParameters(proposed) },
+        ])
+      }
+    } else if (job.kind !== 'WORN') {
+      await attachPicture(job)
+      return
+    }
+    await attachedAiJob(designId, job.id)
+  }
+  useEffect(() => {
+    if (!designId || readOnly) return
     let cancelled = false
+    void removeLoosePhoto()
     void takeFinishedAiJob(designId)
-      .then((job) => (job && !cancelled ? attachPicture(job) : undefined))
+      .then((job) => (job && !cancelled ? receive(job) : undefined))
       .catch(() => undefined)
     return () => {
       cancelled = true
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [designId])
+  }, [designId, readOnly])
 
   /**
    * Try-on by hand (PRD 5.10): the photo is uploaded only once the feature is on and the plan
@@ -768,7 +851,13 @@ export function DesignStudioScreen() {
       const gate = tryOnGate(flags, entitlements)
       if (gate === 'coming_soon') Alert.alert(t('dzTryOnComingSoonTitle'), t('dzTryOnComingSoon'))
       else if (gate === 'paywall') showPaywall(t('studioTryOnPaywall'))
-      else setTryOnPhoto({ uri: photo.uri, uploadId: (await uploadChatFile(photo)).id })
+      else {
+        const { id } = await uploadChatFile(photo)
+        await rememberLoosePhoto(id)
+        // Left while it was sent: nothing will use it.
+        if (!mounted.current) void removeLoosePhoto()
+        else setTryOnPhoto({ uri: photo.uri, uploadId: id })
+      }
     } catch (err) {
       Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioTryOnFailed'))
     } finally {
@@ -785,6 +874,7 @@ export function DesignStudioScreen() {
         () => createVisualizationJob({ designId: design.id, inputUploadId: photo.uploadId, placement: tryOnRequestPlacement(placement, view) }),
         deleteUpload,
       )
+      await forgetLoosePhoto()
       setTryOnPhoto(null)
       const output = mediaUrl(job.outputUrl)
       if (job.status === 'SUCCEEDED' && output) setPreviewUri(output)
@@ -804,7 +894,32 @@ export function DesignStudioScreen() {
     const photo = tryOnPhoto
     setTryOnPhoto(null)
     // The photo was only for this try-on: it does not stay on the server.
-    if (photo) void deleteUpload(photo.uploadId).catch(() => undefined)
+    if (photo) void removeLoosePhoto()
+  }
+  // The screen left with the photo still being placed: it goes too.
+  useEffect(
+    () => () => {
+      void removeLoosePhoto()
+    },
+    [],
+  )
+
+  const onParameters = (proposed: Record<string, unknown>) => {
+    const built = pieceFromParameters(itemType, { ...latest.current.parameters, ...proposed })
+    drag.current = null
+    setCarried(null)
+    choose(null)
+    setRowChosen(false)
+    // A size an older studio locked stays as it is.
+    change(sizeLocked ? { ...built, size: current.current.size } : built)
+    setTray(null)
+    setNotice({ text: t('renderEditDone'), refused: false })
+  }
+  const onOutline = (outline: number[][][]) => {
+    setPersonal((list) => [outline, ...list])
+    setPersonalPrompt('')
+    setTray({ tab: 'elements', step: 'list' })
+    dragHint()
   }
 
   const render = useStudioRender({
@@ -815,22 +930,15 @@ export function DesignStudioScreen() {
       await attachPicture(job)
       void loadAiJobs()
     },
-    onParameters: (proposed) => {
-      setSelected(null)
-      setDraft(pieceFromParameters(itemType, { ...latest.current.parameters, ...proposed }))
-      setTray(null)
-      setNotice({ text: t('renderEditDone'), refused: false })
-    },
-    onOutline: (outline) => {
-      setPersonal((list) => [outline, ...list])
-      setPersonalPrompt('')
-      setTray({ tab: 'elements', step: 'list' })
-      dragHint()
-    },
+    onChosen: keepPicture,
+    onParameters,
+    onOutline,
     onPlaceByHand: (photo) => void placeByHand(photo),
     onShow: setPreviewUri,
     onPlans: openPlans,
     remember: (jobId) => (designId ? rememberPendingAiJob(designId, jobId) : Promise.resolve()),
+    received: (jobId) => (designId ? attachedAiJob(designId, jobId) : Promise.resolve()),
+    here: () => mounted.current,
   })
   const takePhoto = async (camera: boolean) => {
     if (await render.take(camera)) setTray({ tab: 'render', step: 'prompt' })
@@ -862,7 +970,7 @@ export function DesignStudioScreen() {
       case 'clasp':
         return <ClaspTray itemType={itemType} earringStyle={piece.size.earringStyleCode} value={piece.metal} onChange={(metal) => void apply({ ...piece, metal })} />
       case 'chain':
-        return <ChainTray step={tray.step} value={piece.metal} advice={chainAdvice(itemType, piece.metal.chain?.styleCode, piece.stones.length + piece.elements.length > 0, locale === 'en' ? 'en' : 'he')} onChange={(metal) => void apply({ ...piece, metal })} onBeads={() => setTray({ tab: 'chain', step: 'beads' })} />
+        return <ChainTray step={BEADED_CHAINS.includes(piece.metal.chain?.styleCode ?? '') ? tray.step : 'styles'} value={piece.metal} advice={chainAdvice(itemType, piece.metal.chain?.styleCode, piece.stones.length + piece.elements.length > 0, locale === 'en' ? 'en' : 'he')} onChange={(metal) => void apply({ ...piece, metal })} onBeads={() => setTray({ tab: 'chain', step: 'beads' })} />
       case 'heads':
         if (tray.step === 'where') {
           const what: Carried = { kind: 'stone', stoneCode: piece.stones[piece.stones.length - 1]?.stoneCode ?? 'DIAMOND', headCode: tray.headCode }
@@ -907,6 +1015,7 @@ export function DesignStudioScreen() {
             selected={rowChosen ? band?.stoneCode : chosenStone?.stoneCode}
             onPick={onPickStone}
             dragFor={(stoneCode) => dragOf({ kind: 'stone', stoneCode })}
+            onAuto={(stoneCode) => (chosenStone || rowChosen || emptyCentre(piece) ? onPickStone(stoneCode) : putUsual({ kind: 'stone', stoneCode }))}
           />
         )
       case 'elements':
@@ -956,6 +1065,8 @@ export function DesignStudioScreen() {
               onPick={(job) => {
                 const uri = mediaUrl(job.outputUrl)
                 if (!uri || !job.outputUploadId) return
+                // The designer wearing it: theirs to look at, not a picture to work from.
+                if (job.kind === 'WORN') return setPreviewUri(uri)
                 render.setPicture({ uri, uploadId: job.outputUploadId })
                 setTray({ tab: 'render', step: 'prompt' })
               }}
@@ -979,7 +1090,7 @@ export function DesignStudioScreen() {
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View ref={rootRef} testID="studio-root" collapsable={false} style={[styles.root, { paddingBottom: Math.max(insets.bottom, 4) }]}>
-        <HomeHeader backdropColor="#F6F2FF" onBack={() => navigation.goBack()} onHelp={onHelp} />
+        <StudioHeader top={insets.top} onBack={() => navigation.goBack()} onHelp={onHelp} />
         {itemType === 'RING' && design && !readOnly ? <GuideBubble steps={['studioShape', 'studioSize', 'studioMetal', 'studioHead', 'studioStone', 'studioDone']} /> : null}
         {design && tryOnPhoto ? (
           <TryOnPlacement
@@ -1013,7 +1124,12 @@ export function DesignStudioScreen() {
                 onAction={onModelAction}
                 onDrop={onDrop}
               />
-              {notice ? (
+              {render.working ? (
+                // Her words for a picture being made (the messages of 11.12).
+                <View style={styles.notice} pointerEvents="none" accessibilityLiveRegion="polite">
+                  <Text style={styles.noticeText}>{t('studioInspirationGenerating')}</Text>
+                </View>
+              ) : notice ? (
                 <View style={[styles.notice, notice.refused && styles.noticeRefused]} pointerEvents="none" accessibilityLiveRegion="polite">
                   <Text style={styles.noticeText}>{notice.text}</Text>
                 </View>
@@ -1068,6 +1184,24 @@ export function DesignStudioScreen() {
   )
 }
 
+/** One low row, so the model keeps the room: back, the MyJewel mark, and "?". */
+function StudioHeader({ top, onBack, onHelp }: { top: number; onBack: () => void; onHelp: () => void }) {
+  const { t } = useTranslation()
+  return (
+    <View style={[styles.header, { paddingTop: top + 4 }]}>
+      <Pressable testID="studio-back" onPress={onBack} hitSlop={12} style={styles.headerSide} accessibilityRole="button" accessibilityLabel={t('jwBack')}>
+        <ChevronLeft size={26} color={colors.ink} strokeWidth={1.8} />
+      </Pressable>
+      <BrandLogo size="sm" />
+      <Pressable testID="studio-help" onPress={onHelp} hitSlop={12} style={styles.headerSide} accessibilityRole="button" accessibilityLabel={t('helpOpen')}>
+        <View style={styles.help}>
+          <Text style={styles.helpMark}>?</Text>
+        </View>
+      </Pressable>
+    </View>
+  )
+}
+
 function HistoryButton({ testID, label, disabled, onPress, children }: { testID: string; label: string; disabled: boolean; onPress: () => void; children: React.ReactNode }) {
   return (
     <Pressable
@@ -1087,6 +1221,10 @@ function HistoryButton({ testID, label, disabled, onPress, children }: { testID:
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#FFFFFF' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingBottom: 4, backgroundColor: '#F6F2FF' },
+  headerSide: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  help: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: colors.brand, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  helpMark: { fontFamily: 'Heebo', fontSize: 16, fontWeight: '700', color: colors.brand },
   errorWrap: { flex: 1, padding: 24, justifyContent: 'center' },
   viewerSlot: { flex: 1, minHeight: 160, overflow: 'hidden', backgroundColor: '#F6F2FF' },
   notice: {

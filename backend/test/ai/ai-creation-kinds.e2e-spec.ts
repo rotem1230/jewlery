@@ -97,6 +97,22 @@ describe('AI creations: kinds (17.12)', () => {
     });
   });
 
+  describe('a picture of the design', () => {
+    it('is made from the picture named, and from none when none is; an older app means the inspiration picture', async () => {
+      const user = await registerVerified(t);
+      const design = await createDraftDesign(t, user);
+      const [named, kept] = [await upload(user), await upload(user)];
+      await t.prisma.design.update({ where: { id: design.id }, data: { parameters: { ...VALID_RING_PARAMETERS, inspirationUploadId: kept } } });
+      const sources: string[] = [];
+      for (const body of [{ kind: 'DESIGN', photoUploadId: named }, { kind: 'DESIGN' }, {}]) {
+        const id = (await start(user, { designId: design.id, ...body }).expect(202)).body.data.id;
+        expect((await ended(user, id)).status).toBe('SUCCEEDED');
+        sources.push(engine.generated.at(-1)!.image ? 'picture' : 'none');
+      }
+      expect(sources).toEqual(['picture', 'none', 'picture']);
+    });
+  });
+
   describe('a design read from a picture', () => {
     it('is offered, not written: the design changes only when its designer saves it', async () => {
       const user = await registerVerified(t);
@@ -227,6 +243,23 @@ describe('AI creations: kinds (17.12)', () => {
       await settled();
       expect((await t.prisma.upload.findUniqueOrThrow({ where: { id: work.photoUploadId } })).deletedAt).not.toBeNull();
       expect(await used(user)).toBe(before);
+    });
+
+    it('a picture of them wearing a design goes to the provider as nothing else', async () => {
+      const user = await registerVerified(t);
+      const work = await ready(user);
+      const worn = await ended(user, (await start(user, { kind: 'WORN', ...work, photoConsent: true }).expect(202)).body.data.id);
+      await settled();
+      engine.generated = [];
+      const photoUploadId = worn.outputUploadId;
+      await start(user, { kind: 'EDIT', designId: work.designId, photoUploadId }).expect(404);
+      await start(user, { kind: 'DESIGN', designId: work.designId, photoUploadId }).expect(404);
+      await start(user, { kind: 'ELEMENT', photoUploadId }).expect(404);
+      // Kept as the design's inspiration picture by some other way: an older app's creation leaves it out.
+      const design = await t.prisma.design.findUniqueOrThrow({ where: { id: work.designId } });
+      await t.prisma.design.update({ where: { id: work.designId }, data: { parameters: { ...(design.parameters as object), inspirationUploadId: photoUploadId } } });
+      await ended(user, (await start(user, { designId: work.designId }).expect(202)).body.data.id);
+      expect([engine.generated.map((g) => g.image), engine.described]).toEqual([[undefined], []]);
     });
 
     it('a photo that is also their profile picture is not taken from there', async () => {

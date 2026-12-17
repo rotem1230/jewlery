@@ -101,8 +101,6 @@ type StudioViewerProps = {
   /** Inner diameter of the chosen ring size from the size chart (mm), when known. */
   ringChartDiameterMm?: number | null
   interactive?: boolean
-  /** While set, a one-finger drag on the model moves this item (the view no longer turns). */
-  editTarget?: StudioEditTarget | null
   onPlacement?: (event: StudioPlacementEvent) => void
   /**
    * The elements tab is open: a touch on an element selects it, and a drag moves the ones listed
@@ -166,7 +164,6 @@ export function StudioViewer({
   parameters,
   ringChartDiameterMm,
   interactive = true,
-  editTarget = null,
   onPlacement,
   grabElements = null,
   grabStones = null,
@@ -187,10 +184,6 @@ export function StudioViewer({
   const designRef = useRef(design)
   designRef.current = design
 
-  const edit = useMemo(() => ({ type: 'edit', target: editTarget }), [editTarget])
-  const editRef = useRef(edit)
-  editRef.current = edit
-  const editJson = JSON.stringify(edit)
   const onPlacementRef = useRef(onPlacement)
   onPlacementRef.current = onPlacement
   const onSelectRef = useRef(onSelect)
@@ -235,11 +228,6 @@ export function StudioViewer({
     if (!ready.current) return
     send(ref.current, designRef.current)
   }, [designJson])
-
-  useEffect(() => {
-    if (!ready.current) return
-    send(ref.current, editRef.current)
-  }, [editJson])
 
   // After the design (declared after it): the page tags the elements of the piece it last built.
   useEffect(() => {
@@ -314,7 +302,6 @@ export function StudioViewer({
             send(ref.current, { type: 'resize', width: layout.current.width, height: layout.current.height })
           }
           send(ref.current, designRef.current)
-          send(ref.current, editRef.current)
           send(ref.current, grabRef.current)
           send(ref.current, selectRef.current)
         }}

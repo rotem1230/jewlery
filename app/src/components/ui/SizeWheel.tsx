@@ -24,6 +24,8 @@ export function SizeWheel({ testID, accessibilityLabel, values, index, onChange,
   const ref = useRef<ScrollView>(null)
   /** Where the wheel stands by the finger: it is turned only to a place it is not at. */
   const at = useRef(index)
+  /** Given once: a new value while the wheel still spins would stop it (iOS). */
+  const start = useRef({ x: 0, y: index * WHEEL_ROW }).current
 
   useEffect(() => {
     if (at.current === index) return
@@ -54,7 +56,7 @@ export function SizeWheel({ testID, accessibilityLabel, values, index, onChange,
         testID={testID}
         style={styles.scroll}
         contentContainerStyle={styles.content}
-        contentOffset={{ x: 0, y: index * WHEEL_ROW }}
+        contentOffset={start}
         showsVerticalScrollIndicator={false}
         snapToInterval={WHEEL_ROW}
         decelerationRate="fast"

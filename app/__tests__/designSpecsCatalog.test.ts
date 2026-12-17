@@ -14,9 +14,9 @@ describe('design specification with the client catalogue', () => {
         { stoneCode: 'OPAL', cutCode: 'CABOCHON', colorCode: 'WHITE_OPAL', sizeMm: 3, placement: { offsetMm: 0, rotationDeg: 0 } },
       ],
     })['אבנים']
-    expect(value).toContain('ספיר אובלי Light Rose 6 מ״מ ≈')
+    expect(value).toContain('ספיר אובלי ורוד בהיר 6 מ״מ ≈')
     expect(value).toContain('מיקום 90° · 0.5 מ״מ לרוחב · סיבוב 30°')
-    expect(value).toContain('אופל קבושון עגול White Opal 3 מ״מ')
+    expect(value).toContain('אופל קבושון עגול לבן חלבי 3 מ״מ')
   })
 
   it('a stone in a head of its own: the head is named for the jeweler (notes of 7.12, note 15)', () => {
@@ -39,7 +39,7 @@ describe('design specification with the client catalogue', () => {
     })
     expect(value['צורת הטבעת']).toBe('מפוצלת')
     expect(value['מידה']).toBe('53.5 (IL)')
-    expect(value['אבנים']).toContain('יהלום טיפה Crystal 6 מ״מ')
+    expect(value['אבנים']).toContain('יהלום טיפה שקוף 6 מ״מ')
     // A single shank (or none saved) is the plain ring: no row.
     expect(rows({ size: { bandWidthMm: 3, shankStyle: 'SINGLE' } })['צורת הטבעת']).toBeUndefined()
   })
@@ -53,7 +53,7 @@ describe('design specification with the client catalogue', () => {
       },
     })
     expect(value['שיבוץ']).toBe('חצי משבצת')
-    expect(value['שיבוץ בטבעת']).toBe('פאווה · יהלום Crystal 1.5 מ״מ · 2 שורות · 9 אבנים בשורה · מיקום 270°')
+    expect(value['שיבוץ בטבעת']).toBe('פאווה · יהלום שקוף 1.5 מ״מ · 2 שורות · 9 אבנים בשורה · מיקום 270°')
     expect(rows({ setting: { headCode: 'NONE' } })['שיבוץ']).toBe('ללא בית לאבן')
   })
 

@@ -30,6 +30,12 @@ describe('AI generations the studio stopped waiting for', () => {
     expect(await takeFinishedAiJob('design-1', fetchJob)).toBeNull()
   })
 
+  it('what is no picture (an element, a design read from one) waits for the next visit too', async () => {
+    await rememberPendingAiJob('design-1', 'job-1')
+    const made = { ...job('SUCCEEDED'), kind: 'ELEMENT' as const, result: { outline: [[[0, 0], [1, 0], [0, 1]]] } }
+    expect((await takeFinishedAiJob('design-1', jest.fn(async () => made)))?.result).toEqual(made.result)
+  })
+
   it('attaching an older generation does not forget a newer one started meanwhile', async () => {
     await rememberPendingAiJob('design-1', 'job-1')
     await rememberPendingAiJob('design-1', 'job-2')

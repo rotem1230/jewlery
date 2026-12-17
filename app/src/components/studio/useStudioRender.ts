@@ -6,10 +6,11 @@
 import { useCallback, useRef, useState } from 'react'
 import { Alert } from 'react-native'
 import { createInspiration, getAiQuota, waitForAiJob, type AiGenerationJob, type AiJobRequest } from '@/src/api/ai'
-import { deleteUpload, uploadChatFile, type LocalFile } from '@/src/api/uploads'
+import { uploadChatFile, type LocalFile } from '@/src/api/uploads'
 import { getFeatureFlags } from '@/src/api/visualization'
 import { pickTryOnPhoto, takeTryOnPhoto } from '@/src/lib/chatAttachments'
 import { apiErrorCode, parseApiError } from '@/src/lib/api'
+import { forgetLoosePhoto, rememberLoosePhoto, removeLoosePhoto } from '@/src/lib/loosePhoto'
 import { mediaUrl } from '@/src/lib/media'
 import { aiQuotaMessage } from '@/src/lib/plans'
 import type { StudioItemType } from '@/src/lib/studioParams'
@@ -36,6 +37,8 @@ export type StudioRenderOptions = {
   save: () => Promise<boolean>
   /** A finished picture, kept as the design's inspiration picture. */
   onPicture: (job: AiGenerationJob) => Promise<void>
+  /** An inspiration picture the designer chose: kept with the design; false: it could not be. */
+  onChosen: (uploadId: string) => Promise<boolean>
   /** A design read from a picture: shown on the model, undoable. */
   onParameters: (parameters: Record<string, unknown>) => void
   onOutline: (outline: number[][][]) => void
@@ -44,8 +47,11 @@ export type StudioRenderOptions = {
   /** A finished picture, shown large. */
   onShow: (uri: string) => void
   onPlans: () => void
-  /** Remembers a job until its picture is attached (the wait may end first). */
+  /** Remembers a job until what it made was received (the wait may end first, or the screen be left). */
   remember: (jobId: string) => Promise<void>
+  received: (jobId: string) => Promise<void>
+  /** Whether the studio is still open. */
+  here: () => boolean
 }
 
 type Button<T> = { text: string; value: T; style?: 'cancel' | 'destructive' }
@@ -111,9 +117,15 @@ export function useStudioRender(options: StudioRenderOptions) {
   /** Runs one creation to its end; null when it did not finish well (the designer was told). */
   const run = async (payload: AiJobRequest): Promise<AiGenerationJob | null> => {
     const queued = await createInspiration(payload)
-    if (payload.kind === undefined || payload.kind === 'DESIGN') await latest.current.remember(queued.id)
+    await latest.current.remember(queued.id)
     const job = await waitForAiJob(queued.id)
-    if (job.status === 'SUCCEEDED') return job
+    // Left meanwhile: the next visit to the design receives it.
+    if (!latest.current.here()) return null
+    if (job.status === 'SUCCEEDED') {
+      // A picture of the design is received once it is attached to it (onPicture).
+      if (job.kind && job.kind !== 'DESIGN') await latest.current.received(job.id)
+      return job
+    }
     if (job.status === 'QUEUED' || job.status === 'RUNNING') Alert.alert(t('trayRender'), t('studioInspirationStillRunning'))
     else Alert.alert(t('authErrorTitle'), t('studioInspirationGenerateFailed'))
     return null
@@ -157,12 +169,15 @@ export function useStudioRender(options: StudioRenderOptions) {
     setWorking(true)
     if (!(await latest.current.save())) return
     const upload = await uploadChatFile(photo)
+    await rememberLoosePhoto(upload.id)
     let job: AiGenerationJob | null
     try {
       job = await run({ designId: latest.current.designId, prompt: words('renderWornPrompt'), kind: 'WORN', photoUploadId: upload.id, photoConsent: true })
+      // The server deletes it when the creation ends.
+      await forgetLoosePhoto()
     } catch (err) {
       // Refused: nothing uses the photo, so it does not stay on the server.
-      await deleteUpload(upload.id).catch(() => undefined)
+      await removeLoosePhoto()
       throw err
     }
     await show(job)
@@ -182,7 +197,15 @@ export function useStudioRender(options: StudioRenderOptions) {
       if (!(await confirm())) return
       setWorking(true)
       if (!(await latest.current.save())) return
-      await show(await run({ designId: latest.current.designId, prompt: words('studioInspirationPhotoPrompt') }))
+      await show(
+        await run({
+          designId: latest.current.designId,
+          prompt: words('studioInspirationPhotoPrompt'),
+          kind: 'DESIGN',
+          // The picture shown beside the words, and only it.
+          ...(picture && 'uploadId' in picture ? { photoUploadId: picture.uploadId } : {}),
+        }),
+      )
     })
 
   /** "ערוך": the design built on the model from the picture, as near as the studio's parts allow. */
@@ -233,13 +256,15 @@ export function useStudioRender(options: StudioRenderOptions) {
       }
       setWorking(true)
       const upload = await uploadChatFile(file)
+      if (!(await latest.current.onChosen(upload.id))) return false
       setPicture({ uri: file.uri, uploadId: upload.id })
       return true
     } catch (err) {
       Alert.alert(t('authErrorTitle'), parseApiError(err) || t('designSaveFailed'))
       return false
     } finally {
-      setWorking(false)
+      // A creation may be running meanwhile.
+      setWorking(running.current)
     }
   }
 

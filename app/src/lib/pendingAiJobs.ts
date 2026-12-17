@@ -58,7 +58,7 @@ export async function takeFinishedAiJob(
     return null
   }
   if (job.status === 'QUEUED' || job.status === 'RUNNING') return null
-  if (job.status === 'SUCCEEDED' && job.outputUploadId) return job
+  if (job.status === 'SUCCEEDED' && (job.outputUploadId || job.result)) return job
   await attachedAiJob(designId, jobId)
   return null
 }

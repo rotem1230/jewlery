@@ -14,7 +14,7 @@ import {
   type Outcome,
   type StudioPiece,
 } from '../src/lib/studioActions'
-import { freeAngleDeg, pieceRadiusMm, rowMostStones, stonesOverlapping, viewerParameters, STUDIO_MAX_STONES, type StudioItemType } from '../src/lib/studioParams'
+import { freeAngleDeg, pieceRadiusMm, ringDiameterMm, rowMostStones, stonesOverlapping, viewerParameters, STUDIO_MAX_STONES, type StudioItemType } from '../src/lib/studioParams'
 
 const RING = { size: { standard: 'IL', sizeCode: '52', bandWidthMm: 4 }, metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K' } }
 const CHAIN = { size: { necklaceLengthCm: 42 }, metal: RING.metal }
@@ -217,5 +217,80 @@ describe("a ring's rows of stones", () => {
     expect(most('PAVE', 1.5)).toBe(Math.floor((2 * Math.PI * 10) / 1.7))
     expect(most('BAND_GYPSY_FLUSH', 1.5)).toBeLessThan(most('PAVE', 1.5))
     expect(most('PAVE', 0.1)).toBe(60)
+  })
+})
+
+describe('nothing moves by itself (the review of 17.12)', () => {
+  it("a ring's stone stays at the top when its centre setting goes, and is the centre stone again when one is chosen", () => {
+    const centre = done(fillCentre('RING', done(centreHead('RING', pieceFromParameters('RING', RING), 'BASKET')), 'RUBY'))
+    const side = done(dropStone('RING', centre, { stoneCode: 'OPAL', headCode: 'BEZEL' }, at(150)))
+    const bare = done(withoutCentreHead('RING', side))
+    expect(bare.stones.map((s) => s.placement.angleDeg)).toEqual([90, 150])
+    const again = done(centreHead('RING', bare, 'TRELLIS'))
+    expect(again.stones).toEqual(bare.stones)
+    expect(again.setting.headCode).toBe('TRELLIS')
+  })
+
+  it("an earring's middle item goes last, elements too", () => {
+    const drop = (piece: StudioPiece, base: typeof DROP) => done(dropElement('EARRINGS', piece, { elementCode: 'HEART' }, base === DROP ? at(270, 9) : at(200, 9)))
+    for (const base of [DROP, STUD]) {
+      const two = drop(drop(pieceFromParameters('EARRINGS', base), base), base)
+      expect(deleteItem('EARRINGS', two, { kind: 'element', index: 0 })).toEqual({ refused: 'trayCentreLast' })
+      expect(done(deleteItem('EARRINGS', two, { kind: 'element', index: 1 })).elements).toHaveLength(1)
+    }
+    const stud = drop(done(dropStone('EARRINGS', pieceFromParameters('EARRINGS', STUD), { stoneCode: 'RUBY' }, at(0, 0))), STUD)
+    expect(deleteItem('EARRINGS', stud, { kind: 'stone', index: 0 })).toEqual({ refused: 'trayCentreLast' })
+    // Beside a stone its one element is not the middle: it goes, then the stone.
+    const alone = done(deleteItem('EARRINGS', stud, { kind: 'element', index: 0 }))
+    expect(done(deleteItem('EARRINGS', alone, { kind: 'stone', index: 0 })).stones).toEqual([])
+  })
+})
+
+describe('copies of elements find room on either side', () => {
+  it('near the ear part of a drop earring the copy goes to the other side', () => {
+    let piece = done(dropStone('EARRINGS', pieceFromParameters('EARRINGS', DROP), { stoneCode: 'RUBY' }, at(270, 5)))
+    piece = done(dropElement('EARRINGS', piece, { elementCode: 'HEART' }, at(270, 9)))
+    piece = done(dropElement('EARRINGS', piece, { elementCode: 'STAR' }, at(320, 9)))
+    const copied = done(copyItem('EARRINGS', piece, { kind: 'element', index: 1 }, shown('EARRINGS', DROP, piece), 4))
+    expect(onEarPart('EARRINGS', copied, shown('EARRINGS', DROP, copied))).toBe(false)
+    expect(copied.elements[2].placement.angleDeg).not.toBe(320)
+  })
+
+  it('a copy goes off the ones there while there is room', () => {
+    let piece = done(dropElement('RING', pieceFromParameters('RING', RING), { elementCode: 'HEART' }, at(40)))
+    for (let i = 0; i < 4; i++) piece = done(copyItem('RING', piece, { kind: 'element', index: 0 }, shown('RING', RING, piece), 10))
+    const angles = piece.elements.map((e) => e.placement.angleDeg!)
+    angles.forEach((a, i) => angles.slice(i + 1).forEach((b) => expect(Math.abs(((a - b + 540) % 360) - 180)).toBeGreaterThan(7)))
+  })
+})
+
+describe('older rings and half sizes', () => {
+  it('a ring saved with a stone and no setting has it in a basket: a setting put on it is the centre one, a copy has the basket', () => {
+    const saved = { ...RING, stones: [{ stoneCode: 'DIAMOND', cutCode: 'ROUND', sizeMm: 5 }] }
+    const piece = pieceFromParameters('RING', saved)
+    const put = done(dropStone('RING', piece, { stoneCode: 'RUBY', headCode: 'BEZEL' }, { ...at(90), on: { kind: 'stone', index: 0 } }))
+    expect([put.setting.headCode, put.stones[0].headCode]).toEqual(['BEZEL', undefined])
+    expect(done(copyItem('RING', piece, { kind: 'stone', index: 0 }, saved, 10)).stones[1].headCode).toBe('BASKET')
+  })
+
+  it('a half size, or one past the chart, is as wide as it is made', () => {
+    const charts = [{ standard: 'IL', sizeCode: '52', diameterMinMm: '16.55', diameterMaxMm: '16.95' }]
+    expect(ringDiameterMm(charts, { standard: 'IL', sizeCode: '52' })).toBeCloseTo(16.75, 5)
+    expect(ringDiameterMm(charts, { standard: 'IL', sizeCode: '52.5' })).toBeCloseTo(52.5 / Math.PI, 5)
+    expect(ringDiameterMm([], { standard: 'US', sizeCode: '7.00' })).toBeNull()
+  })
+})
+
+describe('without a finger, one beside the other', () => {
+  it.each([['RING', RING], ['NECKLACE', CHAIN], ['EARRINGS', STUD], ['EARRINGS', DROP]] as const)('%s: three elements in three places', (type, base) => {
+    let piece = done(dropStone(type, pieceFromParameters(type, base), { stoneCode: 'RUBY', headCode: 'BEZEL' }, at(type === 'RING' ? 90 : 270, type === 'EARRINGS' ? 5 : 0)))
+    const places: number[] = []
+    for (let i = 0; i < 3; i++) {
+      const drop = usualDrop(type, piece, shown(type, base, piece), type === 'EARRINGS' ? 4 : 10)
+      places.push(drop.angleDeg)
+      piece = done(dropElement(type, piece, { elementCode: 'HEART' }, drop))
+    }
+    expect(new Set(places).size).toBe(3)
+    expect(onEarPart(type, piece, shown(type, base, piece))).toBe(false)
   })
 })

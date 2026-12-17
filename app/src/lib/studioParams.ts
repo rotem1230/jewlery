@@ -502,9 +502,10 @@ export function addStoneAt(
   const added = addStone(itemType, list, stone.stoneCode)
   if (added === list) return list
   const last = added[added.length - 1]
+  // The first stone of a chain or an earring is its pendant, at a pendant's size.
+  if (itemType !== 'RING' && list.length === 0) return [{ ...last, placement }]
   // A stone put on the side is an accent, whatever its place in the list.
-  const cutCode = last.cutCode
-  const { min, max } = stoneSizeRange(stone.stoneCode, cutCode)
+  const { min, max } = stoneSizeRange(stone.stoneCode, last.cutCode)
   return [...list, withHead({ ...last, sizeMm: clampNumber(stone.headCode ? 3.5 : 2.5, min, max), placement }, stone.headCode ?? null)]
 }
 
@@ -1240,7 +1241,7 @@ export type StudioDrafts = {
 }
 
 /** JSON with object keys in one order, so two equal values always compare equal. */
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   return JSON.stringify(value, (_key, item: unknown) => {
     const record = recordOf(item)
     return record ? Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : item
@@ -1287,6 +1288,17 @@ export function viewerParameters(
   if (drafts.elements) next.elements = drafts.elements.map(elementPayload)
   if (drafts.finish) next.finishCode = drafts.finish
   return next
+}
+
+/**
+ * The ring's inner diameter (mm) as the geometry makes it: the chart's, or, for a size it has no row
+ * for (half sizes, and those past its ends), the Israeli size itself: the inner circumference in mm.
+ */
+export function ringDiameterMm(charts: Parameters<typeof ringChartDiameterMm>[0], size: Pick<StudioSize, 'standard' | 'sizeCode'>): number | null {
+  const chart = ringChartDiameterMm(charts, size)
+  if (chart != null) return chart
+  const il = size.standard === 'IL' ? Number(size.sizeCode) : NaN
+  return Number.isFinite(il) && il > 0 ? il / Math.PI : null
 }
 
 /** Mean inner diameter (mm) of a ring size in the size chart, or null when the chart lacks it. */

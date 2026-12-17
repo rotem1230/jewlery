@@ -320,7 +320,6 @@ export function DesignDetailsScreen() {
 
               {!editing ? (
                 <DesignExtras
-                  key={design.version}
                   design={design}
                   editable={actions.editDetails}
                   onChanged={refresh}

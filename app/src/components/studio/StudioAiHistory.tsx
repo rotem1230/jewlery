@@ -4,7 +4,7 @@ import { mediaUrl } from '@/src/lib/media'
 import { useTranslation, type TranslationKey } from '@/src/i18n'
 import { colors } from '@/src/theme/tokens'
 
-type HistoryJob = Pick<AiGenerationJob, 'id' | 'outputUrl' | 'outputUploadId'> & { reportedAt?: string | null }
+type HistoryJob = Pick<AiGenerationJob, 'id' | 'kind' | 'outputUrl' | 'outputUploadId'> & { reportedAt?: string | null }
 
 type StudioAiHistoryProps = {
   /** The pictures made for the design, newest first. */

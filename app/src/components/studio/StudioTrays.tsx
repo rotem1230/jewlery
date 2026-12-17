@@ -59,6 +59,7 @@ import {
   type StudioSize,
   type StudioStone,
 } from '@/src/lib/studioParams'
+import { colorName } from '@/src/lib/catalogLabels'
 import { stonePhoto } from '@/src/lib/stonePhotos'
 import { useTranslation } from '@/src/i18n'
 import { colors } from '@/src/theme/tokens'
@@ -271,7 +272,7 @@ export function ChainTray({ step, value, advice, onChange, onBeads }: { step: 's
 }
 
 /** The stones' kinds, each with its picture. */
-function StoneKinds({ value, offered = [], onPick, dragFor, title }: { value?: string; offered?: string[]; onPick: (code: string) => void; dragFor?: (code: string) => TileDrag; title?: string }) {
+function StoneKinds({ value, offered = [], onPick, dragFor, onAuto, title }: { value?: string; offered?: string[]; onPick: (code: string) => void; dragFor?: (code: string) => TileDrag; onAuto?: (code: string) => void; title?: string }) {
   const { locale } = useTranslation()
   return (
     <TrayStrip
@@ -283,6 +284,7 @@ function StoneKinds({ value, offered = [], onPick, dragFor, title }: { value?: s
         selected: stone.code === value,
         onPress: () => onPick(stone.code),
         drag: dragFor?.(stone.code),
+        onActivate: onAuto ? () => onAuto(stone.code) : undefined,
       }))}
     />
   )
@@ -373,12 +375,12 @@ export function RowTray({ band, most, offered, onChange }: { band: StudioBand; m
   )
 }
 
-export function StonesTray({ existing, offered, selected, onPick, dragFor }: { existing: readonly ExistingItem[]; offered: string[]; selected?: string; onPick: (stoneCode: string) => void; dragFor: (stoneCode: string) => TileDrag }) {
+export function StonesTray({ existing, offered, selected, onPick, dragFor, onAuto }: { existing: readonly ExistingItem[]; offered: string[]; selected?: string; onPick: (stoneCode: string) => void; dragFor: (stoneCode: string) => TileDrag; onAuto?: (stoneCode: string) => void }) {
   const { t } = useTranslation()
   return (
     <>
       <Existing items={existing} />
-      <StoneKinds title={t('trayAdd')} value={selected} offered={offered} onPick={onPick} dragFor={dragFor} />
+      <StoneKinds title={t('trayAdd')} value={selected} offered={offered} onPick={onPick} dragFor={dragFor} onAuto={onAuto} />
     </>
   )
 }
@@ -393,7 +395,7 @@ export function StoneStepTray({ step, stone, onChange, onNext }: { step: 'color'
         title={t('trayStoneColor')}
         items={allowedColors(stone.stoneCode).flatMap((code) => {
           const color = paletteColor(code)
-          return color ? [{ id: `color-${code}`, label: color.name, swatch: color.hex, selected: code === stone.colorCode, onPress: () => { onChange({ ...stone, colorCode: code }); onNext() } }] : []
+          return color ? [{ id: `color-${code}`, label: colorName(code, locale), swatch: color.hex, selected: code === stone.colorCode, onPress: () => { onChange({ ...stone, colorCode: code }); onNext() } }] : []
         })}
       />
     )
@@ -431,14 +433,14 @@ export function StoneStepTray({ step, stone, onChange, onNext }: { step: 'color'
 
 /** The same steps for a ring's row of small stones. */
 export function RowStoneTray({ step, band, onChange, onNext }: { step: 'color' | 'cut' | 'size'; band: StudioBand; onChange: (next: StudioBand) => void; onNext: () => void }) {
-  const { t } = useTranslation()
+  const { t, locale } = useTranslation()
   if (step === 'color') {
     return (
       <TrayStrip
         title={t('trayStoneColor')}
         items={allowedColors(band.stoneCode).flatMap((code) => {
           const color = paletteColor(code)
-          return color ? [{ id: `color-${code}`, label: color.name, swatch: color.hex, selected: code === band.colorCode, onPress: () => { onChange({ ...band, colorCode: code }); onNext() } }] : []
+          return color ? [{ id: `color-${code}`, label: colorName(code, locale), swatch: color.hex, selected: code === band.colorCode, onPress: () => { onChange({ ...band, colorCode: code }); onNext() } }] : []
         })}
       />
     )

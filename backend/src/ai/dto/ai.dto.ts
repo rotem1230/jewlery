@@ -42,7 +42,7 @@ export class CreateAiInspirationDto {
   @IsIn(AI_JOB_KINDS)
   kind?: AiJobKind;
 
-  @ApiPropertyOptional({ description: 'WORN: the photo of the designer (deleted once the job ends). EDIT: the picture to read. An upload of the caller.' })
+  @ApiPropertyOptional({ description: 'DESIGN: the inspiration picture to work from, if any. WORN: the photo of the designer (deleted once the job ends). EDIT: the picture to read. An upload of the caller.' })
   @IsOptional()
   @IsUUID()
   photoUploadId?: string;

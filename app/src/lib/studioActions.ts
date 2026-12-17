@@ -3,7 +3,7 @@
  * setting or an element where it was let go, copy it, delete it. Pure: each gives the piece after
  * it, or why it cannot be done (the studio says so and changes nothing).
  */
-import { EARRING_ORBIT_MAX_MM, finishOf, type FinishCode } from '@/src/lib/jewelryCatalog.generated'
+import { EARRING_ORBIT_MAX_MM, RING_TOP_DEG, finishOf, type FinishCode } from '@/src/lib/jewelryCatalog.generated'
 import type { TranslationKey } from '@/src/i18n'
 import {
   addElement,
@@ -11,7 +11,6 @@ import {
   addStoneAt,
   centreHeadCode,
   copyStepDeg,
-  duplicateElement,
   earringDrawnPlace,
   earringXY,
   elementHosts,
@@ -85,9 +84,28 @@ export function emptyCentre(piece: StudioPiece): boolean {
  * from the side of a ring, the bottom of a chain, below an earring's centre.
  */
 export function usualDrop(itemType: StudioItemType, piece: StudioPiece, parameters: Parameters, radiusMm: number): Dropped {
-  if (itemType === 'EARRINGS') return { angleDeg: 270, offsetMm: 9 }
+  const earring = itemType === 'EARRINGS'
   const from = itemType === 'RING' ? 130 : 270
-  return { angleDeg: freeAngleDeg(itemType, piece.stones, parameters, radiusMm, from, 0, 5) ?? from, offsetMm: 0 }
+  const offsetMm = earring ? 9 : 0
+  const step = earring ? 35 : Math.max(8, (8 * 180) / (Math.PI * radiusMm))
+  const taken = [
+    ...piece.stones.map((s, i) => shownAngleDeg(itemType, 'STONE', i, s.placement, parameters)),
+    ...piece.elements.flatMap((e, i) => (e.placement.onElement == null ? [shownAngleDeg(itemType, 'ELEMENT', i, e.placement, parameters)] : [])),
+  ]
+  // An earring's centre stone stands at its middle, at no angle.
+  if (earring) taken.shift()
+  return { angleDeg: freeTurn(from, step, taken, (deg) => !earring || !inEar(parameters, earringXY({ angleDeg: deg, offsetMm }).yMm)) ?? from, offsetMm }
+}
+
+const turnBetween = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180)
+
+/** The angle nearest `from`, one side then the other, a step from every one taken and allowed; null: none. */
+function freeTurn(from: number, step: number, taken: number[], allowed: (deg: number) => boolean): number | null {
+  for (let k = 0; k <= 72; k++) {
+    const deg = ((from + (k % 2 ? 5 : -5) * Math.ceil(k / 2)) % 360 + 360) % 360
+    if (allowed(deg) && taken.every((other) => turnBetween(other, deg) >= step - 0.01)) return Math.round(deg * 10) / 10
+  }
+  return null
 }
 
 /** A stone of `stoneCode`, in a setting of its own when it came in one, where the finger let go. */
@@ -123,7 +141,8 @@ export function fillCentre(itemType: StudioItemType, piece: StudioPiece, stoneCo
 
 /** Whether the `index`th stone's setting is the piece's centre one (else it is the stone's own). */
 function atCentre(itemType: StudioItemType, piece: StudioPiece, index: number): boolean {
-  return index === 0 && (itemType !== 'RING' || (piece.setting.headCode !== 'NONE' && piece.setting.headCode !== ''))
+  // A ring saved with no setting chosen draws its first stone in a basket.
+  return index === 0 && (itemType !== 'RING' || piece.setting.headCode !== 'NONE')
 }
 
 /** Another setting round a stone already on the piece. */
@@ -137,6 +156,12 @@ export function headOnStone(itemType: StudioItemType, piece: StudioPiece, index:
 export function centreHead(itemType: StudioItemType, piece: StudioPiece, headCode: string): Outcome {
   // A ring whose first stone stands at the side (no centre setting) has no centre stone yet.
   if (itemType === 'RING' && piece.stones.length > 0 && piece.setting.headCode === 'NONE') {
+    // A stone lying at the top, with no setting of its own: the centre stone, its setting taken away before.
+    const top = piece.stones.findIndex((s) => !s.headCode && s.placement.angleDeg != null && turnBetween(s.placement.angleDeg, RING_TOP_DEG) < 3)
+    if (top >= 0) {
+      const stones = [piece.stones[top], ...piece.stones.filter((_, i) => i !== top)]
+      return { piece: { ...piece, stones, setting: { ...piece.setting, headCode } }, selected: { kind: 'stone', index: 0 } }
+    }
     if (piece.stones.length >= STUDIO_MAX_STONES) return { refused: 'trayNoRoom' }
     const stones = [...addStone(itemType, [], piece.stones[0].stoneCode), ...piece.stones]
     return { piece: { ...piece, stones, setting: { ...piece.setting, headCode } }, selected: { kind: 'stone', index: 0 } }
@@ -147,7 +172,9 @@ export function centreHead(itemType: StudioItemType, piece: StudioPiece, headCod
 /** The centre setting taken away: a ring's stone lies in the band, another piece's goes with it. */
 export function withoutCentreHead(itemType: StudioItemType, piece: StudioPiece): Outcome {
   if (itemType === 'RING' || piece.stones.length === 0) {
-    return { piece: { ...piece, setting: { ...piece.setting, headCode: itemType === 'RING' ? 'NONE' : '' } }, selected: null }
+    // Its stone stays where it stood, at the top unless it was moved.
+    const stones = piece.stones.map((s, i) => (i === 0 && s.placement.angleDeg == null ? { ...s, placement: { ...s.placement, angleDeg: RING_TOP_DEG } } : s))
+    return { piece: { ...piece, stones, setting: { ...piece.setting, headCode: itemType === 'RING' ? 'NONE' : '' } }, selected: null }
   }
   return deleteItem(itemType, piece, { kind: 'stone', index: 0 })
 }
@@ -168,20 +195,32 @@ export function dropElement(
   return { piece: { ...piece, elements: placed }, selected: { kind: 'element', index } }
 }
 
+/**
+ * Whether an earring's item stands at its middle with others round it: gone, the next one would jump
+ * into its place (a stud's stone, else the first element; a drop's stone, and the charm under it).
+ */
+function holdsCentre(piece: StudioPiece, item: ItemRef): boolean {
+  const loose = piece.elements.flatMap((e, i) => (e.placement.onElement == null ? [i] : []))
+  const drop = piece.size.earringStyleCode?.toLowerCase() === 'drop'
+  if (item.kind === 'stone') return item.index === 0 && (piece.stones.length > 1 || (!drop && loose.length > 0))
+  return item.index === loose[0] && loose.length > 1 && (drop || piece.stones.length === 0)
+}
+
 /** The item deleted, what stands on its place kept as it was. */
 export function deleteItem(itemType: StudioItemType, piece: StudioPiece, item: ItemRef): Outcome {
   if (item.kind === 'element') {
     if (!piece.elements[item.index]) return { piece, selected: null }
+    if (itemType === 'EARRINGS' && holdsCentre(piece, item)) return { refused: 'trayCentreLast' }
     return { piece: { ...piece, elements: withoutElement(piece.elements, item.index) }, selected: null }
   }
   if (!piece.stones[item.index]) return { piece, selected: null }
   const stones = piece.stones.filter((_, i) => i !== item.index)
   if (item.index > 0) return { piece: { ...piece, stones }, selected: null }
+  if (itemType === 'EARRINGS' && holdsCentre(piece, item)) return { refused: 'trayCentreLast' }
   if (stones.length === 0) {
     // With its setting: a designer who deletes the stone on the model means what is there.
     return { piece: { ...piece, stones, setting: { ...piece.setting, headCode: itemType === 'RING' ? 'NONE' : '' } }, selected: null }
   }
-  // An earring's first stone is its centre: the next one would jump there.
   if (itemType === 'EARRINGS') return { refused: 'trayCentreLast' }
   const headCode = itemType === 'RING' ? 'NONE' : (stones[0].headCode ?? 'BEZEL')
   return { piece: { ...piece, stones, setting: { ...piece.setting, headCode } }, selected: null }
@@ -230,15 +269,26 @@ export function copyItem(itemType: StudioItemType, piece: StudioPiece, item: Ite
     const source = piece.elements[item.index]
     if (!source || piece.elements.length >= STUDIO_MAX_ELEMENTS) return { refused: 'trayNoRoomElements' }
     const shown = shownAngleDeg(itemType, 'ELEMENT', item.index, source.placement, parameters)
-    const placed = piece.elements.map((e, i) => (i === item.index && e.placement.angleDeg == null ? { ...e, placement: { ...e.placement, angleDeg: shown } } : e))
-    const copied = duplicateElement(placed, item.index, copyStepDeg(source.sizeMm ?? 6, radiusMm))
-    // The source stays as it was; only the copy has a place of its own.
-    return { piece: { ...piece, elements: [...piece.elements, copied[copied.length - 1]] }, selected: { kind: 'element', index: piece.elements.length } }
+    const at = itemType === 'EARRINGS' ? earringDrawnPlace(parameters, 'ELEMENT', item.index) : null
+    const offsetMm = itemType === 'EARRINGS' ? (at?.offsetMm ?? 9) : source.placement.offsetMm
+    const from = at?.angleDeg ?? (itemType === 'EARRINGS' ? 270 : shown)
+    const step = copyStepDeg(source.sizeMm ?? 6, itemType === 'EARRINGS' ? Math.max(offsetMm, 4) : radiusMm)
+    const others = piece.elements.flatMap((e, i) => {
+      if (e.placement.onElement != null) return []
+      const place = itemType === 'EARRINGS' ? earringDrawnPlace(parameters, 'ELEMENT', i) : { angleDeg: shownAngleDeg(itemType, 'ELEMENT', i, e.placement, parameters) }
+      return place ? [place.angleDeg] : []
+    })
+    const allowed = (deg: number) => itemType !== 'EARRINGS' || !inEar(parameters, earringXY({ angleDeg: deg, offsetMm }).yMm)
+    // Round a full piece a copy may lie on another; the designer moves it.
+    const angleDeg = freeTurn(from, step, others, allowed) ?? freeTurn(from, step, [from], allowed)
+    if (angleDeg == null) return { refused: 'trayNoRoomElements' }
+    const copy: StudioElement = { ...source, placement: { angleDeg, offsetMm, rotationDeg: source.placement.rotationDeg } }
+    return { piece: { ...piece, elements: [...piece.elements, copy] }, selected: { kind: 'element', index: piece.elements.length } }
   }
   const source = piece.stones[item.index]
   if (!source || piece.stones.length >= STUDIO_MAX_STONES) return { refused: 'trayNoRoom' }
   const centre = centreHeadCode(itemType, parameters)
-  const own = atCentre(itemType, piece, item.index) ? (centre ?? (piece.setting.headCode || null)) : (source.headCode ?? null)
+  const own = atCentre(itemType, piece, item.index) ? (centre ?? (piece.setting.headCode || (itemType === 'RING' ? null : 'BEZEL'))) : (source.headCode ?? null)
   const headCode = own === 'NONE' ? null : own
   const copy = withHead(source, headCode)
   let placement: StudioPlacement | null

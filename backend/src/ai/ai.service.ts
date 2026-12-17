@@ -243,11 +243,12 @@ export class AiService implements OnModuleDestroy {
       }
       itemCode = design.itemType.code;
       shape = { id: design.id, itemTypeId: design.itemTypeId, parameters: design.parameters, version: design.version };
-      if (kind === 'DESIGN') imageUploadId = await this.ownPicture(design.ownerUserId, (design.parameters as { inspirationUploadId?: unknown } | null)?.inspirationUploadId);
+      // An older app says no kind, and means the design's inspiration picture.
+      if (!dto.kind) imageUploadId = await this.ownPicture(design.ownerUserId, (design.parameters as { inspirationUploadId?: unknown } | null)?.inspirationUploadId);
       // The picture follows what the design is made of (metal, stones, setting…).
       choices = describeChoices(design.parameters, await loadChoiceCatalog(this.prisma));
     }
-    if (kind === 'WORN' || kind === 'EDIT') {
+    if (dto.photoUploadId) {
       imageUploadId = await this.ownPicture(user.id, dto.photoUploadId);
       if (!imageUploadId) throw new NotFoundException({ success: false, message: 'Picture not found' });
     }
@@ -361,14 +362,20 @@ export class AiService implements OnModuleDestroy {
     }
   }
 
-  /** The id, when it is a picture of the owner's the provider can read; anything else is null. */
+  /**
+   * The id, when it is a picture of the owner's the provider can read; anything else is null. Never one
+   * of the designer wearing a design, nor the photo it was made from: those go out only as WORN, each
+   * with its own agreement.
+   */
   private async ownPicture(ownerUserId: string, id: unknown): Promise<string | null> {
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null;
     const upload = await this.prisma.upload.findFirst({
       where: { id, ownerUserId, deletedAt: null, status: 'READY' },
       select: { id: true, mimeType: true },
     });
-    return upload && IMAGE_TYPES.has(upload.mimeType) ? upload.id : null;
+    if (!upload || !IMAGE_TYPES.has(upload.mimeType)) return null;
+    const ofBody = await this.prisma.aiGenerationJob.count({ where: { kind: 'WORN', OR: [{ outputUploadId: id }, { inputUploadId: id }] } });
+    return ofBody ? null : upload.id;
   }
 
   /** The provider's part of a creation. */

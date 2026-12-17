@@ -6,10 +6,9 @@ import { JEWELRY_GEOMETRY_JS } from '@/src/lib/jewelryGeometry.generated'
  * what gets made.
  *
  * Messages (window.__studioSet): { type: 'setDesign', itemType, parameters, ringChartDiameterMm }
- * rebuilds the piece; { type: 'zoom', factor }, { type: 'view', view: 'front' | 'side' | 'top' }
+ * rebuilds the piece; { type: 'view', view: 'front' | 'side' | 'top' }
  * and { type: 'resize', width, height } move the view;
- * { type: 'edit', target: { kind: 'stone' | 'element', index } | null } makes a one-finger drag move
- * that item instead of turning the view. Where the finger lets go is posted back as
+ * a finger on a stone or an element moves it ('grab' below). Where the finger lets go is posted back as
  * 'placement:' + JSON { kind, index, angleDeg, offsetMm } (the angle on the piece and the place
  * across the band, from the shared geometry).
  *
@@ -182,8 +181,6 @@ let anchors = [];
 let stoneAnchors = [];
 /** The last design message: a drop is placed on it with the new element added. */
 let lastDesign = null;
-/** The item a drag places ({ kind, index }), or null: a drag turns the view. */
-let editTarget = null;
 let placing = null;
 let currentSpec = null;
 const raycaster = new THREE.Raycaster();
@@ -350,7 +347,7 @@ function itemAngleDeg(target) {
 }
 /** Places the item (the edit target, or an element picked up) where the finger is (placeHit). */
 function placeAt(p, target, near) {
-  const item = target || editTarget;
+  const item = target;
   const hit = placeHit(p, near);
   if (!hit || !currentSpec || !item) return;
   // The piece may be shown turned (a ring's head on top): placements are in the model's own frame.
@@ -362,7 +359,7 @@ function placeAt(p, target, near) {
   showMarker(hit);
 }
 function finishPlacing(target) {
-  const item = target || editTarget;
+  const item = target;
   marker.visible = false;
   if (placing && item && window.ReactNativeWebView) {
     window.ReactNativeWebView.postMessage('placement:' + JSON.stringify({
@@ -492,7 +489,8 @@ function placeTools() {
   const reach = Math.max(14, Math.hypot(edge.x - s.x, edge.y - s.y));
   const size = viewportSize();
   const x = Math.min(size.w - 84, Math.max(38, s.x - reach * 0.7 - 38));
-  const y = Math.min(size.h - 42, Math.max(4, s.y - reach * 0.7 - 38));
+  // Below the app's own undo / redo.
+  const y = Math.min(size.h - 42, Math.max(56, s.y - reach * 0.7 - 38));
   tools.style.display = 'flex';
   tools.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
 }
@@ -522,11 +520,7 @@ function onDown(e) {
   drag = pos(e);
   tapped = drag;
   grab = null;
-  if (editTarget) {
-    placing = null;
-    dragFrom = itemAngleDeg(editTarget);
-    placeAt(drag);
-  } else if (grabList) {
+  if (grabList) {
     const item = itemAt(drag);
     const movable = item ? (item.kind === 'stone' ? grabList.stones : grabList.elements) : null;
     if (item) grab = { item: item, movable: movable.indexOf(item.index) >= 0, start: drag, moved: false };
@@ -550,7 +544,6 @@ function onMove(e) {
   if (e.buttons !== undefined && e.pointerType === 'mouse' && !(e.buttons & 1)) return;
   var p = pos(e);
   if (tapped && Math.hypot(p.x - tapped.x, p.y - tapped.y) >= GRAB_SLOP) tapped = null;
-  if (editTarget) { drag = p; placeAt(p); return; }
   if (grab) {
     if (!grab.moved && Math.hypot(p.x - grab.start.x, p.y - grab.start.y) < GRAB_SLOP) return;
     if (grab.movable) {
@@ -576,8 +569,7 @@ function onMove(e) {
   applyCamera();
 }
 function onUp() {
-  if (editTarget && drag) finishPlacing();
-  else if (grab && grab.moved) finishPlacing(grab.item);
+  if (grab && grab.moved) finishPlacing(grab.item);
   else if (grab) postSelect(grab.item);
   else if (tapped && drag && grabList && window.ReactNativeWebView) window.ReactNativeWebView.postMessage('select:null');
   tapped = null;
@@ -858,12 +850,6 @@ function setDesign(msg) {
   frame(force);
 }
 
-function zoomBy(factor) {
-  var k = Number(factor);
-  if (!Number.isFinite(k) || k <= 0) return;
-  spherical.radius *= k;
-  applyCamera();
-}
 
 /**
  * Square views of the piece (Y up, a ring's finger hole facing +Z): front (from +Z), side (from
@@ -900,18 +886,11 @@ window.__studioSet = function (msg) {
   wake();
   if (!msg || typeof msg !== 'object') return;
   try {
-    if (msg.type === 'zoom') zoomBy(msg.factor);
-    else if (msg.type === 'view') setView(msg.view);
+    if (msg.type === 'view') setView(msg.view);
     // The panel opening or closing: the zoom, the turn and the pan stay (the client's notes of
     // 7.12, note 1); front / side / top put the turn, the pan and the zoom back.
     else if (msg.type === 'resize') resize(msg.width, msg.height);
     else if (msg.type === 'setDesign') setDesign(msg);
-    else if (msg.type === 'edit') {
-      const target = msg.target;
-      editTarget = target && (target.kind === 'stone' || target.kind === 'element') && Number.isInteger(target.index) ? target : null;
-      placing = null;
-      marker.visible = false;
-    }
     else if (msg.type === 'grab') {
       const ints = function (list) { return Array.isArray(list) ? list.filter(function (i) { return Number.isInteger(i); }) : null; };
       const elements = ints(msg.elements);

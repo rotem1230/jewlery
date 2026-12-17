@@ -3,15 +3,17 @@ import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { finishDesign, getDesign, unlockDesign, updateDesign } from '../src/api/designs'
-import { createInspiration, getAiQuota, waitForAiJob } from '../src/api/ai'
+import { createInspiration, getAiQuota, listAiJobs, waitForAiJob } from '../src/api/ai'
 import { createVisualizationJob, getFeatureFlags } from '../src/api/visualization'
 import { getMyEntitlements } from '../src/api/subscriptions'
 import { deleteUpload, uploadChatFile } from '../src/api/uploads'
+import { StudioAiHistory } from '../src/components/studio/StudioAiHistory'
 import { StudioBar } from '../src/components/studio/StudioBar'
 import { StudioSlider } from '../src/components/studio/StudioSlider'
 import { TrayStrip, type TrayItem } from '../src/components/studio/TrayStrip'
 import { pickTryOnPhoto, takeTryOnPhoto } from '../src/lib/chatAttachments'
 import { pieceFromParameters } from '../src/lib/studioActions'
+import { attachedAiJob, rememberPendingAiJob, takeFinishedAiJob } from '../src/lib/pendingAiJobs'
 import { readLocalDraft, saveLocalDraft } from '../src/lib/studioLocalDraft'
 import type { StudioTabId } from '../src/lib/studioSteps'
 import { DesignStudioScreen } from '../src/screens/designer/DesignStudioScreen'
@@ -250,7 +252,7 @@ describe('the bar and its trays (17.12)', () => {
     expect(tiles(tree)).toEqual([])
     for (const [id, title] of [['shape', 'צורה'], ['stones', 'אבנים'], ['render', 'הדמייה']] as const) {
       await openTab(tree, id)
-      await act(async () => tree.root.findAll((n) => typeof n.props.onHelp === 'function')[0].props.onHelp())
+      await pressId(tree, 'studio-help')
       expect(lastAlert()[0]).toBe(title)
     }
   })
@@ -465,6 +467,7 @@ describe('on the model', () => {
     expect(onModel().stones).toHaveLength(2)
     expect(mockViewer.props.selected).toEqual({ kind: 'stone', index: 1 })
     await act(async () => mockViewer.props.onAction({ action: 'delete', kind: 'stone', index: 1 }))
+    await act(async () => mockViewer.props.onSelect({ kind: 'element', index: 0 }))
     await act(async () => mockViewer.props.onAction({ action: 'delete', kind: 'element', index: 0 }))
     expect(onModel()).toMatchObject({ elements: [], stones: [{ stoneCode: 'RUBY' }] })
     expect(mockViewer.props.selected).toBeNull()
@@ -474,8 +477,10 @@ describe('on the model', () => {
 
   it('copies go on until the round is full, and then it says so', async () => {
     const tree = await renderStudio()
+    await act(async () => mockViewer.props.onSelect({ kind: 'stone', index: 0 }))
     for (let i = 0; i < 40 && !texts(tree).includes(t('trayNoRoom')); i++) {
-      await act(async () => mockViewer.props.onAction({ action: 'duplicate', kind: 'stone', index: 0 }))
+      // The copy is the chosen one, and is copied next.
+      await act(async () => mockViewer.props.onAction({ action: 'duplicate', ...mockViewer.props.selected }))
     }
     expect(texts(tree)).toContain('לא ניתן להוסיף עוד אבנים')
     expect(onModel().stones.length).toBeGreaterThan(8)
@@ -483,6 +488,7 @@ describe('on the model', () => {
 
   it('what cannot be made is not done: the piece stays as it was and the reason is said', async () => {
     const tree = await renderStudio()
+    await act(async () => mockViewer.props.onSelect({ kind: 'stone', index: 0 }))
     await act(async () => mockViewer.props.onAction({ action: 'duplicate', kind: 'stone', index: 0 }))
     const before = onModel()
     // Onto the other stone.
@@ -514,6 +520,7 @@ describe('on the model', () => {
   it('undo and redo step through what the model showed', async () => {
     const tree = await renderStudio()
     const start = onModel()
+    await act(async () => mockViewer.props.onSelect({ kind: 'element', index: 0 }))
     await act(async () => mockViewer.props.onAction({ action: 'delete', kind: 'element', index: 0 }))
     const after = onModel()
     await pressId(tree, 'studio-undo')
@@ -531,6 +538,71 @@ describe('on the model', () => {
     expect(texts(tree)).toContain(t('dzStudioReadOnly'))
     await act(async () => mockViewer.props.onAction({ action: 'delete', kind: 'stone', index: 0 }))
     expect(onModel().stones).toHaveLength(1)
+  })
+})
+
+describe('while something is under way (the review of 17.12)', () => {
+  it('a change made while a save runs stays, and is saved by the next one', async () => {
+    let finish!: () => void
+    ;(updateDesign as jest.Mock).mockImplementationOnce(async (_id: string, body: { version: number; parameters: Record<string, unknown> }) => {
+      await new Promise<void>((resolve) => (finish = resolve))
+      saved = { ...saved, version: body.version + 1, parameters: body.parameters }
+      return saved
+    })
+    const tree = await renderStudio()
+    await openTab(tree, 'finish')
+    await tap(tree, 'finish-MATTE')
+    await confirm(tree)
+    await tap(tree, 'finish-SCRATCHED')
+    await act(async () => {
+      finish()
+      for (let i = 0; i < 5; i++) await settle()
+    })
+    expect(onModel().finish).toBe('SCRATCHED')
+    expect(mockLeave.prevent).toBe(true)
+    await confirm(tree)
+    expect([savedParameters(0).finishCode, savedParameters(1).finishCode]).toEqual(['MATTE', 'SCRATCHED'])
+    expect((updateDesign as jest.Mock).mock.calls[1][1].version).toBe(4)
+  })
+
+  it('a design saved from elsewhere meanwhile is read again, the changes kept, and the next save goes through', async () => {
+    const { ApiError } = jest.requireActual('../src/lib/api') as typeof import('../src/lib/api')
+    ;(updateDesign as jest.Mock).mockImplementationOnce(async () => {
+      saved = { ...saved, version: 9 }
+      throw new ApiError(409, '/designs/design-1', JSON.stringify({ code: 'STALE_VERSION' }))
+    })
+    const tree = await renderStudio()
+    await openTab(tree, 'finish')
+    await tap(tree, 'finish-MATTE')
+    await confirm(tree)
+    expect(lastAlert()[1]).toBe(t('studioStale'))
+    expect(onModel().finish).toBe('MATTE')
+    await confirm(tree)
+    expect((updateDesign as jest.Mock).mock.calls[1][1]).toMatchObject({ version: 9, parameters: { finishCode: 'MATTE' } })
+  })
+
+  it('a second tap on "delete" before the model heard of the first deletes nothing more', async () => {
+    const stones = [60, 90, 120].map((angleDeg) => ({ stoneCode: 'RUBY', cutCode: 'ROUND', sizeMm: 3, headCode: 'BEZEL', placement: { angleDeg } }))
+    saved = { ...saved, parameters: { ...saved.parameters, setting: { headCode: 'NONE' }, stones } }
+    await renderStudio()
+    await act(async () => mockViewer.props.onSelect({ kind: 'stone', index: 1 }))
+    const { onAction } = mockViewer.props
+    await act(async () => {
+      onAction({ action: 'delete', kind: 'stone', index: 1 })
+      onAction({ action: 'delete', kind: 'stone', index: 1 })
+    })
+    expect(onModel().stones.map((stone) => stone.placement.angleDeg)).toEqual([60, 120])
+  })
+
+  it('two answers of the model in one moment are both kept', async () => {
+    saved = { ...saved, parameters: { ...saved.parameters, elements: [40, 200].map((angleDeg) => ({ elementCode: 'HEART', sizeMm: 4, placement: { angleDeg } })) } }
+    await renderStudio()
+    const { onPlacement } = mockViewer.props
+    await act(async () => {
+      onPlacement({ kind: 'element', index: 0, angleDeg: 60, offsetMm: 0 })
+      onPlacement({ kind: 'element', index: 1, angleDeg: 250, offsetMm: 0 })
+    })
+    expect(onModel().elements.map((element) => element.placement.angleDeg)).toEqual([60, 250])
   })
 })
 
@@ -634,7 +706,7 @@ describe('the render tray (17.12)', () => {
     expect(lastAlert()[1]).toContain('8')
     await answer(t('studioAiConfirmCta'))
     expect(savedParameters(0).finishCode).toBe('MATTE')
-    expect(createInspiration).toHaveBeenCalledWith({ designId: 'design-1', prompt: 'טבעת על קטיפה כחולה' })
+    expect(createInspiration).toHaveBeenCalledWith({ designId: 'design-1', prompt: 'טבעת על קטיפה כחולה', kind: 'DESIGN' })
     expect(savedParameters(1).inspirationUploadId).toBe('pic-1')
   })
 
@@ -703,6 +775,52 @@ describe('the render tray (17.12)', () => {
     expect(createVisualizationJob).not.toHaveBeenCalled()
   })
 
+  it('a picture made from the one chosen says which; the design worn is only looked at', async () => {
+    ;(listAiJobs as jest.Mock).mockResolvedValue([
+      { id: 'a', kind: 'DESIGN', outputUploadId: 'pic-a', outputUrl: '/uploads/pic-a/content' },
+      { id: 'w', kind: 'WORN', outputUploadId: 'pic-w', outputUrl: '/uploads/pic-w/content' },
+    ])
+    const tree = await renderStudio()
+    await openTab(tree, 'render')
+    await act(settle)
+    const pick = (i: number) => act(async () => tree.root.findByType(StudioAiHistory).props.onPick(tree.root.findByType(StudioAiHistory).props.jobs[i]))
+    await pick(1)
+    expect(tree.root.findAll((n) => n.props.testID === 'render-prompt')).toHaveLength(0)
+    await pick(0)
+    await pressId(tree, 'render-make')
+    await answer(t('studioAiConfirmCta'))
+    expect(createInspiration).toHaveBeenCalledWith(expect.objectContaining({ kind: 'DESIGN', photoUploadId: 'pic-a' }))
+    ;(listAiJobs as jest.Mock).mockResolvedValue([])
+  })
+
+  it('a creation the designer left before its end is received on the next visit', async () => {
+    const outline = [[[-1, -1], [1, -1], [0, 1]]]
+    ;(takeFinishedAiJob as jest.Mock).mockResolvedValueOnce({ id: 'job-7', kind: 'ELEMENT', status: 'SUCCEEDED', outputUploadId: null, result: { outline } })
+    const tree = await renderStudio()
+    await act(settle)
+    expect(tile(tree, 'personal-0')).toBeTruthy()
+    expect(attachedAiJob).toHaveBeenCalledWith('design-1', 'job-7')
+  })
+
+  it('left while a picture was being made: nothing is saved from the closed screen', async () => {
+    let finish!: (job: object) => void
+    ;(waitForAiJob as jest.Mock).mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    const tree = await renderStudio()
+    await openTab(tree, 'render')
+    await tap(tree, 'render-ai')
+    await type(tree, 'render-prompt', 'טבעת')
+    await pressId(tree, 'render-make')
+    await answer(t('studioAiConfirmCta'))
+    expect(rememberPendingAiJob).toHaveBeenCalledWith('design-1', 'job-1')
+    await act(async () => mounted.splice(0).forEach((open) => open.unmount()))
+    await act(async () => {
+      finish({ id: 'job-1', kind: 'DESIGN', status: 'SUCCEEDED', outputUploadId: 'pic-1', outputUrl: '/x' })
+      await settle()
+    })
+    expect(updateDesign).not.toHaveBeenCalled()
+    expect(attachedAiJob).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['off', async () => ({ phase2_visualization: true })],
     ['not known', async () => Promise.reject(new Error('offline'))],
@@ -739,6 +857,9 @@ describe('the render tray (17.12)', () => {
     await openTab(tree, 'render')
     await tap(tree, 'render-gallery')
     await answer(t('renderGalleryIdea'))
+    // Her inspiration picture stays with the design, for the jeweler.
+    expect(savedParameters().inspirationUploadId).toBe('up-1')
+    ;(updateDesign as jest.Mock).mockClear()
     await pressId(tree, 'render-edit')
     await answer(t('renderEditCta'))
     await answer(t('studioAiConfirmCta'))

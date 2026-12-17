@@ -228,7 +228,8 @@ describe('the 3D model in the elements tab: touching and dropping elements (1.12
     const html = studioViewerHtml({ itemType: 'NECKLACE' })
     expect(html).toContain('placeAt(p, item, true)')
     expect(html).toContain('const hit = placeHit(p, near)')
-    expect(html).toContain('if (editTarget) { drag = p; placeAt(p); return; }')
+    // The zoom buttons and the drag mode of older studios are gone (17.12).
+    expect(html).not.toMatch(/editTarget|zoomBy/)
   })
 })
 
