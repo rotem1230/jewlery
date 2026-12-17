@@ -80,15 +80,20 @@ describe('the settings menu on the profile screen', () => {
   })
   afterEach(() => alert.mockRestore())
 
-  it('shows every item of her list; a screen opens its route, my designs its tab', async () => {
+  it('shows every item of her list; a screen opens its route; the guide asks first, then starts on the home', async () => {
     const tree = await render()
     for (const key of ['settingsProfile', 'settingsRenderBalance', 'settingsPrivacy', 'settingsDeleteAccount', 'settingsAppVersion'] as const) {
       expect(() => menuItem(tree, t(key))).not.toThrow()
     }
     await act(async () => menuItem(tree, t('settingsPrivacy')).props.onPress())
     expect(mockNavigation.navigate).toHaveBeenLastCalledWith('PrivacyCenter')
-    await act(async () => menuItem(tree, t('settingsMyDesigns')).props.onPress())
-    expect(mockNavigation.navigate).toHaveBeenLastCalledWith('MyDesigns')
+    await act(async () => menuItem(tree, t('settingsProfile')).props.onPress())
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith('ProfileDetails')
+    await act(async () => menuItem(tree, t('settingsUserGuide')).props.onPress())
+    const [title, , buttons] = alert.mock.calls[0] as [string, string, Array<{ text: string; onPress?: () => void }>]
+    expect(title).toBe(t('tourOfferTitle'))
+    await act(async () => buttons[1].onPress!())
+    expect(mockNavigation.navigate).toHaveBeenLastCalledWith('Home', { screen: 'HomeMain', initial: false })
     await act(async () => tree.unmount())
   })
 

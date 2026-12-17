@@ -1,5 +1,6 @@
 import type { Metal, SettingItem } from '@/src/types/api'
-import { NECKLACE_STYLES, necklaceStyleForLength } from '@/src/lib/necklaceLengths'
+import { NECKLACE_STYLES } from '@/src/lib/necklaceLengths'
+import { SIZE_WHEELS } from '@/src/lib/sizeWheels'
 import {
   BAND_STONE_SIZES_MM,
   CHAIN_BOTTOM_DEG,
@@ -45,9 +46,9 @@ export const BAND_WIDTH_MAX_MM = 15
 /** One length per PRD necklace style (Choker / Princess / Matinee / Opera). */
 export const NECKLACE_LENGTHS_CM: readonly number[] = NECKLACE_STYLES.map((style) => style.lengthCm)
 
-/** Any length inside a PRD style range (an older saved 42 cm is a Princess). */
+/** Any length the size wheel has (the notes of 17.12: every length, not four styles). */
 export function isNecklaceLength(value: number | undefined): value is number {
-  return necklaceStyleForLength(value) !== null
+  return value != null && value >= SIZE_WHEELS.necklace.min && value <= SIZE_WHEELS.necklace.max
 }
 
 export const WRIST_MIN_CM = 10

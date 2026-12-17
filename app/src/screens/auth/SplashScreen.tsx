@@ -30,11 +30,8 @@ export function SplashScreen({ navigation }: Props) {
         <Button fullWidth onPress={() => navigation.navigate('Login')}>
           {t('login')}
         </Button>
-        <Button fullWidth variant="outline" onPress={() => navigation.navigate('RoleSelect')}>
+        <Button fullWidth variant="outline" onPress={() => navigation.navigate('Signup')}>
           {t('signup')}
-        </Button>
-        <Button fullWidth variant="ghost" onPress={() => navigation.navigate('RoleSelect')}>
-          {t('chooseRole')}
         </Button>
       </View>
     </View>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   Pressable,
   RefreshControl,
@@ -17,9 +18,9 @@ import { HomeHeader } from '@/src/components/home/HomeHeader'
 import { DesignListCard, type DesignBadgeTone } from '@/src/components/designs/DesignListCard'
 import { FilterChip } from '@/src/components/designs/FilterChip'
 import { ErrorState } from '@/src/components/ui/ErrorState'
-import { listDesigns } from '@/src/api/designs'
+import { deleteDesign, duplicateDesign, listDesigns } from '@/src/api/designs'
 import { designPicture } from '@/src/lib/designPicture'
-import { completedByLabel, designDisplayTitle } from '@/src/lib/designActions'
+import { completedByLabel, designActions, designDisplayTitle, designErrorMessage } from '@/src/lib/designActions'
 import {
   appendDesignPage,
   canLoadMoreDesigns,
@@ -34,15 +35,13 @@ import { useTranslation, type TranslationKey } from '@/src/i18n'
 import type { DesignStatus as ApiStatus } from '@/src/types/api'
 import type { MyDesignsStackParamList } from '@/src/navigation/types'
 
-/** `finished`: a draft its designer finished in the studio (the meeting of 7.12). */
-type DesignStatus = 'draft' | 'finished' | 'published' | 'completed' | 'archived'
-/** The tabs; there is no "all" (the meeting of 7.12): the drafts open first. */
+type DesignStatus = 'draft' | 'published' | 'completed' | 'archived'
+/** The tabs, as the client listed them on 17.12: drafts (first), published, completed, archive. */
 type FilterId = DesignStatus
 type Nav = NativeStackNavigationProp<MyDesignsStackParamList, 'DesignsList'>
 
 const STATUS_LABEL: Record<DesignStatus, TranslationKey> = {
   draft: 'statusDraft',
-  finished: 'statusFinished',
   published: 'statusPublished',
   completed: 'statusCompleted',
   archived: 'statusArchived',
@@ -50,24 +49,22 @@ const STATUS_LABEL: Record<DesignStatus, TranslationKey> = {
 
 const STATUS_TONE: Record<DesignStatus, DesignBadgeTone> = {
   draft: 'muted',
-  finished: 'muted',
   published: 'ink',
   completed: 'success',
   archived: 'outline',
 }
 
-/** What each tab asks the server for: the drafts split into finished and still in the works. */
-const FILTER_TO_QUERY: Record<FilterId, { status: ApiStatus; finished?: boolean }> = {
-  draft: { status: 'DRAFT', finished: false },
-  finished: { status: 'DRAFT', finished: true },
+/** What each tab asks the server for. */
+const FILTER_TO_QUERY: Record<FilterId, { status: ApiStatus }> = {
+  draft: { status: 'DRAFT' },
   published: { status: 'PUBLISHED' },
   completed: { status: 'COMPLETED' },
   archived: { status: 'ARCHIVED' },
 }
 
-function uiStatus(item: { status: string; finishedAt?: string | null }): DesignStatus {
+function uiStatus(item: { status: string }): DesignStatus {
   const map: Record<string, DesignStatus> = {
-    DRAFT: item.finishedAt ? 'finished' : 'draft',
+    DRAFT: 'draft',
     PUBLISHED: 'published',
     COMPLETED: 'completed',
     ARCHIVED: 'archived',
@@ -84,7 +81,7 @@ export function MyDesignsScreen() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [loadMoreFailed, setLoadMoreFailed] = useState(false)
   const loadingMoreRef = useRef(false)
-
+  const [busy, setBusy] = useState(false)
 
   // The first page of the tab; each answer carries the tab it belongs to, so a late answer of the
   // previous tab is never shown under the new one.
@@ -121,8 +118,6 @@ export function MyDesignsScreen() {
 
   const visible = pages && pages.key === filter ? pages : null
   const counts = pages?.tabCounts ?? { all: 0, drafts: 0, published: 0, completed: 0, archive: 0 }
-  // The server's `drafts` counts the finished ones too.
-  const finishedCount = counts.finished ?? 0
   const items = visible?.items ?? []
 
   const loadMore = async () => {
@@ -142,14 +137,54 @@ export function MyDesignsScreen() {
     }
   }
 
+  const onDuplicate = async (id: string) => {
+    if (busy) return
+    setBusy(true)
+    try {
+      await duplicateDesign(id)
+      // The copy is a draft: there, whichever tab it was made from.
+      if (filter === 'draft') await refreshRef.current()
+      else setFilter('draft')
+      Alert.alert(t('myDesigns'), t('designDuplicated'))
+    } catch (err) {
+      const message = designErrorMessage(err, 'save', locale)
+      Alert.alert(message.title, message.body)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onDelete = (id: string) => {
+    Alert.alert(t('designDeleteConfirmTitle'), t('designDeleteConfirmBody'), [
+      { text: t('cancel'), style: 'cancel' },
+      {
+        text: t('designDeleteCta'),
+        style: 'destructive',
+        onPress: () => {
+          void (async () => {
+            setBusy(true)
+            try {
+              await deleteDesign(id)
+              await refreshRef.current()
+            } catch (err) {
+              const message = designErrorMessage(err, 'delete', locale)
+              Alert.alert(message.title, message.body)
+            } finally {
+              setBusy(false)
+            }
+          })()
+        },
+      },
+    ])
+  }
+
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     if (!loadMoreFailed && isNearListEnd(event.nativeEvent)) loadMore()
   }
 
   // From the right (Hebrew): drafts first (the meeting of 7.12).
   const filters: Array<{ id: FilterId; labelKey: TranslationKey; count?: number }> = [
-    { id: 'draft', labelKey: 'filterDrafts', count: Math.max(0, counts.drafts - finishedCount) },
-    { id: 'finished', labelKey: 'filterFinished', count: finishedCount },
+    { id: 'draft', labelKey: 'filterDrafts', count: counts.drafts },
     { id: 'published', labelKey: 'filterPublished', count: counts.published },
     { id: 'completed', labelKey: 'filterCompleted', count: counts.completed },
     { id: 'archived', labelKey: 'filterArchive', count: counts.archive },
@@ -206,10 +241,11 @@ export function MyDesignsScreen() {
                 {items.map((item) => {
                   const status = uiStatus(item)
                   const picture = designPicture(item)
+                  const name = designDisplayTitle(item, locale)
                   return (
                     <DesignListCard
                       key={item.id}
-                      title={designDisplayTitle(item, locale)}
+                      title={name}
                       subtitle={item.itemType?.labelHe ?? ''}
                       detail={completedByLabel(item, locale) ?? undefined}
                       statusLabel={t(STATUS_LABEL[status])}
@@ -222,6 +258,11 @@ export function MyDesignsScreen() {
                       image={picture.source}
                       imageResizeMode={picture.resizeMode}
                       onPress={() => navigation.navigate('DesignDetails', { designId: item.id })}
+                      onDelete={item.status === 'DRAFT' && designActions(item).remove ? () => onDelete(item.id) : undefined}
+                      deleteLabel={t('designDeleteA11y').replace('{{name}}', name)}
+                      onDuplicate={() => void onDuplicate(item.id)}
+                      duplicateLabel={t('designDuplicateA11y').replace('{{name}}', name)}
+                      busy={busy}
                     />
                   )
                 })}

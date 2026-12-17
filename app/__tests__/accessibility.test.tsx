@@ -1,6 +1,9 @@
-import { Alert, Text } from 'react-native'
+import { Alert, Image, Text } from 'react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
+import * as Updates from 'expo-updates'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
 import { HomeHeader } from '../src/components/home/HomeHeader'
+import { ScreenTopBar } from '../src/components/layout/ScreenTopBar'
 import { AccessibilityScreen } from '../src/screens/shared/AccessibilityScreen'
 import { setAccessibilityOpener } from '../src/lib/accessibilityLink'
 import { t } from '../src/i18n'
@@ -12,6 +15,8 @@ jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({
 jest.mock('lucide-react-native', () => new Proxy({}, { get: (_target, key) => (key === '__esModule' ? false : () => null) }))
 // Like the other screen tests: navigation mocked with only what screens use (no container ref).
 jest.mock('@react-navigation/native', () => ({ useNavigation: () => ({ goBack: jest.fn(), canGoBack: () => true }) }))
+
+jest.mock('expo-updates', () => ({ reloadAsync: jest.fn(async () => undefined) }))
 
 jest.setTimeout(60_000)
 
@@ -52,6 +57,27 @@ describe('accessibility (notes of 23.11)', () => {
     expect(all).toContain(t('a11yContactTitle'))
     expect(all).toContain('litvak_tzilla@hotmail.com')
   })
+})
+
+describe('the display choices (the notes of 17.12)', () => {
+  it('a larger text and colours for colour blindness are kept, and the app reopens with them', async () => {
+    const tree = await render(<AccessibilityScreen />)
+    const press = (testID: string) => act(async () => tree.root.find((node) => node.props.testID === testID && typeof node.props.onPress === 'function').props.onPress())
+    await press('text-scale-1.3')
+    await press('color-mode-RED_GREEN')
+    await press('a11y-apply')
+    expect(JSON.parse((await AsyncStorage.getItem('@malinvosky/display'))!)).toEqual({ textScale: 1.3, colorMode: 'RED_GREEN' })
+    expect(Updates.reloadAsync).toHaveBeenCalledTimes(1)
+  })
+})
+
+it.each([
+  ['the arched header', () => <HomeHeader onBack={jest.fn()} />],
+  ['the title bar', () => <ScreenTopBar title="x" />],
+])('the MyJewel logo is at the head of every screen: %s', async (_name, header) => {
+  const tree = await render(header())
+  expect(tree.root.findAllByProps({ accessibilityLabel: 'MyJewel' }).length).toBeGreaterThan(0)
+  expect(tree.root.findAllByType(Image)).toHaveLength(1)
 })
 
 describe('help on the way (notes of 23.11)', () => {

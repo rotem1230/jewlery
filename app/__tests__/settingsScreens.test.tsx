@@ -8,9 +8,7 @@ import { RenderBalanceScreen } from '../src/screens/shared/settings/RenderBalanc
 import { NotificationSettingsScreen } from '../src/screens/shared/settings/NotificationSettingsScreen'
 import { LanguageSettingsScreen } from '../src/screens/shared/settings/LanguageSettingsScreen'
 import { UnitSettingsScreen } from '../src/screens/shared/settings/UnitSettingsScreen'
-import { ContactSupportScreen } from '../src/screens/shared/settings/ContactSupportScreen'
 import { PrivacyCenterScreen } from '../src/screens/shared/settings/PrivacyCenterScreen'
-import { UserGuideScreen } from '../src/screens/shared/settings/UserGuideScreen'
 import { AboutScreen } from '../src/screens/shared/settings/AboutScreen'
 
 jest.mock('nativewind/jsx-runtime', () => require('react/jsx-runtime'))
@@ -91,15 +89,6 @@ describe("the settings screens (the client's menu, images §4)", () => {
     expect(updatePreferences).toHaveBeenCalledWith({ preferredSizeStandard: 'US' })
   })
 
-  it('contact: writes to the e-mail the client gave', async () => {
-    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true)
-    const tree = await render(<ContactSupportScreen />)
-    expect(texts(tree)).toContain('litvak_tzilla@hotmail.com')
-    await act(async () => pressable(tree, 'contact-email').props.onPress())
-    expect(open).toHaveBeenCalledWith('mailto:litvak_tzilla@hotmail.com')
-    open.mockRestore()
-  })
-
   it('privacy: what is kept, marketing on or off, the policy, correcting details and deleting the account', async () => {
     ;(getMyData as jest.Mock).mockResolvedValue({
       account: { email: 'a@b.test', firstName: 'Avi', lastName: 'Cohen', phone: null, createdAt: '2026-11-01T10:00:00.000Z' },
@@ -116,11 +105,10 @@ describe("the settings screens (the client's menu, images §4)", () => {
     await act(async () => pressable(tree, 'privacy-policy').props.onPress())
     expect(mockNavigation.navigate).toHaveBeenCalledWith('Terms', { section: 'privacy' })
     await act(async () => pressable(tree, 'privacy-correct').props.onPress())
-    expect(mockNavigation.navigate).toHaveBeenCalledWith('ProfileHome')
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('ProfileDetails')
   })
 
-  it('the guide and about have their texts', async () => {
-    expect(texts(await render(<UserGuideScreen />))).toContain(t('guideStep1Title'))
+  it('about has its text', async () => {
     expect(texts(await render(<AboutScreen />))).toContain(t('aboutBody'))
   })
 })

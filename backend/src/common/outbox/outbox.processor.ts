@@ -1,7 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../database/prisma.service';
 import { sqlTimestamp } from '../../database/sql-time';
+import { MailService } from '../../mail/mail.service';
 import { NotificationsService } from '../../notifications/notifications.service';
 
 /** After this many failed deliveries an event is dead-lettered (deadAt set) and never retried. */
@@ -39,7 +41,33 @@ export class OutboxProcessor {
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
+    private readonly mail: MailService,
+    private readonly config: ConfigService,
   ) {}
+
+  /**
+   * The app's contact form, to the support mailbox. Mailed already, or deleted with its account:
+   * nothing to do. What the person typed goes in the body only, never in a header.
+   */
+  private async mailSupportRequest(id: string | undefined): Promise<void> {
+    const request = id ? await this.prisma.supportRequest.findUnique({ where: { id } }) : null;
+    if (!request || request.mailedAt) {
+      return;
+    }
+    await this.mail.send(
+      this.config.getOrThrow<string>('mail.supportInbox'),
+      `MyJewel – פנייה חדשה (${request.id.slice(0, 8)})`,
+      [
+        `שם: ${request.name}`,
+        `טלפון: ${request.phone}`,
+        `דוא"ל: ${request.email}`,
+        `משתמש רשום: ${request.userId ?? 'לא מחובר'}`,
+        '',
+        request.message,
+      ].join('\n'),
+    );
+    await this.prisma.supportRequest.updateMany({ where: { id: request.id }, data: { mailedAt: new Date() } });
+  }
 
   /**
    * Claims a batch of due events with FOR UPDATE SKIP LOCKED and a lease, so concurrent workers
@@ -155,6 +183,9 @@ export class OutboxProcessor {
         return;
       case 'subscription.cancelled':
         await this.requireProviderCancellation(payload);
+        return;
+      case 'support.requested':
+        await this.mailSupportRequest(asString(payload.supportRequestId));
         return;
       case 'notification.push':
         await this.notify(

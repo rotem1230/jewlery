@@ -23,17 +23,15 @@ async function cardTexts(): Promise<unknown[]> {
   return texts
 }
 
-it('the card says "discover the community collection" right under its subtitle', async () => {
-  expect(t('galleryCommunity')).toBe('גלו את הקולקציה הקהילתית')
-  expect(await cardTexts()).toEqual([t('fullGallery'), t('gallerySubtitle'), t('galleryCommunity'), t('viewCollection')])
+it('the card says "the atelier" and the client\'s sentence under it (17.12)', async () => {
+  expect(await cardTexts()).toEqual(['האטלייה', 'גלו את הקולקציה הקהילתית שלנו המשלבת מסורת עם חדשנות דיגיטלית.', t('viewCollection')])
 })
 
 it('its button says "view the atelier" (the meeting of 7.12, note 3)', () => {
-  expect(t('viewCollection')).toBe('לצפייה באטליה')
+  expect(t('viewCollection')).toBe('לצפייה באטלייה')
 })
 
 it('in English too', () => {
   setLocale('en')
-  expect(t('galleryCommunity')).toBe('Discover our community collection')
   expect(t('viewCollection')).toBe('View the atelier')
 })

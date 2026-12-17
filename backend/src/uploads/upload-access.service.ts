@@ -12,7 +12,7 @@ const SIGNATURE_HEX = /^[a-f0-9]{64}$/;
  *
  * Public (served to anyone): seed showcase assets, avatars of active users, logos / portfolio
  * images of PUBLISHED jeweler profiles, thumbnails and server-rendered preview pictures of
- * PUBLISHED or COMPLETED designs.
+ * PUBLISHED or COMPLETED designs, and an admin's picture on a sponsored banner while it is live.
  * Everything else (chat images and voice notes, selfies, AI / render outputs, drafts) needs a
  * signed URL issued to an authorized caller, or the bearer token of the owner / a conversation
  * participant / an admin.
@@ -70,7 +70,8 @@ export class UploadAccessService {
       return true;
     }
     const owner = upload.ownerUserId;
-    const [avatars, logos, portfolio, thumbnails, designPictures] = await Promise.all([
+    const now = new Date();
+    const [avatars, logos, portfolio, thumbnails, designPictures, banners] = await Promise.all([
       this.prisma.user.count({ where: { id: owner, avatarUploadId: upload.id, deletedAt: null } }),
       this.prisma.jewelerProfile.count({
         where: { userId: owner, logoUploadId: upload.id, publishStatus: ProfilePublishStatus.PUBLISHED },
@@ -97,8 +98,13 @@ export class UploadAccessService {
           OR: designPictureReferences(upload.id),
         },
       }),
+      this.prisma.promotion.count({
+        where: { isActive: true, startAt: { lte: now }, endAt: { gte: now }, meta: { path: ['imageUploadId'], equals: upload.id } },
+      }),
     ]);
-    return avatars + logos + portfolio + thumbnails + designPictures > 0;
+    if (avatars + logos + portfolio + thumbnails + designPictures > 0) return true;
+    // Only a picture an admin uploaded: a banner never opens another person's file.
+    return banners > 0 && (await this.prisma.user.count({ where: { id: owner, roles: { has: UserRole.ADMIN } } })) > 0;
   }
 
   async canRead(upload: Pick<Upload, 'id' | 'ownerUserId'>, user: Pick<User, 'id' | 'roles'>): Promise<boolean> {

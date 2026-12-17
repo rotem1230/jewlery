@@ -105,7 +105,8 @@ describe('an accepted quote, for the designer', () => {
     const tree = await open()
     expect(texts(tree)).toContain('כולל ליטוש ידני ותעודת אבן')
     expect(texts(tree)).toContain(t('quoteNotesTitle'))
-    const [hero] = tree.root.findAllByType(Image)
+    // The first picture is the logo of the header.
+    const [, hero] = tree.root.findAllByType(Image)
     expect(hero.props.source).toEqual({ uri: expect.stringContaining('/uploads/preview-1/content') })
     await act(async () => tree.unmount())
   })

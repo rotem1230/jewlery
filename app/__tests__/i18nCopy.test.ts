@@ -51,13 +51,13 @@ describe('help on the home screen (note 12 of 7.12)', () => {
 
 describe('the collection card on the home screen is the atelier (7.12, in the meeting)', () => {
   it('the card and the home help call it the atelier, in Hebrew and English', () => {
-    expect(t('fullGallery')).toBe('אטליה תכשיטים מלאה')
-    expect(t('helpHomeBody')).toContain('גוללים למטה לאטליה התכשיטים')
+    expect(t('fullGallery')).toBe('האטלייה')
+    expect(t('helpHomeBody')).toContain('גוללים למטה לאטלייה התכשיטים')
     expect(t('helpHomeBody')).not.toContain('גלריית')
     // The home has no recent updates any more (they are in the chats, with the number on the tab).
     expect(t('helpHomeBody')).not.toContain('עדכונים')
     setLocale('en')
-    expect(t('fullGallery')).toBe('Full jewelry atelier')
+    expect(t('fullGallery')).toBe('The Atelier')
     expect(t('helpHomeBody')).toContain('Scroll down for the jewelry atelier')
     expect(t('helpHomeBody')).not.toContain('gallery')
     expect(t('helpHomeBody')).not.toContain('updates')
@@ -66,7 +66,7 @@ describe('the collection card on the home screen is the atelier (7.12, in the me
 
 describe('the atelier, not the marketplace (the meeting of 7.12, notes 11-12)', () => {
   it('the design buttons say "publish to the atelier" and "send to a jeweler"', () => {
-    expect(t('publishMarketplace')).toBe('פרסום לאטליה')
+    expect(t('publishMarketplace')).toBe('פרסום לאטלייה')
     expect(t('orderJewelers')).toBe('העברה לצורף')
     setLocale('en')
     expect(t('publishMarketplace')).toBe('Publish to the atelier')

@@ -117,7 +117,11 @@ export function AtelierScreen() {
 
   return (
     <View style={styles.root}>
-      <HomeHeader backdropColor="#EDF3FA" showLogo={false} />
+      <HomeHeader
+        backdropColor="#EDF3FA"
+        // A designer comes here from the home card (no bar below): the way back is here.
+        onBack={isJeweler ? undefined : () => navigation.getParent()?.navigate('Home' as never)}
+      />
       <ScrollView
         style={styles.flex}
         contentContainerStyle={styles.content}

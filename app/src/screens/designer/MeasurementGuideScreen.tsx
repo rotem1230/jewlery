@@ -17,8 +17,9 @@ import type { HomeStackParamList } from '@/src/navigation/types'
 import ringImage from '../../../assets/images/categories/ring.png'
 import necklaceImage from '../../../assets/images/categories/necklace.png'
 import braceletImage from '../../../assets/images/categories/bracelet.png'
-import neckMeasureImage from '../../../assets/images/categories/neck-measure-guide.png'
-import handsMeasureImage from '../../../assets/images/categories/hands-measure-guide.png'
+import measureRing from '../../../assets/images/categories/measure-ring.jpg'
+import measureNecklace from '../../../assets/images/categories/measure-necklace.jpg'
+import measureBracelet from '../../../assets/images/categories/measure-bracelet.jpg'
 
 type Nav = NativeStackNavigationProp<HomeStackParamList, 'MeasurementGuide'>
 type Route = RouteProp<HomeStackParamList, 'MeasurementGuide'>
@@ -40,6 +41,13 @@ const BODY_KEY: Record<GuideCategory, TranslationKey> = {
   ring: 'guideBodyRing',
   necklace: 'guideBodyNecklace',
   bracelet: 'guideBodyBracelet',
+}
+
+/** The client's measuring drawings (9.12), one per piece, with each one's width to height. */
+const MEASURE_IMAGE: Record<GuideCategory, { source: ImageSourcePropType; ratio: number }> = {
+  ring: { source: measureRing, ratio: 380 / 730 },
+  bracelet: { source: measureBracelet, ratio: 420 / 790 },
+  necklace: { source: measureNecklace, ratio: 575 / 700 },
 }
 
 const BADGE_IMAGE_BY_CATEGORY: Record<GuideCategory, ImageSourcePropType> = {
@@ -89,6 +97,13 @@ export function MeasurementGuideScreen() {
           <Text style={styles.title}>{t(TITLE_KEY[category])}</Text>
 
           <View style={styles.card}>
+            <Image
+              testID="measure-picture"
+              source={MEASURE_IMAGE[category].source}
+              style={[styles.measure, { aspectRatio: MEASURE_IMAGE[category].ratio }]}
+              resizeMode="contain"
+              accessibilityLabel={t(QUESTION_KEY[category])}
+            />
             <View style={styles.questionRow}>
               <View style={styles.questionIcon}>
                 <RulerIcon size={16} />
@@ -122,28 +137,13 @@ export function MeasurementGuideScreen() {
             ) : null}
 
             {category === 'necklace' ? (
-              <>
-                <View style={styles.bulletList}>
-                  {necklaceGuideLines(locale).map((line) => (
-                    <Text key={line} style={styles.bullet}>
-                      {line}
-                    </Text>
-                  ))}
-                </View>
-                <Image
-                  source={neckMeasureImage}
-                  style={styles.neckImage}
-                  resizeMode="contain"
-                />
-              </>
-            ) : null}
-
-            {category === 'bracelet' ? (
-              <Image
-                source={handsMeasureImage}
-                style={styles.handsImage}
-                resizeMode="contain"
-              />
+              <View style={styles.bulletList}>
+                {necklaceGuideLines(locale).map((line) => (
+                  <Text key={line} style={styles.bullet}>
+                    {line}
+                  </Text>
+                ))}
+              </View>
             ) : null}
 
             {category === 'ring' ? (
@@ -254,13 +254,10 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
   },
-  neckImage: {
-    width: '100%',
-    height: 260,
-  },
-  handsImage: {
-    width: '100%',
-    height: 180,
+  measure: {
+    height: 320,
+    maxWidth: '100%',
+    alignSelf: 'center',
   },
   tipBox: {
     width: '100%',

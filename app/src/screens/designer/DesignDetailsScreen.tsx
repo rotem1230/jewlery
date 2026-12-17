@@ -13,17 +13,12 @@ import { ErrorState } from '@/src/components/ui/ErrorState'
 import { PublishSuccessModal } from '@/src/components/ui/PublishSuccessModal'
 import { ChatImageViewer } from '@/src/components/chats/ChatImageViewer'
 import {
-  deleteDesign,
-  duplicateDesign,
   getDesign,
   listDesignQuotes,
-  restoreDesignVersion,
   transitionDesign,
   updateDesign,
 } from '@/src/api/designs'
-import { DesignVersionHistory } from '@/src/components/designs/DesignVersionHistory'
 import { listRegions } from '@/src/api/masterData'
-import { parseApiError } from '@/src/lib/api'
 import { designPicture } from '@/src/lib/designPicture'
 import { viewInAtelierTarget } from '@/src/lib/atelierView'
 import { specsFromDesign } from '@/src/lib/designSpecs'
@@ -98,7 +93,7 @@ export function DesignDetailsScreen() {
   const actions = designActions({ status, completedBy: design?.completedBy })
   const quoteRows = previousQuoteRows(quotesQuery.data ?? [], locale)
   const showQuotes = status !== 'DRAFT' || quoteRows.length > 0
-  const specs = design ? specsFromDesign(design) : []
+  const specs = design ? specsFromDesign(design, { forDesigner: true }) : []
   const picture = designPicture(design)
   const quoteCount = quotesQuery.data ? quoteRows.length : design?.quoteCount ?? 0
   const completedBy = design ? completedByLabel(design, locale) : null
@@ -170,58 +165,6 @@ export function DesignDetailsScreen() {
     } finally {
       setBusy(false)
     }
-  }
-
-  /** An earlier version brought back (QA 02.06): it becomes the design's newest version. */
-  const onRestoreVersion = async (versionNumber: number) => {
-    if (!design) return
-    setBusy(true)
-    try {
-      await restoreDesignVersion(design.id, versionNumber)
-      await refresh()
-    } catch (err) {
-      showError(designErrorMessage(err, 'save', locale))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const onDuplicate = async () => {
-    if (!design) return
-    setBusy(true)
-    try {
-      const copy = await duplicateDesign(design.id)
-      navigation.replace('DesignDetails', { designId: copy.id })
-    } catch (err) {
-      Alert.alert(t('authErrorTitle'), parseApiError(err))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  // Client notes of 25.11: a design started by mistake, or on the wrong piece, can be deleted.
-  const onDelete = () => {
-    if (!design) return
-    Alert.alert(t('designDeleteConfirmTitle'), t('designDeleteConfirmBody'), [
-      { text: t('cancel'), style: 'cancel' },
-      {
-        text: t('designDeleteCta'),
-        style: 'destructive',
-        onPress: () => {
-          void (async () => {
-            setBusy(true)
-            try {
-              await deleteDesign(design.id)
-              navigation.goBack()
-            } catch (err) {
-              showError(designErrorMessage(err, 'delete', locale))
-            } finally {
-              setBusy(false)
-            }
-          })()
-        },
-      },
-    ])
   }
 
   const openStudio = () => {
@@ -371,32 +314,8 @@ export function DesignDetailsScreen() {
                       onPress={() => void runTransition('DRAFT')}
                     />
                   ) : null}
-                  <BrandButton
-                    label={t('designDuplicateCta')}
-                    variant="outline"
-                    flex={false}
-                    disabled={busy}
-                    onPress={() => void onDuplicate()}
-                  />
-                  {actions.remove ? (
-                    <BrandButton
-                      label={t('designDeleteCta')}
-                      variant="outline"
-                      flex={false}
-                      disabled={busy}
-                      onPress={onDelete}
-                    />
-                  ) : null}
                 </View>
               )}
-
-              {/* QA 02.06: the design's versions, an earlier one brought back. */}
-              <DesignVersionHistory
-                versions={design.versions ?? []}
-                currentVersion={design.version}
-                readOnly={!actions.editDetails || busy}
-                onRestore={(versionNumber) => void onRestoreVersion(versionNumber)}
-              />
 
               {showQuotes ? (
                 <View style={styles.quotes}>

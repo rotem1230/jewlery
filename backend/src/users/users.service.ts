@@ -400,6 +400,7 @@ export class UsersService {
         },
       });
       await tx.jewelerOnboardingDraft.deleteMany({ where: { userId } });
+      await tx.supportRequest.deleteMany({ where: { userId } });
       await tx.design.updateMany({ where: { ownerUserId: userId, deletedAt: null }, data: { deletedAt: now } });
       await tx.designRequest.updateMany({
         where: {

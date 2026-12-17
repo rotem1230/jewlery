@@ -91,7 +91,7 @@ export function JewelerProfileScreen() {
 
   return (
     <View style={styles.root}>
-      <HomeHeader backdropColor="#EDF3FA" showLogo />
+      <HomeHeader backdropColor="#EDF3FA" />
 
       <ScrollView
         style={styles.flex}

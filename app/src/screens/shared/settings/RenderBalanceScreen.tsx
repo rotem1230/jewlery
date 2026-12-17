@@ -1,11 +1,15 @@
 import { getAiQuota } from '@/src/api/ai'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
+import { useNavigation } from '@react-navigation/native'
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { useTranslation } from '@/src/i18n'
-import { SettingsBlock, SettingsPage } from './SettingsPage'
+import type { ProfileStackParamList } from '@/src/navigation/types'
+import { SettingsBlock, SettingsLink, SettingsPage } from './SettingsPage'
 
 /** How many AI renders are left (the client's settings menu, images §4: "יתרת רינדורים"). */
 export function RenderBalanceScreen() {
   const { t } = useTranslation()
+  const navigation = useNavigation<NativeStackNavigationProp<ProfileStackParamList>>()
   const quota = useAsyncData((signal) => getAiQuota(signal), { deps: [] })
   const data = quota.data
   const line = !data
@@ -18,6 +22,9 @@ export function RenderBalanceScreen() {
   return (
     <SettingsPage title={t('settingsRenderBalance')}>
       <SettingsBlock title={line} body={t('renderBalanceExplain')} />
+      <SettingsBlock title={t('renderWhatTitle')} body={t('renderWhatBody')} />
+      <SettingsBlock title={t('renderMoreTitle')} body={t('renderMoreBody')} />
+      <SettingsLink testID="render-plans" label={t('renderMoreCta')} onPress={() => navigation.navigate('Pricing')} />
     </SettingsPage>
   )
 }

@@ -69,7 +69,6 @@ export function GalleryCard({ onPress }: GalleryCardProps) {
             <View style={styles.copy}>
               <Text style={styles.title}>{t('fullGallery')}</Text>
               <Text style={styles.subtitle}>{t('gallerySubtitle')}</Text>
-              <Text style={styles.subtitle}>{t('galleryCommunity')}</Text>
             </View>
 
             {/* Background on View — Pressable bg is stripped by NativeWind preflight */}

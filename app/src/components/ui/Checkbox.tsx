@@ -47,6 +47,8 @@ const styles = StyleSheet.create({
     direction: 'ltr',
   },
   label: {
+    // Wraps beside the box, inside the page.
+    flexShrink: 1,
     fontFamily: 'Heebo',
     fontSize: 16,
     lineHeight: 19,

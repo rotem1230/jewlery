@@ -1,6 +1,6 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
-import { getFocusedRouteNameFromRoute } from '@react-navigation/native'
-import { Home, Sparkles, Gem, MessageCircle, User } from 'lucide-react-native'
+import { tabBarStyleOn } from './tabBarVisibility'
+import { Home, Sparkles, Gem, MessageCircle, Settings } from 'lucide-react-native'
 import { TabBar } from '@/src/components/layout/TabBar'
 import { HomeStack } from './HomeStack'
 import { MyDesignsStack } from './MyDesignsStack'
@@ -32,24 +32,22 @@ export function DesignerTabs() {
       <Tab.Screen
         name="Home"
         component={HomeStack}
-        options={({ route }) => {
-          const focused = getFocusedRouteNameFromRoute(route) ?? 'HomeMain'
-          return {
-            title: t('home'),
-            tabBarStyle: focused === 'DesignStudio' ? { display: 'none' } : undefined,
-            tabBarIcon: ({ color, size }) => <Home color={color} size={size} strokeWidth={1.75} />,
-          }
-        }}
+        options={({ route }) => ({
+          title: t('home'),
+          tabBarStyle: tabBarStyleOn(route, ['HomeMain']),
+          tabBarIcon: ({ color, size }) => <Home color={color} size={size} strokeWidth={1.75} />,
+        })}
       />
       <Tab.Screen
         name="MyDesigns"
         component={MyDesignsStack}
-        options={{
+        options={({ route }) => ({
           title: t('myDesigns'),
+          tabBarStyle: tabBarStyleOn(route, ['DesignsList', 'DesignDetails']),
           tabBarIcon: ({ color, size }) => (
             <Sparkles color={color} size={size} strokeWidth={1.75} />
           ),
-        }}
+        })}
       />
       {/* Not in the bar (the meeting of 7.12): the home's atelier card opens it. */}
       <Tab.Screen
@@ -58,6 +56,7 @@ export function DesignerTabs() {
         options={{
           title: t('atelier'),
           tabBarItemStyle: { display: 'none' },
+          tabBarStyle: { display: 'none' },
           tabBarIcon: ({ color, size }) => <Gem color={color} size={size} strokeWidth={1.75} />,
         }}
       />
@@ -65,11 +64,9 @@ export function DesignerTabs() {
         name="Chats"
         component={ChatsStack}
         options={({ route }) => {
-          const focused = getFocusedRouteNameFromRoute(route) ?? 'ChatsList'
-          const hideTab = focused === 'ChatThread' || focused === 'QuoteDetails'
           return {
             title: t('chats'),
-            tabBarStyle: hideTab ? { display: 'none' } : undefined,
+            tabBarStyle: tabBarStyleOn(route, ['ChatsList']),
             tabBarBadge: unread,
             tabBarAccessibilityLabel: unread
               ? `${t('chats')}, ${t('chatsUnreadA11y').replace('{{count}}', unread)}`
@@ -83,10 +80,11 @@ export function DesignerTabs() {
       <Tab.Screen
         name="Profile"
         component={ProfileStack}
-        options={{
-          title: t('profile'),
-          tabBarIcon: ({ color, size }) => <User color={color} size={size} strokeWidth={1.75} />,
-        }}
+        options={({ route }) => ({
+          title: t('settingsTab'),
+          tabBarStyle: tabBarStyleOn(route, ['ProfileHome']),
+          tabBarIcon: ({ color, size }) => <Settings color={color} size={size} strokeWidth={1.75} />,
+        })}
       />
     </Tab.Navigator>
   )

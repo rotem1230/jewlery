@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { Alert, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import Svg, { Circle, Path } from 'react-native-svg'
@@ -10,14 +10,14 @@ import { colors } from '@/src/theme/tokens'
 
 type HomeHeaderProps = {
   backdropColor?: string
-  /** Atelier uses the same arch without the brand logo. */
-  showLogo?: boolean
-  /** Custom center content in the arch bay (e.g. profile avatar). */
-  center?: ReactNode
+  /** In the left corner, where a screen without a way back has room (the home's language button). */
+  start?: ReactNode
   /** Figma wizard header — back chevron overlaid on the arch bay. */
   onBack?: () => void
   /** A "?" that explains how to go on from this screen (the client's notes of 23.11). */
   help?: { title: string; body: string }
+  /** The "?" opens something of its own (the questions page, a measuring picture) instead. */
+  onHelp?: () => void
 }
 
 /** The universal accessibility figure (a person in a circle). */
@@ -43,10 +43,10 @@ function AccessibilityGlyph({ color }: { color: string }) {
  */
 export function HomeHeader({
   backdropColor = '#EFF5FC',
-  showLogo = true,
-  center,
+  start,
   onBack,
   help,
+  onHelp,
 }: HomeHeaderProps) {
   const { t } = useTranslation()
   const insets = useSafeAreaInsets()
@@ -56,7 +56,7 @@ export function HomeHeader({
   // Figma Exclude: h62 with marginBottom -30, then logo/avatar in bay
   const curveHeight = Math.round(62 * scale)
   const pullUp = Math.round(30 * scale)
-  const hasCenter = center != null || showLogo
+  const askHelp = onHelp ?? (help ? () => Alert.alert(help.title, help.body) : undefined)
 
   return (
     <View style={[styles.root, { backgroundColor: backdropColor }]}>
@@ -68,7 +68,7 @@ export function HomeHeader({
           height={curveHeight}
           viewBox="10 0 375 65"
           preserveAspectRatio="none"
-          style={{ marginBottom: hasCenter ? -pullUp : 0 }}
+          style={{ marginBottom: -pullUp }}
         >
           <Path
             d="M385 65C385 37.938 301.053 16 197.5 16C93.9466 16 10 37.938 10 65V0H385V65Z"
@@ -76,18 +76,16 @@ export function HomeHeader({
           />
         </Svg>
 
-        {center != null ? (
-          <View style={styles.logoSlot}>{center}</View>
-        ) : showLogo ? (
-          <View style={styles.logoSlot}>
-            <BrandLogo />
-          </View>
-        ) : null}
+        <View style={styles.logoSlot}>
+          <BrandLogo />
+        </View>
 
         {onBack ? (
           <Pressable onPress={onBack} hitSlop={12} accessibilityRole="button" accessibilityLabel={t('jwBack')} style={styles.backSlot}>
             <ChevronLeft size={24} color={colors.ink} strokeWidth={1.5} />
           </Pressable>
+        ) : start ? (
+          <View style={styles.startSlot}>{start}</View>
         ) : null}
 
         {/* Accessibility on every screen; the screen's own "?" beside it when it has one. */}
@@ -101,9 +99,9 @@ export function HomeHeader({
           >
             <AccessibilityGlyph color={colors.brand} />
           </Pressable>
-          {help ? (
+          {askHelp ? (
             <Pressable
-              onPress={() => Alert.alert(help.title, help.body)}
+              onPress={askHelp}
               hitSlop={10}
               style={styles.cornerBtn}
               accessibilityRole="button"
@@ -138,6 +136,14 @@ const styles = StyleSheet.create({
   backSlot: {
     position: 'absolute',
     left: 24,
+    top: 0,
+    bottom: 0,
+    justifyContent: 'center',
+    zIndex: 3,
+  },
+  startSlot: {
+    position: 'absolute',
+    left: 16,
     top: 0,
     bottom: 0,
     justifyContent: 'center',

@@ -311,3 +311,23 @@ export const renderStatement = (userId: string, signal?: AbortSignal) => apiGet<
 export const giftRenders = (userId: string, amount: number, note?: string) =>
   apiPost<{ ok: true }>(`/admin/users/${encodeURIComponent(userId)}/renders/gift`, { amount, ...(note ? { note } : {}) })
 
+
+// Sponsored banners (the client's notes of 17.12).
+export type AdminBanner = {
+  id: string
+  entityType: 'DESIGN' | 'JEWELER' | 'BANNER'
+  entityId: string
+  placement: string
+  priority: number
+  startAt: string
+  endAt: string
+  isActive: boolean
+  meta: { headline?: string; cta?: string; linkUrl?: string; imageUploadId?: string } | null
+}
+export type AdminBannerPayload = Pick<AdminBanner, 'entityType' | 'entityId' | 'placement' | 'startAt' | 'endAt'> & {
+  source: 'PAID_PLACEMENT' | 'SUBSCRIPTION_PERK'
+  meta: NonNullable<AdminBanner['meta']>
+}
+export const listAdminBanners = (signal?: AbortSignal) => apiGet<AdminBanner[]>('/admin/promotions', { signal })
+export const createAdminBanner = (body: AdminBannerPayload) => apiPost<AdminBanner>('/admin/promotions', body)
+export const setAdminBannerActive = (id: string, isActive: boolean) => apiPatch<AdminBanner>(`/admin/promotions/${encodeURIComponent(id)}`, { isActive })

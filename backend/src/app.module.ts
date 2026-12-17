@@ -1,5 +1,6 @@
 import { BullModule } from '@nestjs/bullmq';
 import { AnalyticsModule } from './analytics/analytics.module';
+import { SupportModule } from './support/support.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
@@ -115,6 +116,7 @@ import { WizardModule } from './wizard/wizard.module';
     AtelierModule,
     AdminModule,
     AnalyticsModule,
+    SupportModule,
     JobsModule,
     HealthModule,
   ],

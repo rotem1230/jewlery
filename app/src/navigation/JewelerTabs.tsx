@@ -1,6 +1,6 @@
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs'
-import { getFocusedRouteNameFromRoute } from '@react-navigation/native'
-import { FileText, Gem, MessageCircle, User } from 'lucide-react-native'
+import { tabBarStyleOn } from './tabBarVisibility'
+import { FileText, Gem, MessageCircle, Settings } from 'lucide-react-native'
 import { TabBar } from '@/src/components/layout/TabBar'
 import { MyOrdersStack } from './MyOrdersStack'
 import { AtelierStack } from './AtelierStack'
@@ -31,28 +31,28 @@ export function JewelerTabs() {
       <Tab.Screen
         name="MyOrders"
         component={MyOrdersStack}
-        options={{
+        options={({ route }) => ({
           title: t('myOrders'),
+          tabBarStyle: tabBarStyleOn(route, ['OrdersList']),
           tabBarIcon: ({ color, size }) => <FileText color={color} size={size} />,
-        }}
+        })}
       />
       <Tab.Screen
         name="Atelier"
         component={AtelierStack}
-        options={{
+        options={({ route }) => ({
           title: t('atelier'),
+          tabBarStyle: tabBarStyleOn(route, ['AtelierList']),
           tabBarIcon: ({ color, size }) => <Gem color={color} size={size} />,
-        }}
+        })}
       />
       <Tab.Screen
         name="Chats"
         component={ChatsStack}
         options={({ route }) => {
-          const focused = getFocusedRouteNameFromRoute(route) ?? 'ChatsList'
-          const hideTab = focused === 'ChatThread' || focused === 'QuoteDetails'
           return {
             title: t('chats'),
-            tabBarStyle: hideTab ? { display: 'none' } : undefined,
+            tabBarStyle: tabBarStyleOn(route, ['ChatsList']),
             tabBarBadge: unread,
             tabBarAccessibilityLabel: unread
               ? `${t('chats')}, ${t('chatsUnreadA11y').replace('{{count}}', unread)}`
@@ -64,10 +64,11 @@ export function JewelerTabs() {
       <Tab.Screen
         name="Profile"
         component={ProfileStack}
-        options={{
-          title: t('profile'),
-          tabBarIcon: ({ color, size }) => <User color={color} size={size} />,
-        }}
+        options={({ route }) => ({
+          title: t('settingsTab'),
+          tabBarStyle: tabBarStyleOn(route, ['BusinessProfileView', 'ProfileHome']),
+          tabBarIcon: ({ color, size }) => <Settings color={color} size={size} />,
+        })}
       />
     </Tab.Navigator>
   )

@@ -27,7 +27,8 @@ import { RenderBalanceScreen } from '../screens/shared/settings/RenderBalanceScr
 import { NotificationSettingsScreen } from '../screens/shared/settings/NotificationSettingsScreen'
 import { LanguageSettingsScreen } from '../screens/shared/settings/LanguageSettingsScreen'
 import { UnitSettingsScreen } from '../screens/shared/settings/UnitSettingsScreen'
-import { UserGuideScreen } from '../screens/shared/settings/UserGuideScreen'
+import { ProfileDetailsScreen } from '../screens/shared/settings/ProfileDetailsScreen'
+import { AdminBannersScreen } from '../screens/admin/AdminBannersScreen'
 import { ContactSupportScreen } from '../screens/shared/settings/ContactSupportScreen'
 import { AboutScreen } from '../screens/shared/settings/AboutScreen'
 import { PrivacyCenterScreen } from '../screens/shared/settings/PrivacyCenterScreen'
@@ -74,7 +75,8 @@ export function ProfileStack() {
       <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} />
       <Stack.Screen name="LanguageSettings" component={LanguageSettingsScreen} />
       <Stack.Screen name="UnitSettings" component={UnitSettingsScreen} />
-      <Stack.Screen name="UserGuide" component={UserGuideScreen} />
+      <Stack.Screen name="ProfileDetails" component={ProfileDetailsScreen} />
+      <Stack.Screen name="AdminBanners" component={AdminBannersScreen} />
       <Stack.Screen name="ContactSupport" component={ContactSupportScreen} />
       <Stack.Screen name="About" component={AboutScreen} />
       <Stack.Screen name="PrivacyCenter" component={PrivacyCenterScreen} />

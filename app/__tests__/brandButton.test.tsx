@@ -11,10 +11,10 @@ describe('button labels', () => {
   it('a long label is never cut off: it shrinks a little, then wraps to a second line', async () => {
     let tree!: ReactTestRenderer
     await act(async () => {
-      tree = renderer.create(<BrandButton label="צפיה בפריט באטליה" hug />)
+      tree = renderer.create(<BrandButton label="צפיה בפריט באטלייה" hug />)
     })
     const label = tree.root.findByType(Text)
-    expect(label.props.children).toBe('צפיה בפריט באטליה')
+    expect(label.props.children).toBe('צפיה בפריט באטלייה')
     expect(label.props.numberOfLines).toBeGreaterThanOrEqual(2)
     expect(label.props.adjustsFontSizeToFit).toBe(true)
     expect(label.props.minimumFontScale).toBeGreaterThanOrEqual(0.75)

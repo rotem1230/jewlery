@@ -1,8 +1,5 @@
 import { useState } from 'react'
-import { Alert } from 'react-native'
-import * as Updates from 'expo-updates'
-import { updatePreferences } from '@/src/api/auth'
-import { storeLocale } from '@/src/lib/appLocale'
+import { switchLanguage } from '@/src/lib/switchLanguage'
 import { useTranslation, type Locale } from '@/src/i18n'
 import { SettingsBlock, SettingsChoice, SettingsPage } from './SettingsPage'
 
@@ -21,15 +18,7 @@ export function LanguageSettingsScreen() {
   const choose = async (code: Locale) => {
     if (code === locale || switching) return
     setSwitching(true)
-    await storeLocale(code)
-    // The account's copy is saved on the way; the app does not wait for the network to restart.
-    void updatePreferences({ locale: code }).catch(() => undefined)
-    try {
-      await Updates.reloadAsync()
-    } catch {
-      Alert.alert(t('settingsLanguage'), t('languageNextStart'))
-      setSwitching(false)
-    }
+    if (!(await switchLanguage(code))) setSwitching(false)
   }
   return (
     <SettingsPage title={t('settingsLanguage')}>

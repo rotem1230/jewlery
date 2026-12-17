@@ -283,7 +283,7 @@ export type AtelierBanner = {
   placement: string
   entityType?: 'DESIGN' | 'JEWELER' | 'BANNER'
   entityId?: string
-  meta?: { headline?: string; cta?: string; imageUploadId?: string } | null
+  meta?: { headline?: string; cta?: string; imageUploadId?: string; linkUrl?: string } | null
   startAt?: string
   endAt?: string
   sponsored?: boolean

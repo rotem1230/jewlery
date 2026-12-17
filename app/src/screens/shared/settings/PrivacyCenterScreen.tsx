@@ -7,7 +7,7 @@ import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { parseApiError } from '@/src/lib/api'
 import { useTranslation } from '@/src/i18n'
 import type { ProfileStackParamList } from '@/src/navigation/types'
-import { SUPPORT_EMAIL } from './ContactSupportScreen'
+import { SUPPORT_EMAIL } from '@/src/config/support'
 import { SettingsBlock, SettingsLink, SettingsPage, SettingsSwitch } from './SettingsPage'
 
 type Nav = NativeStackNavigationProp<ProfileStackParamList>
@@ -66,7 +66,7 @@ export function PrivacyCenterScreen() {
       ) : null}
       <SettingsSwitch label={t('notifyMarketing')} value={marketing ?? false} disabled={marketing === null} onChange={(v) => void changeMarketing(v)} />
       <SettingsLink testID="privacy-policy" label={t('privacyReadPolicy')} onPress={() => navigation.navigate('Terms', { section: 'privacy' })} />
-      <SettingsLink testID="privacy-correct" label={t('privacyCorrect')} onPress={() => navigation.navigate('ProfileHome')} />
+      <SettingsLink testID="privacy-correct" label={t('privacyCorrect')} onPress={() => navigation.navigate('ProfileDetails')} />
       <SettingsBlock title={t('privacyRightsTitle')} body={t('privacyRightsBody')} />
       <SettingsLink
         testID="privacy-email"

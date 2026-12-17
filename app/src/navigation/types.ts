@@ -5,7 +5,6 @@ export type TermsParams = { section?: 'privacy' } | undefined
 
 export type AuthStackParamList = {
   Splash: undefined
-  RoleSelect: undefined
   Login: { role?: 'DESIGNER' | 'JEWELER' } | undefined
   Signup: { role?: 'DESIGNER' | 'JEWELER' } | undefined
   ForgotPassword: undefined
@@ -23,6 +22,8 @@ export type MyDesignsStackParamList = {
 // "בית" throughout — it's reached from the Home hero card, not from My Designs.
 export type HomeStackParamList = {
   HomeMain: undefined
+  /** The questions page, from the home's "?". */
+  Faq: undefined
   CategorySelect: undefined
   SizeSelect: { category: JewelryCategory }
   StyleSelect: { category: JewelryCategory }
@@ -87,7 +88,8 @@ export type ProfileStackParamList = {
   NotificationSettings: undefined
   LanguageSettings: undefined
   UnitSettings: undefined
-  UserGuide: undefined
+  ProfileDetails: undefined
+  AdminBanners: undefined
   ContactSupport: undefined
   About: undefined
   PrivacyCenter: undefined

@@ -50,7 +50,7 @@ function tabBarProps(): BottomTabBarProps {
   ]
   const descriptors = {
     home: { options: { title: 'בית' } },
-    atelier: { options: { title: 'אטליה', tabBarItemStyle: { display: 'none' } } },
+    atelier: { options: { title: 'אטלייה', tabBarItemStyle: { display: 'none' } } },
     chats: { options: { title: "צ'אטים" } },
   }
   return {

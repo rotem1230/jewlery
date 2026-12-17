@@ -60,7 +60,7 @@ export class CreatePromotionDto {
   @IsBoolean()
   isActive?: boolean;
 
-  @ApiPropertyOptional({ description: 'Display metadata: headline, cta, imageUploadId, etc.' })
+  @ApiPropertyOptional({ description: 'What is shown: headline, cta, imageUploadId (an admin upload), linkUrl (https)' })
   @IsOptional()
   meta?: unknown;
 }

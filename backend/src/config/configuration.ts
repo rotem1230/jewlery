@@ -58,6 +58,8 @@ export const configuration = () => {
     mail: {
       from: process.env.MAIL_FROM ?? 'no-reply@mailnvosky.local',
       smtpUrl: process.env.SMTP_URL,
+      /** Where the app's contact form arrives; the client's address unless set. */
+      supportInbox: process.env.SUPPORT_INBOX || 'litvak_tzilla@hotmail.com',
     },
     gemini: {
       /** Google Gemini API key: AI inspiration pictures. Unset: AI inspiration answers 503. */

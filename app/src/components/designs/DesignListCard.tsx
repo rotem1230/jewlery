@@ -1,4 +1,5 @@
 import { Image, type ImageSourcePropType, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
+import { Copy, X } from 'lucide-react-native'
 import { colors, radii } from '@/src/theme/tokens'
 
 export type DesignBadgeTone = 'muted' | 'ink' | 'brand' | 'success' | 'outline'
@@ -16,6 +17,12 @@ type DesignListCardProps = {
   /** `center` draws a small illustration at its own size (a design without a picture). */
   imageResizeMode?: 'cover' | 'center'
   onPress?: () => void
+  /** The small round buttons over the card's top left (the notes of 17.12): a red ✕ deletes a draft, beside it a copy. */
+  onDelete?: () => void
+  deleteLabel?: string
+  onDuplicate?: () => void
+  duplicateLabel?: string
+  busy?: boolean
 }
 
 const TONE_BG: Record<DesignBadgeTone, string> = {
@@ -77,8 +84,14 @@ export function DesignListCard({
   image,
   imageResizeMode = 'cover',
   onPress,
+  onDelete,
+  deleteLabel,
+  onDuplicate,
+  duplicateLabel,
+  busy,
 }: DesignListCardProps) {
   return (
+    <View>
     <Pressable onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>
       <View style={styles.card}>
         <View style={styles.row}>
@@ -107,6 +120,23 @@ export function DesignListCard({
         </View>
       </View>
     </Pressable>
+      <View style={styles.corner} pointerEvents="box-none">
+        {onDelete ? (
+          <Pressable onPress={onDelete} disabled={busy} hitSlop={8} accessibilityRole="button" accessibilityLabel={deleteLabel}>
+            <View style={styles.round}>
+              <X size={16} color="#D92D20" strokeWidth={2.5} />
+            </View>
+          </Pressable>
+        ) : null}
+        {onDuplicate ? (
+          <Pressable onPress={onDuplicate} disabled={busy} hitSlop={8} accessibilityRole="button" accessibilityLabel={duplicateLabel}>
+            <View style={styles.round}>
+              <Copy size={14} color={colors.brand} strokeWidth={2} />
+            </View>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
   )
 }
 
@@ -126,6 +156,18 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 8,
     elevation: 3,
+  },
+  corner: { position: 'absolute', top: 8, left: 8, flexDirection: 'row', gap: 8 },
+  round: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 4,
   },
   row: {
     flexDirection: 'row',

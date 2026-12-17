@@ -5,21 +5,30 @@ import { NavigationContainer } from '@react-navigation/native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { SafeAreaProvider } from 'react-native-safe-area-context'
 import { StoreProvider } from '@/src/store/Provider'
-import { RootNavigator } from '@/src/navigation/RootNavigator'
 import { navigationRef } from '@/src/navigation/navigationRef'
 import { warmUpBackend } from '@/src/lib/api'
 import { setAccessibilityOpener } from '@/src/lib/accessibilityLink'
 import { colors } from '@/src/theme/tokens'
 import { applyStoredLocale } from '@/src/lib/appLocale'
+import { applyStoredDisplaySettings } from '@/src/lib/displaySettings'
 import { analytics } from '@/src/lib/analytics'
 
+/**
+ * The screens, loaded only once the display settings are applied: their styles are made as they are
+ * loaded, in the text size and colours chosen (lib/displaySettings).
+ */
+function Screens() {
+  const { RootNavigator } = require('@/src/navigation/RootNavigator') as typeof import('@/src/navigation/RootNavigator')
+  return <RootNavigator />
+}
+
 export default function App() {
-  // The language chosen in the settings is set before any screen reads its texts.
+  // The language and the display chosen in the settings are set before any screen reads its texts.
   const [localeReady, setLocaleReady] = useState(false)
   useEffect(() => {
     // At most a second: a storage that does not answer leaves the app in Hebrew, not blank.
     const timer = setTimeout(() => setLocaleReady(true), 1000)
-    void applyStoredLocale().finally(() => {
+    void Promise.all([applyStoredLocale(), applyStoredDisplaySettings()]).finally(() => {
       clearTimeout(timer)
       setLocaleReady(true)
     })
@@ -70,7 +79,7 @@ export default function App() {
               if (name) analytics.screen(name)
             }}
           >
-            <View style={{ flex: 1 }}>{localeReady ? <RootNavigator /> : null}</View>
+            <View style={{ flex: 1 }}>{localeReady ? <Screens /> : null}</View>
           </NavigationContainer>
         </StoreProvider>
       </SafeAreaProvider>

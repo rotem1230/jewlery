@@ -5,12 +5,12 @@ import { ScreenTopBar } from '@/src/components/layout/ScreenTopBar'
 import { colors } from '@/src/theme/tokens'
 
 /** A settings screen (the client's settings menu, images §4): its title, back, and its content. */
-export function SettingsPage({ title, children }: { title: string; children: ReactNode }) {
+export function SettingsPage({ title, children, onHelp }: { title: string; children: ReactNode; onHelp?: () => void }) {
   const navigation = useNavigation()
   return (
     <View style={styles.root}>
-      <ScreenTopBar title={title} onBack={() => navigation.goBack()} />
-      <ScrollView style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScreenTopBar title={title} onBack={() => navigation.goBack()} onHelp={onHelp} />
+      <ScrollView style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View style={styles.column}>{children}</View>
       </ScrollView>
     </View>

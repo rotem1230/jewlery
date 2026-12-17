@@ -1,11 +1,11 @@
 /**
- * "My designs" (the meeting of 7.12, notes 6-8): no "start a new design" button, no "all" tab;
- * the tabs from the right: drafts, finished, published, completed, archive; drafts open first.
- * "Finished" are the drafts whose designer tapped "continue to the design details" in the studio.
+ * "My designs" (the meeting of 7.12; the notes of 17.12): no "start a new design" button, no "all"
+ * tab; the tabs from the right: drafts, published, completed, archive; drafts open first. A draft is
+ * deleted by the red ✕ on its card, and any design copied by the button beside it.
  */
-import { Text } from 'react-native'
+import { Alert, Text } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
-import { listDesigns } from '../src/api/designs'
+import { deleteDesign, duplicateDesign, listDesigns } from '../src/api/designs'
 import { MyDesignsScreen } from '../src/screens/designer/MyDesignsScreen'
 import { t } from '../src/i18n'
 
@@ -41,10 +41,11 @@ const FINISHED_RING = {
 }
 
 jest.mock('../src/api/designs', () => ({
-  listDesigns: jest.fn(async (params: { finished?: boolean }) => ({
-    items: params.finished ? [FINISHED_RING] : [],
-    pagination: { page: 1, pageSize: 20, total: params.finished ? 1 : 0, totalPages: 1 },
-    // `drafts` counts every draft, the finished one too.
+  deleteDesign: jest.fn(async () => ({ id: 'design-2', deleted: true })),
+  duplicateDesign: jest.fn(async () => ({ id: 'design-9' })),
+  listDesigns: jest.fn(async (params: { status: string }) => ({
+    items: params.status === 'DRAFT' ? [FINISHED_RING] : params.status === 'PUBLISHED' ? [{ ...FINISHED_RING, id: 'design-3', title: 'Listed ring', status: 'PUBLISHED' }] : [],
+    pagination: { page: 1, pageSize: 20, total: 1, totalPages: 1 },
     tabCounts: { all: 6, drafts: 3, finished: 1, published: 1, completed: 1, archive: 1 },
   })),
 }))
@@ -72,12 +73,11 @@ function chip(tree: ReactTestRenderer, label: string) {
   return tree.root.find((node) => typeof node.props.onPress === 'function' && node.findAll((n) => n.props.children === label).length > 0)
 }
 
-it('the tabs, from the right: drafts, finished, published, completed, archive; no "all"', async () => {
+it('the tabs, from the right: drafts (every one), published, completed, archive; no "all"', async () => {
   const tree = await render()
   const chips = texts(tree).filter((text) => typeof text === 'string' && /\(\d+\)$/.test(text))
   expect(chips).toEqual([
-    `${t('filterDrafts')} (2)`,
-    `${t('filterFinished')} (1)`,
+    `${t('filterDrafts')} (3)`,
     `${t('filterPublished')} (1)`,
     `${t('filterCompleted')} (1)`,
     `${t('filterArchive')} (1)`,
@@ -85,19 +85,33 @@ it('the tabs, from the right: drafts, finished, published, completed, archive; n
   expect(texts(tree)).not.toContain(`${t('filterAll')} (6)`)
 })
 
-it('opens on the drafts still in the works', async () => {
+it('opens on the drafts', async () => {
   await render()
-  expect(listDesigns).toHaveBeenCalledWith({ status: 'DRAFT', finished: false, page: 1 }, expect.anything())
+  expect(listDesigns).toHaveBeenCalledWith({ status: 'DRAFT', page: 1 }, expect.anything())
 })
 
-it('"jewelry I finished" lists the finished drafts, marked finished', async () => {
+const button = (tree: ReactTestRenderer, label: string) => tree.root.find((node) => node.props.accessibilityLabel === label && typeof node.props.onPress === 'function')
+
+it('the red ✕ on a draft asks first, then deletes it', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
   const tree = await render()
-  await act(async () => chip(tree, `${t('filterFinished')} (1)`).props.onPress())
-  expect(listDesigns).toHaveBeenLastCalledWith({ status: 'DRAFT', finished: true, page: 1 }, expect.anything())
-  expect(texts(tree)).toContain('Finished ring')
-  // The badge isolates its label (bidi marks round it).
-  const badges = texts(tree).map((text) => (typeof text === 'string' ? text.replace(/[⁦-⁩]/g, '') : text))
-  expect(badges).toContain(t('statusFinished'))
+  await act(async () => button(tree, t('designDeleteA11y').replace('{{name}}', 'Finished ring')).props.onPress())
+  expect(deleteDesign).not.toHaveBeenCalled()
+  const buttons = alert.mock.calls[0][2] as Array<{ style?: string; onPress?: () => void }>
+  await act(async () => buttons.find((b) => b.style === 'destructive')!.onPress!())
+  expect(deleteDesign).toHaveBeenCalledWith('design-2')
+  alert.mockRestore()
+})
+
+it('a published design has a copy button and no ✕; the copy is in the drafts', async () => {
+  const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
+  const tree = await render()
+  await act(async () => chip(tree, `${t('filterPublished')} (1)`).props.onPress())
+  expect(tree.root.findAll((node) => node.props.accessibilityLabel === t('designDeleteA11y').replace('{{name}}', 'Listed ring'))).toHaveLength(0)
+  await act(async () => button(tree, t('designDuplicateA11y').replace('{{name}}', 'Listed ring')).props.onPress())
+  expect(duplicateDesign).toHaveBeenCalledWith('design-3')
+  expect(listDesigns).toHaveBeenLastCalledWith({ status: 'DRAFT', page: 1 }, expect.anything())
+  alert.mockRestore()
 })
 
 it('the other tabs ask by status alone', async () => {

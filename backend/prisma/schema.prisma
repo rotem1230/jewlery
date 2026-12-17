@@ -353,6 +353,23 @@ model AnalyticsEvent {
   @@map("analytics_events")
 }
 
+/// A request sent from the app's contact form (the client's notes of 17.12); mailed to the support
+/// mailbox by the outbox. Deleted with the account that sent it.
+model SupportRequest {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String?   @db.Uuid
+  name      String
+  phone     String
+  email     String
+  message   String
+  mailedAt  DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([createdAt])
+  @@map("support_requests")
+}
+
 /// A participant's report of a conversation (the client's QA 05.08, message 09.44), for support to review.
 model ChatReport {
   id             String    @id @default(uuid()) @db.Uuid

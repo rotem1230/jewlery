@@ -237,10 +237,14 @@ function elementTextOf(element: Record<string, unknown>, hostName: (index: numbe
   return place ? `${name}, ${place}` : name
 }
 
-export function specsFromDesign(design: DesignDetail): SpecRow[] {
+/** `forDesigner`: without the design's number, version and date, which the client took off her users' screen (17.12). */
+export function specsFromDesign(design: DesignDetail, options: { forDesigner?: boolean } = {}): SpecRow[] {
   const itemLabel = design.itemType?.labelHe ?? design.itemType?.code ?? null
   // The client's spec card (images, §5): the design's number, version and the day it was made first.
-  const rows: SpecRow[] = [...identityRows(design), ...specsFromParameters(design.parameters, itemLabel, design.itemType?.code ?? null)]
+  const rows: SpecRow[] = [
+    ...(options.forDesigner ? [] : identityRows(design)),
+    ...specsFromParameters(design.parameters, itemLabel, design.itemType?.code ?? null),
+  ]
   const weight = design.metalWeightEstimateG
   if (typeof weight === 'number' && weight > 0) {
     const at = rows.findIndex((row) => row.label === 'מתכת')

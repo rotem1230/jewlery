@@ -3,6 +3,8 @@ import { useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { HomeHeader } from '@/src/components/home/HomeHeader'
 import { CheckerBackdrop } from '@/src/components/home/CheckerBackdrop'
+import { GuideBubble } from '@/src/components/GuideBubble'
+import { guideDone } from '@/src/lib/guide'
 import { colors } from '@/src/theme/tokens'
 import { useTranslation, type TranslationKey } from '@/src/i18n'
 import type { HomeStackParamList, JewelryCategory } from '@/src/navigation/types'
@@ -39,6 +41,7 @@ export function CategorySelectScreen() {
     <View style={styles.root}>
       <CheckerBackdrop />
       <HomeHeader onBack={() => navigation.goBack()} help={{ title: t('helpCategoryTitle'), body: t('helpCategoryBody') }} />
+      <GuideBubble steps={['category']} />
       <View style={styles.content}>
         <View style={styles.column}>
           <View style={styles.headingBlock}>
@@ -50,11 +53,11 @@ export function CategorySelectScreen() {
             {CATEGORIES.map(({ id, labelKey, captionKey, image }) => (
               <View key={id} style={styles.cardSlot}>
                 <TouchableOpacity
-                  onPress={() =>
-                    id === 'earrings'
-                      ? navigation.navigate('StyleSelect', { category: id })
-                      : navigation.navigate('SizeSelect', { category: id })
-                  }
+                  onPress={() => {
+                    if (id === 'ring') guideDone('category')
+                    if (id === 'earrings') navigation.navigate('StyleSelect', { category: id })
+                    else navigation.navigate('SizeSelect', { category: id })
+                  }}
                   activeOpacity={0.85}
                   style={styles.card}
                   accessibilityRole="button"

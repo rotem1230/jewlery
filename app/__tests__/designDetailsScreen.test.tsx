@@ -157,7 +157,7 @@ describe('the buttons of a draft (the meeting of 7.12, notes 10-12)', () => {
     const shown = texts(tree)
     expect(shown).toContain('עריכת העיצוב')
     expect(shown).not.toContain('עריכה בסטודיו')
-    expect(shown).toContain('פרסום לאטליה')
+    expect(shown).toContain('פרסום לאטלייה')
     expect(shown).toContain('העברה לצורף')
     await act(async () => pressTarget(tree, 'עריכת העיצוב').props.onPress())
     expect(mockTabNavigate).toHaveBeenCalledWith('Home', { screen: 'DesignStudio', initial: false, params: { designId: 'design-1' } })
@@ -191,7 +191,7 @@ describe('publishing asks for the gallery licence each time (QA 03.01, message 0
     await act(async () => {
       tree = renderer.create(<DesignDetailsScreen />)
     })
-    await act(async () => pressTarget(tree, 'פרסום לאטליה').props.onPress())
+    await act(async () => pressTarget(tree, 'פרסום לאטלייה').props.onPress())
     // The region sheet: "no preference".
     await act(async () => {
       pressTarget(tree, 'ללא העדפת אזור').props.onPress()
@@ -216,28 +216,3 @@ describe('publishing asks for the gallery licence each time (QA 03.01, message 0
   })
 })
 
-describe('the version history (QA 02.06)', () => {
-  it('lists the versions under the actions, and brings an earlier one back once confirmed', async () => {
-    const versions = [
-      { id: 'v2', versionNumber: 2, status: 'DRAFT', createdAt: '2026-12-10T09:00:00.000Z' },
-      { id: 'v1', versionNumber: 1, status: 'DRAFT', createdAt: '2026-12-09T09:00:00.000Z' },
-    ]
-    ;(getDesign as jest.Mock).mockResolvedValue({ ...design({ metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K' } }, 2), versions })
-    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
-    let tree!: ReactTestRenderer
-    await act(async () => {
-      tree = renderer.create(<DesignDetailsScreen />)
-    })
-    expect(texts(tree)).toContain(t('designVersionHistoryTitle'))
-    await act(async () => tree.root.findAll((n) => n.props.testID === 'restore-1' && n.props.onPress)[0].props.onPress())
-    const buttons = alert.mock.calls[0][2] as Array<{ text: string; onPress?: () => void }>
-    await act(async () => {
-      buttons.find((b) => b.text === t('designVersionRestoreCta'))!.onPress!()
-      await new Promise<void>((r) => setTimeout(() => r(), 0))
-    })
-    expect(restoreDesignVersion).toHaveBeenCalledWith('design-1', 1)
-    expect((getDesign as jest.Mock).mock.calls.length).toBeGreaterThan(1)
-    alert.mockRestore()
-    await act(async () => tree.unmount())
-  })
-})

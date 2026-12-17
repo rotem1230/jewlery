@@ -130,7 +130,9 @@ describe('necklace lengths (PRD 5.4)', () => {
     expect(NECKLACE_LENGTHS_CM).toEqual(NECKLACE_STYLES.map((style) => style.lengthCm))
     expect(necklaceStyleForLength(42)?.code).toBe('PRINCESS')
     expect(isNecklaceLength(42)).toBe(true)
-    expect(isNecklaceLength(55)).toBe(false)
+    // 17.12: any length of the wheel, 50–60 cm too.
+    expect(isNecklaceLength(55)).toBe(true)
+    expect(isNecklaceLength(20)).toBe(false)
     expect(isNecklaceLength(undefined)).toBe(false)
   })
 })

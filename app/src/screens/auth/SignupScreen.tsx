@@ -34,7 +34,8 @@ type FieldErrors = {
 
 export function SignupScreen({ navigation, route }: Props) {
   const { t } = useTranslation()
-  const role = route.params?.role ?? 'DESIGNER'
+  // Who signs up is chosen here (the notes of 17.12): it decides what the app shows after.
+  const [role, setRole] = useState<'DESIGNER' | 'JEWELER'>(route.params?.role ?? 'DESIGNER')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
@@ -144,6 +145,24 @@ export function SignupScreen({ navigation, route }: Props) {
       top={
         <View style={styles.top}>
           <Text style={styles.title}>{t('signupSubtitle')}</Text>
+          <View style={styles.roles} accessibilityRole="radiogroup">
+            {(['DESIGNER', 'JEWELER'] as const).map((option) => (
+              <Pressable
+                key={option}
+                testID={`role-${option}`}
+                onPress={() => setRole(option)}
+                style={styles.roleSlot}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: role === option }}
+              >
+                <View style={[styles.role, role === option && styles.roleOn]}>
+                  <Text style={[styles.roleLabel, role === option && styles.roleLabelOn]}>
+                    {t(option === 'DESIGNER' ? 'enterAsDesigner' : 'enterAsJeweler')}
+                  </Text>
+                </View>
+              </Pressable>
+            ))}
+          </View>
           <View style={styles.fields}>
             <Field
               label={t('email')}
@@ -276,6 +295,20 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
     color: colors.navy,
   },
+  roles: { width: '100%', flexDirection: 'row-reverse', gap: 12 },
+  roleSlot: { flex: 1 },
+  role: {
+    height: 44,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.brand,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  roleOn: { backgroundColor: colors.brand },
+  roleLabel: { fontFamily: 'Heebo', fontSize: 15, fontWeight: '500', color: colors.brand },
+  roleLabelOn: { color: '#FFFFFF' },
   fields: {
     width: '100%',
     gap: 24,

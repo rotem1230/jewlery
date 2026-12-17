@@ -1,5 +1,5 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { Prisma, Promotion, PromotionEntityType } from '@prisma/client';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma, Promotion, PromotionEntityType, UserRole } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
 import { toJsonValue } from '../audit/json.util';
 import { AppConfigService } from '../cms/app-config.service';
@@ -8,9 +8,23 @@ import { CreatePromotionDto, UpdatePromotionDto } from './dto/promotion.dto';
 
 export type RankingWeights = { organicWeight: number; sponsoredWeight: number };
 export type PromotionCaps = { maxSponsoredPerPage: number; maxSponsoredRatio: number };
-export type SponsoredFeedItem = Promotion & { sponsored: true };
+/** What the public sees of a promotion: never its budget or where it came from. */
+const PUBLIC_PROMOTION_SELECT = {
+  id: true,
+  placement: true,
+  entityType: true,
+  entityId: true,
+  meta: true,
+  startAt: true,
+  endAt: true,
+} satisfies Prisma.PromotionSelect;
+
+export type SponsoredFeedItem = Prisma.PromotionGetPayload<{ select: typeof PUBLIC_PROMOTION_SELECT }> & { sponsored: true };
 export type BlendedResult = { id: string; sponsored: boolean };
 
+/** Banners one placement shows at most. */
+const FEED_LIMIT = 20;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const DEFAULT_RANKING_WEIGHTS: RankingWeights = { organicWeight: 1, sponsoredWeight: 1.5 };
 const DEFAULT_PROMOTION_CAPS: PromotionCaps = { maxSponsoredPerPage: 3, maxSponsoredRatio: 0.34 };
 
@@ -38,7 +52,13 @@ export class PromotionsService {
 
   /** Public feed: every returned item is sponsored by definition, so `sponsored: true` is always attached. */
   async feed(placement: string): Promise<SponsoredFeedItem[]> {
-    const promotions = await this.activeForPlacement(placement);
+    const now = new Date();
+    const promotions = await this.prisma.promotion.findMany({
+      where: { placement, isActive: true, startAt: { lte: now }, endAt: { gte: now } },
+      orderBy: [{ priority: 'desc' }, { createdAt: 'desc' }],
+      take: FEED_LIMIT,
+      select: PUBLIC_PROMOTION_SELECT,
+    });
     return promotions.map((promotion) => ({ ...promotion, sponsored: true as const }));
   }
 
@@ -143,7 +163,34 @@ export class PromotionsService {
     return promotion;
   }
 
+  /**
+   * What a promotion shows: its picture is an admin's own upload (a live banner opens it to
+   * everyone), its link is https, and a banner shows something.
+   */
+  private async checkShown(entityType: PromotionEntityType, meta: unknown, startAt: Date, endAt: Date): Promise<void> {
+    const refuse = (message: string) => {
+      throw new BadRequestException({ success: false, message, code: 'PROMOTION_INVALID' });
+    };
+    if (endAt <= startAt) refuse('endAt must be after startAt');
+    const shown = meta && typeof meta === 'object' && !Array.isArray(meta) ? (meta as Record<string, unknown>) : {};
+    const text = (key: string) => (typeof shown[key] === 'string' ? (shown[key] as string).trim() : '');
+    if (text('headline').length > 120 || text('cta').length > 40) refuse('headline or cta is too long');
+    if (shown.linkUrl !== undefined && !(URL.canParse(text('linkUrl')) && new URL(text('linkUrl')).protocol === 'https:')) {
+      refuse('meta.linkUrl must be an https address');
+    }
+    if (shown.imageUploadId !== undefined) {
+      const id = text('imageUploadId');
+      const upload = UUID.test(id)
+        ? await this.prisma.upload.findFirst({ where: { id, owner: { roles: { has: UserRole.ADMIN } } }, select: { id: true } })
+        : null;
+      if (!upload) refuse("meta.imageUploadId must be an admin's own upload");
+    } else if (entityType === PromotionEntityType.BANNER && !text('headline')) {
+      refuse('A banner needs a headline or a picture');
+    }
+  }
+
   async adminCreate(dto: CreatePromotionDto, actorUserId?: string): Promise<Promotion> {
+    await this.checkShown(dto.entityType, dto.meta, new Date(dto.startAt), new Date(dto.endAt));
     const promotion = await this.prisma.promotion.create({
       data: {
         entityType: dto.entityType,
@@ -172,6 +219,15 @@ export class PromotionsService {
 
   async adminUpdate(id: string, dto: UpdatePromotionDto, actorUserId?: string): Promise<Promotion> {
     const existing = await this.getOrThrow(id);
+    // Switching off an older promotion never waits for it to be put right first.
+    if (dto.meta !== undefined || dto.startAt !== undefined || dto.endAt !== undefined || dto.entityType !== undefined) {
+      await this.checkShown(
+        dto.entityType ?? existing.entityType,
+        dto.meta ?? existing.meta,
+        dto.startAt ? new Date(dto.startAt) : existing.startAt,
+        dto.endAt ? new Date(dto.endAt) : existing.endAt,
+      );
+    }
 
     const promotion = await this.prisma.promotion.update({
       where: { id },

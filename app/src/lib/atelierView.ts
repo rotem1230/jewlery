@@ -36,6 +36,8 @@ export type BannerView = {
   headline: string | null
   cta: string | null
   imageUploadId: string | null
+  /** Where a banner of its own leads: an https address, or null. */
+  linkUrl: string | null
   /** Paid placements are always marked as such (PRD), whatever the payload carries. */
   sponsored: true
   target: BannerTarget | null
@@ -43,6 +45,12 @@ export type BannerView = {
 
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null
+}
+
+/** Only https opens from a banner (the server checks it too). */
+function httpsLink(value: unknown): string | null {
+  const link = text(value)
+  return link && /^https:\/\/[^\s]+$/i.test(link) ? link : null
 }
 
 /** The banners worth showing: each has a headline or a picture, and always the sponsored tag. */
@@ -57,7 +65,7 @@ export function bannerViews(banners: AtelierBanner[] | null | undefined): Banner
         : banner.entityId && banner.entityType === 'JEWELER'
           ? { kind: 'jeweler', id: banner.entityId }
           : null
-    return [{ id: banner.id, headline, cta: text(banner.meta?.cta), imageUploadId, sponsored: true as const, target }]
+    return [{ id: banner.id, headline, cta: text(banner.meta?.cta), imageUploadId, linkUrl: httpsLink(banner.meta?.linkUrl), sponsored: true as const, target }]
   })
 }
 

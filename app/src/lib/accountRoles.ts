@@ -28,40 +28,36 @@ type NoParamProfileRoute = {
 }[keyof ProfileStackParamList]
 
 /** What a menu item does when it is not a screen of the profile stack. */
-export type ProfileMenuAction = 'profile' | 'shareApp' | 'rateUs' | 'appVersion' | 'deleteAccount'
+export type ProfileMenuAction = 'guide' | 'shareApp' | 'rateUs' | 'appVersion' | 'deleteAccount'
 
 export type ProfileMenuItem = {
   id: string
   labelKey: TranslationKey
   /** A screen of the profile stack. */
   route?: NoParamProfileRoute
-  /** A tab of the designer's app. */
-  tab?: 'MyDesigns'
   action?: ProfileMenuAction
   /** Shown in red (deleting the account). */
   danger?: boolean
 }
 
 /**
- * The settings menu, in the order of the client's list (images §4): the profile, the designer's
- * designs, the subscription, the designer's AI renders left, notifications, language, units, the
- * guide, questions, contact, about, privacy, terms, sharing and rating the app, its version, and
- * deleting the account (in red). Favourites are not built yet. An admin's account begins with the
- * admin screens; a jeweler's has no designs or renders of a designer.
+ * The settings menu, in the order of the client's list (images §4, as changed on 17.12: the designs
+ * are in the bar below, the questions behind the "?"): the profile, the subscription, the designer's
+ * AI renders left, notifications, language, units, the guided tour, contact, about, privacy, terms,
+ * sharing and rating the app, its version, and deleting the account (in red). An admin's account
+ * begins with the admin screens; a jeweler's has no renders or tour of a designer.
  */
 export function profileMenuItems(activeRole: UserRole | undefined, roles: readonly UserRole[] = []): ProfileMenuItem[] {
   const designer = activeRole !== 'JEWELER'
   const admin: ProfileMenuItem[] = roles.includes('ADMIN') ? [{ id: 'admin', labelKey: 'profileAdmin', route: 'AdminHome' }] : []
   const items: Array<ProfileMenuItem | null> = [
-    { id: 'profile', labelKey: 'settingsProfile', action: 'profile' },
-    designer ? { id: 'myDesigns', labelKey: 'settingsMyDesigns', tab: 'MyDesigns' } : null,
+    { id: 'profile', labelKey: 'settingsProfile', route: 'ProfileDetails' },
     { id: 'subscription', labelKey: 'settingsSubscription', route: 'Pricing' },
     designer ? { id: 'renderBalance', labelKey: 'settingsRenderBalance', route: 'RenderBalance' } : null,
     { id: 'notifications', labelKey: 'settingsNotifications', route: 'NotificationSettings' },
     { id: 'language', labelKey: 'settingsLanguage', route: 'LanguageSettings' },
     { id: 'units', labelKey: 'settingsUnits', route: 'UnitSettings' },
-    { id: 'userGuide', labelKey: 'settingsUserGuide', route: 'UserGuide' },
-    { id: 'faq', labelKey: 'profileFaq', route: 'Faq' },
+    designer ? { id: 'userGuide', labelKey: 'settingsUserGuide', action: 'guide' } : null,
     { id: 'contact', labelKey: 'settingsContact', route: 'ContactSupport' },
     { id: 'about', labelKey: 'settingsAbout', route: 'About' },
     { id: 'privacy', labelKey: 'settingsPrivacy', route: 'PrivacyCenter' },
