@@ -210,3 +210,54 @@ describe('finishes, cuts and names', () => {
     expect(['ASSCHER', 'RADIANT', 'CUSHION', 'TRILLION'].map(cut)).toEqual(['מרובע', 'מלבן', 'קושן', 'משולש']);
   });
 });
+
+describe('no saved design can weigh the server down (the review of 17.12)', () => {
+  const triangles = (model: JewelryModel) => model.parts.reduce((n, part) => n + part.mesh.indices.length / 3, 0);
+  const ring = { size: { standard: 'IL', sizeCode: '52', bandWidthMm: 8 } };
+  /** A line that folds back on itself over the whole square. */
+  const zigzag = Array.from({ length: 160 }, (_, i) => [i % 2 ? 1 : -1, -1 + (2 * i) / 159]);
+  /** A comb: no line crosses another, and its teeth fill the square. */
+  const comb = [[-1, -1], [1, -1], ...Array.from({ length: 142 }, (_, i) => [1 - (2 * Math.floor(i / 2)) / 71, i % 4 === 1 || i % 4 === 2 ? -0.9 : 1])];
+
+  it.each([['a line folded over and over', zigzag], ['a comb', comb]])('%s is refused when saved, and not drawn as such', (_name, loop) => {
+    const elements = Array.from({ length: 12 }, (_, i) => ({ outline: [loop], sizeMm: 30, placement: { angleDeg: i * 30 } }));
+    expect(catalogErrors('RING', { ...ring, elements: elements.slice(0, 1) })).toEqual(['/elements/0/outline is too intricate to cut']);
+    expect(triangles(build('RING', { ...ring, elements }))).toBeLessThan(200_000);
+  });
+
+  it('the longest outline there may be, twelve times over', () => {
+    const teeth = 8;
+    const star = Array.from({ length: teeth * 2 }, (_, i) => {
+      const r = i % 2 ? 0.15 : 1;
+      return [Math.cos((i / teeth) * Math.PI) * r, Math.sin((i / teeth) * Math.PI) * r];
+    });
+    const elements = Array.from({ length: 12 }, (_, i) => ({ outline: [star, star.map(([x, y]) => [x * 0.9, y * 0.9])], sizeMm: 30, placement: { angleDeg: i * 30 } }));
+    expect(catalogErrors('RING', { ...ring, elements })).toEqual([]);
+    expect(triangles(build('RING', { ...ring, elements }))).toBeLessThan(900_000);
+  });
+
+  it('twelve names of eight letters on a ring', () => {
+    const elements = Array.from({ length: 12 }, (_, i) => ({ elementCode: 'LETTERS', text: 'אבגדהוזח', sizeMm: 10, placement: { angleDeg: i * 30 } }));
+    expect(triangles(build('RING', { ...ring, elements }))).toBeLessThan(900_000);
+  });
+});
+
+describe('a full ring', () => {
+  it('a row of stones with no seat left is not drawn, and breaks nothing', () => {
+    const stones = [stone({ sizeMm: 5 }), ...Array.from({ length: 24 }, (_, i) => stone({ sizeMm: 2.5, placement: { angleDeg: 104 + i * 14 } }))];
+    for (const { code } of SETTINGS.filter((s) => s.kind === 'BAND')) {
+      const model = build('RING', {
+        size: { standard: 'IL', sizeCode: '54', bandWidthMm: 4 },
+        setting: { headCode: 'BASKET', band: { settingCode: code, stoneCode: 'DIAMOND', stoneSizeMm: 1.5, rows: 1, count: 20 } },
+        stones,
+      });
+      expect([code, model.parts.every((part) => part.mesh.positions.every(Number.isFinite))]).toEqual([code, true]);
+    }
+  });
+
+  it('a count of prongs an older studio sends with the decorative head is let be', () => {
+    const before = { ...{ size: { standard: 'IL', sizeCode: '52', bandWidthMm: 4 } }, setting: { headCode: 'DECORATIVE', settingCode: 'DECORATIVE', prongCount: 6 } };
+    expect(catalogErrors('RING', before)).toEqual([]);
+    expect(catalogErrors('RING', { ...before, setting: { headCode: 'BEZEL', settingCode: 'BEZEL', prongCount: 6 } })).toHaveLength(1);
+  });
+});

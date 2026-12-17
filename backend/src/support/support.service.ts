@@ -6,6 +6,8 @@ import { PrismaService } from '../database/prisma.service';
 import { CreateSupportRequestDto } from './dto/support.dto';
 
 const PER_HOUR = 5;
+/** From everyone together: a flood from many addresses does not fill the mailbox. */
+const ALL_PER_HOUR = 100;
 const HOUR_MS = 60 * 60 * 1000;
 
 /**
@@ -22,7 +24,7 @@ export class SupportService {
   ) {}
 
   async create(dto: CreateSupportRequestDto, user: User | null, ip: string): Promise<{ id: string }> {
-    if (!(await this.limiter.consume(`support:${ip}`, PER_HOUR, HOUR_MS))) {
+    if (!(await this.limiter.consume(`support:${ip}`, PER_HOUR, HOUR_MS)) || !(await this.limiter.consume('support:all', ALL_PER_HOUR, HOUR_MS))) {
       throw new HttpException(
         { success: false, message: 'Too many requests. Please try again later', code: 'SUPPORT_LIMIT' },
         HttpStatus.TOO_MANY_REQUESTS,

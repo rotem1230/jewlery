@@ -48,6 +48,15 @@ describe('sponsored banners', () => {
     expect(Object.keys(row).sort()).toEqual(['endAt', 'entityId', 'entityType', 'id', 'meta', 'placement', 'sponsored', 'startAt']);
   });
 
+  it('what an admin notes beside a banner is not for everyone; its picture is not deleted under it', async () => {
+    const uploadId = await image(admin);
+    const { body } = await create({ meta: { headline: 'מבצע', imageUploadId: uploadId, contact: 'paid by X, 050-0000000' } });
+    const row = (await feed()).find((item) => item.id === body.data.id)!;
+    expect(row.meta).toEqual({ headline: 'מבצע', imageUploadId: uploadId });
+    const refused = await t.http.delete(`${API}/uploads/${uploadId}`).set(admin.auth).expect(409);
+    expect(refused.body.code).toBe('UPLOAD_IN_USE');
+  });
+
   it('not before it starts, after it ends, or switched off', async () => {
     const future = await create({ startAt: new Date(Date.now() + DAY).toISOString(), endAt: new Date(Date.now() + 2 * DAY).toISOString() });
     const off = await create({ isActive: false });

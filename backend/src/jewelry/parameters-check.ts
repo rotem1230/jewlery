@@ -13,6 +13,7 @@ import {
   EARRING_ORBIT_MAX_MM,
   FINISHES,
   MAX_ELEMENT_TEXT,
+  MAX_OUTLINE_LENGTH,
   MAX_OUTLINE_LOOPS,
   MAX_OUTLINE_POINTS,
   MAX_ROTATION_DEG,
@@ -26,6 +27,7 @@ import {
   claspsFor,
   elementDef,
   elementText,
+  outlineLength,
   paletteColor,
   settingDef,
   PRONG_COUNTS,
@@ -266,6 +268,8 @@ function outlineErrors(value: unknown, path: string, errors: string[]): void {
   const loop = (l: unknown) => Array.isArray(l) && l.length >= 3 && l.length <= MAX_OUTLINE_POINTS && l.every(point);
   if (!Array.isArray(value) || value.length === 0 || value.length > MAX_OUTLINE_LOOPS || !value.every(loop)) {
     errors.push(`${path} must be 1–${MAX_OUTLINE_LOOPS} loops of 3–${MAX_OUTLINE_POINTS} points between -1 and 1`);
+  } else if (outlineLength(value as number[][][]) > MAX_OUTLINE_LENGTH) {
+    errors.push(`${path} is too intricate to cut`);
   }
 }
 
@@ -359,6 +363,8 @@ function prongErrors(setting: Record<string, unknown>, saved: Record<string, unk
   const count = setting.prongCount;
   if (count === undefined || count === null) return;
   if (saved && sameValue(saved.prongCount, count) && sameValue(saved.headCode, setting.headCode)) return;
+  // Counted in the studios before 17.12, which still send it; drawn with prongs of its own number.
+  if (setting.headCode === 'DECORATIVE') return;
   if (!headHasProngs(setting.headCode)) {
     errors.push('/setting/prongCount is only for a head with prongs');
     return;

@@ -1,7 +1,5 @@
 -- The client's notes of 17.12.2026, data only (no table changes).
--- Names: "red gold"; settings, cuts and elements in Hebrew only (src/jewelry/catalog.ts). Every
--- design's picture is drawn again (the heads of the client's pictures, loops on all that hangs,
--- earrings that mirror one another; PREVIEW_RENDER_VERSION 5), one at a time by the preview sweep.
+-- Names: "red gold"; settings, cuts and elements in Hebrew only (src/jewelry/catalog.ts).
 
 SET LOCAL lock_timeout = '10s';
 
@@ -84,5 +82,3 @@ FROM (VALUES
   ('NUMBERS', 'מספרים')
 ) AS v("code", "labelHe")
 WHERE e."code" = v."code" AND e."labelHe" <> v."labelHe";
-
-UPDATE "designs" SET "previewVersion" = NULL WHERE "previewVersion" IS NOT NULL;

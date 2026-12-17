@@ -33,9 +33,9 @@ export function getAiQuota(signal?: AbortSignal): Promise<AiQuota> {
   return apiGet<AiQuota>('/ai/quota', { signal })
 }
 
-/** The pictures made for a design, newest first. */
+/** The pictures made for a design, newest first, those of the designer wearing it too (`kind`). */
 export function listAiJobs(designId: string): Promise<AiGenerationJob[]> {
-  return apiGet<AiGenerationJob[]>(`/ai/jobs?designId=${encodeURIComponent(designId)}`)
+  return apiGet<AiGenerationJob[]>(`/ai/jobs?designId=${encodeURIComponent(designId)}&worn=true`)
 }
 
 /** A picture reported as not matching the design. */

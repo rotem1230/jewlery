@@ -48,6 +48,8 @@ const NEAR_QUOTA = 0.8;
 /** Creations that use the quota: everything but a failed or cancelled one. */
 const COUNTED_STATUSES = [JobStatus.QUEUED, JobStatus.RUNNING, JobStatus.SUCCEEDED];
 
+const ENDED_STATUSES = [JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED];
+
 type Tx = Prisma.TransactionClient;
 /** Jobs stuck longer than this (e.g. the process restarted mid-generation) are failed. */
 const STALE_JOB_MS = 15 * 60 * 1000;
@@ -238,7 +240,9 @@ export class AiService implements OnModuleDestroy {
       if (!design) {
         throw new NotFoundException({ success: false, message: 'Design not found' });
       }
-      if (design.ownerUserId !== user.id && !user.roles.includes(UserRole.ADMIN)) {
+      // An admin may draw a picture of any design; a photo or a picture is only for one's own.
+      const ownOnly = kind === 'WORN' || kind === 'EDIT';
+      if (design.ownerUserId !== user.id && (ownOnly || !user.roles.includes(UserRole.ADMIN))) {
         throw new ForbiddenException({ success: false, message: 'Not the design owner' });
       }
       itemCode = design.itemType.code;
@@ -333,7 +337,7 @@ export class AiService implements OnModuleDestroy {
 
     const work = this.process(job, { itemCode, ownerUserId: user.id, imageUploadId, choices, design: shape })
       .catch((err: Error) => this.logger.error(`AI job ${job.id} crashed: ${err.message}`))
-      .then(() => (kind === 'WORN' ? this.forgetPhoto(imageUploadId) : undefined));
+      .then(() => (kind === 'WORN' ? this.releasePhoto(job.id, imageUploadId) : undefined));
     this.inFlight.add(work);
     void work.finally(() => this.inFlight.delete(work));
 
@@ -349,11 +353,11 @@ export class AiService implements OnModuleDestroy {
   }
 
   /** Deletes the designer's photo once its creation ended, unless something else of theirs uses it. */
-  private async forgetPhoto(uploadId: string | null): Promise<boolean> {
+  private async forgetPhoto(uploadId: string | null, whateverUsesIt = false): Promise<boolean> {
     if (!uploadId) return true;
     try {
       const upload = await this.prisma.upload.findFirst({ where: { id: uploadId, deletedAt: null }, select: { id: true, bucket: true, objectKey: true } });
-      if (upload && !(await this.uploads.isReferencedElsewhere(upload.id))) await this.uploads.discard(upload);
+      if (upload && (whateverUsesIt || !(await this.uploads.isReferencedElsewhere(upload.id)))) await this.uploads.discard(upload);
       return true;
     } catch (err) {
       // The sweep (purgeWorn) tries again.
@@ -362,9 +366,14 @@ export class AiService implements OnModuleDestroy {
     }
   }
 
+  /** The photo of a WORN creation that ended: deleted, and no longer the job's. */
+  private async releasePhoto(jobId: string, uploadId: string | null): Promise<void> {
+    if (await this.forgetPhoto(uploadId)) await this.prisma.aiGenerationJob.update({ where: { id: jobId }, data: { inputUploadId: null } });
+  }
+
   /**
    * The id, when it is a picture of the owner's the provider can read; anything else is null. Never one
-   * of the designer wearing a design, nor the photo it was made from: those go out only as WORN, each
+   * of the designer wearing a design (here or in a try-on), nor the photo it was made from: those go out only as WORN, each
    * with its own agreement.
    */
   private async ownPicture(ownerUserId: string, id: unknown): Promise<string | null> {
@@ -374,8 +383,12 @@ export class AiService implements OnModuleDestroy {
       select: { id: true, mimeType: true },
     });
     if (!upload || !IMAGE_TYPES.has(upload.mimeType)) return null;
-    const ofBody = await this.prisma.aiGenerationJob.count({ where: { kind: 'WORN', OR: [{ outputUploadId: id }, { inputUploadId: id }] } });
-    return ofBody ? null : upload.id;
+    const used = { OR: [{ outputUploadId: id }, { inputUploadId: id }] };
+    const [worn, triedOn] = await Promise.all([
+      this.prisma.aiGenerationJob.count({ where: { kind: 'WORN', ...used } }),
+      this.prisma.visualizationJob.count({ where: used }),
+    ]);
+    return worn || triedOn ? null : upload.id;
   }
 
   /** The provider's part of a creation. */
@@ -483,10 +496,13 @@ export class AiService implements OnModuleDestroy {
     return { limit: quota.limit, used, remaining, since: quota.since.toISOString() };
   }
 
-  /** The pictures the user made for a design, newest first (the last 20). */
-  async listForDesign(designId: string, user: User): Promise<AiJobView[]> {
+  /**
+   * The pictures the user made for a design, newest first (the last 20); those of the designer wearing
+   * it only when asked for (`worn`): an older app would offer them as a picture to work from.
+   */
+  async listForDesign(designId: string, user: User, worn = false): Promise<AiJobView[]> {
     const jobs = await this.prisma.aiGenerationJob.findMany({
-      where: { designId, requestedById: user.id, status: JobStatus.SUCCEEDED, outputUploadId: { not: null } },
+      where: { designId, requestedById: user.id, status: JobStatus.SUCCEEDED, outputUploadId: { not: null }, ...(worn ? {} : { kind: 'DESIGN' }) },
       orderBy: { createdAt: 'desc' },
       take: 20,
     });
@@ -537,8 +553,15 @@ export class AiService implements OnModuleDestroy {
         return result.count;
       });
       count += failed;
-      if (failed && kind === 'WORN') await this.forgetPhoto(inputUploadId);
+      if (failed && kind === 'WORN') await this.releasePhoto(id, inputUploadId);
     }
+    // A photo whose creation ended just as the server stopped: not left until its picture is purged.
+    const left = await this.prisma.aiGenerationJob.findMany({
+      where: { kind: 'WORN', inputUploadId: { not: null }, status: { in: ENDED_STATUSES } },
+      select: { id: true, inputUploadId: true },
+      take: 200,
+    });
+    for (const job of left) await this.releasePhoto(job.id, job.inputUploadId);
     return count;
   }
 
@@ -549,16 +572,16 @@ export class AiService implements OnModuleDestroy {
   async purgeWorn(now: Date = new Date()): Promise<number> {
     const raw = await this.appConfig.get('viz_retention_hours');
     const hours = typeof raw === 'number' && raw >= 0 ? raw : DEFAULT_RETENTION_HOURS;
-    const ended = [JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELLED];
     const old = await this.prisma.aiGenerationJob.findMany({
-      where: { kind: 'WORN', purgedAt: null, status: { in: ended }, createdAt: { lte: new Date(now.getTime() - hours * 60 * 60 * 1000) } },
+      where: { kind: 'WORN', purgedAt: null, status: { in: ENDED_STATUSES }, createdAt: { lte: new Date(now.getTime() - hours * 60 * 60 * 1000) } },
       select: { id: true, inputUploadId: true, outputUploadId: true },
       orderBy: { createdAt: 'asc' },
       take: 200,
     });
     let count = 0;
     for (const job of old) {
-      const gone = [await this.forgetPhoto(job.inputUploadId), await this.forgetPhoto(job.outputUploadId)];
+      // Their picture goes whatever refers to it: it was promised to.
+      const gone = [await this.forgetPhoto(job.inputUploadId), await this.forgetPhoto(job.outputUploadId, true)];
       if (gone.includes(false)) continue;
       await this.prisma.aiGenerationJob.update({ where: { id: job.id }, data: { purgedAt: now, outputUploadId: null } });
       count += 1;

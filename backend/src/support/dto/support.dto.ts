@@ -2,11 +2,13 @@ import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEmail, IsString, Length, Matches, MaxLength } from 'class-validator';
 
+/** On one line: a line break in a name could pass for another line of the mail. */
+const oneLine = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : value);
 const trimmed = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
 export class CreateSupportRequestDto {
   @ApiProperty({ example: 'דנה לוי' })
-  @Transform(trimmed)
+  @Transform(oneLine)
   @IsString()
   @Length(2, 120)
   name!: string;

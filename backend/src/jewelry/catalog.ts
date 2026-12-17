@@ -1017,6 +1017,20 @@ export const BEAD_SIZE_MAX_MM = 10;
 /** A personal element's outline (the AI's silhouette): loops of points in a square of -1 to 1. */
 export const MAX_OUTLINE_LOOPS = 6;
 export const MAX_OUTLINE_POINTS = 160;
+/** The most its loops run in all (its own half-size = 1; a circle is 6.3): a line that folds over and over is no shape to cut. */
+export const MAX_OUTLINE_LENGTH = 40;
+
+/** How far closed loops run in all. */
+export function outlineLength(loops: ReadonlyArray<ReadonlyArray<readonly number[]>>): number {
+  let sum = 0;
+  for (const loop of loops) {
+    loop.forEach((p, i) => {
+      const q = loop[(i + 1) % loop.length];
+      sum += Math.hypot(q[0] - p[0], q[1] - p[1]);
+    });
+  }
+  return sum;
+}
 
 export const SHANK_STYLES: ReadonlyArray<{ code: ShankStyle; labelHe: string; labelEn: string }> = [
   { code: 'SINGLE', labelHe: 'רגילה', labelEn: 'Single shank' },

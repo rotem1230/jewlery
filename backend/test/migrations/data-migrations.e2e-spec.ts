@@ -739,6 +739,35 @@ describe('data migrations on existing data', () => {
     expect(await db.sql.$queryRawUnsafe(`SELECT "isActive" FROM "stones" WHERE "code" = 'CORAL'`)).toEqual([{ isActive: false }]);
   });
 
+  it("the client's names of 17.12: Hebrew only and red gold, an admin's choices kept; pictures are drawn again by the last one only", async () => {
+    db = await scratchDatabase('mig_names_dec17');
+    db.migrateTo('20261217120000_support_requests');
+    await db.sql.$executeRawUnsafe(`INSERT INTO "metals" ("id", "code", "labelHe", "labelEn") VALUES (gen_random_uuid(), 'ROSE_GOLD', 'זהב ורוד', 'Rose Gold') ON CONFLICT ("code") DO NOTHING`);
+    await db.sql.$executeRawUnsafe(`UPDATE "settings" SET "isActive" = false WHERE "code" = 'PAVE'`);
+
+    db.migrateTo('20261217130000_client_names');
+    const names = async () => ({
+      metal: await db.sql.$queryRawUnsafe(`SELECT "labelHe" FROM "metals" WHERE "code" = 'ROSE_GOLD'`),
+      settings: await db.sql.$queryRawUnsafe<Array<{ code: string; labelHe: string; isActive: boolean }>>(`SELECT "code", "labelHe", "isActive" FROM "settings" ORDER BY "code"`),
+      cuts: await db.sql.$queryRawUnsafe<Array<{ value: string; labelHe: string }>>(`SELECT DISTINCT "value", "labelHe" FROM "stone_options" WHERE "kind" = 'SHAPE' ORDER BY "value"`),
+      elements: await db.sql.$queryRawUnsafe<Array<{ code: string; labelHe: string }>>(`SELECT "code", "labelHe" FROM "element_catalog" WHERE "isActive" ORDER BY "code"`),
+    });
+    const after = await names();
+    expect(after.metal).toEqual([{ labelHe: 'זהב אדום' }]);
+    expect(after.settings.find((s) => s.code === 'PAVE')).toEqual({ code: 'PAVE', labelHe: 'פאווה', isActive: false });
+    expect(after.cuts.find((c) => c.value === 'ASSCHER')?.labelHe).toBe('מרובע');
+    expect(after.elements.length).toBeGreaterThan(20);
+    const latin = [...after.settings.filter((s) => !/^[46]_PRONG$/.test(s.code)), ...after.elements].filter((row) => /[A-Za-z(]/.test(row.labelHe));
+    expect(latin).toEqual([]);
+    await applyAgain('20261217130000_client_names');
+    expect(await names()).toEqual(after);
+
+    const migrations = join(__dirname, '../../prisma/migrations');
+    const clears = (name: string) => /"previewVersion" = NULL/.test(readFileSync(join(migrations, name, 'migration.sql'), 'utf8'));
+    // The older server would mark its own pictures as current: cleared only once the new one is live.
+    expect(['20261217130000_client_names', '20261217140000_ai_creation_kinds', '20261217150000_preview_v5'].map(clears)).toEqual([false, false, true]);
+  });
+
   /** A migration's statements once more, as if it ran twice. */
   async function applyAgain(name: string): Promise<void> {
     const migration = readFileSync(join(__dirname, `../../prisma/migrations/${name}/migration.sql`), 'utf8');

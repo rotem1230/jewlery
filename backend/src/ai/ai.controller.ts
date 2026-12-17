@@ -42,7 +42,7 @@ export class AiController {
   /** The pictures made for a design, newest first (its history). */
   @Get('jobs')
   list(@Query() query: ListAiJobsQueryDto, @Req() req: AuthedRequest) {
-    return this.ai.listForDesign(query.designId, req.user);
+    return this.ai.listForDesign(query.designId, req.user, query.worn === 'true');
   }
 
   /** A picture that does not match the design, reported once by whoever made it. */

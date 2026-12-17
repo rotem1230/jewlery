@@ -28,6 +28,13 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const DEFAULT_RANKING_WEIGHTS: RankingWeights = { organicWeight: 1, sponsoredWeight: 1.5 };
 const DEFAULT_PROMOTION_CAPS: PromotionCaps = { maxSponsoredPerPage: 3, maxSponsoredRatio: 0.34 };
 
+/** What the app shows of a banner. */
+const SHOWN_META = ['headline', 'cta', 'imageUploadId', 'linkUrl'];
+function shownMeta(meta: Prisma.JsonValue): Prisma.JsonValue {
+  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+  return Object.fromEntries(Object.entries(meta).filter(([key]) => SHOWN_META.includes(key)));
+}
+
 @Injectable()
 export class PromotionsService {
   constructor(
@@ -59,7 +66,8 @@ export class PromotionsService {
       take: FEED_LIMIT,
       select: PUBLIC_PROMOTION_SELECT,
     });
-    return promotions.map((promotion) => ({ ...promotion, sponsored: true as const }));
+    // Only what a banner shows: a note an admin keeps beside it is not for everyone.
+    return promotions.map((promotion) => ({ ...promotion, meta: shownMeta(promotion.meta), sponsored: true as const }));
   }
 
   async getRankingWeights(): Promise<RankingWeights> {

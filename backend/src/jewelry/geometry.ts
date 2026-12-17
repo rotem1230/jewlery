@@ -23,6 +23,7 @@ import {
   CutCode,
   EARRING_ORBIT_MAX_MM,
   LEGACY_SETTINGS,
+  MAX_OUTLINE_LENGTH,
   MAX_OUTLINE_LOOPS,
   MAX_OUTLINE_POINTS,
   PRONG_COUNTS,
@@ -42,6 +43,7 @@ import {
   cutDef,
   elementDef,
   elementText,
+  outlineLength,
   paletteColor,
   settingDef,
   shankProfileOf,
@@ -410,7 +412,7 @@ function readOutline(value: unknown): P2[][] | null {
     }
     loops.push(points);
   }
-  return loops;
+  return outlineLength(loops) <= MAX_OUTLINE_LENGTH ? loops : null;
 }
 
 /** A beaded chain's spacing and what stands in for its balls, as saved. */
@@ -2391,12 +2393,18 @@ function roundPlaque(metal: MeshBuilder, frame: Frame, size: number, thickness: 
 
 type Mapper = { point: (p: Vec3) => Vec3; normal: (n: Vec3, p: Vec3) => Vec3 };
 
+/**
+ * A face already cut in this many triangles is split no further: long thin ones (letters side by side,
+ * a fine silhouette) would come to millions, on the server and on a phone.
+ */
+const REFINE_MOST = 8000;
+
 /** Splits cap triangles with an edge longer than `maxEdge` (all triangles sharing it), so a cap can bend. */
 function refine(points: P2[], tris: number[], maxEdge: number): { points: P2[]; tris: number[] } {
   if (!(maxEdge > 0)) return { points, tris };
   const pts = points.slice();
   let cur = tris.slice();
-  for (let pass = 0; pass < 6; pass++) {
+  for (let pass = 0; pass < 6 && cur.length < REFINE_MOST * 3; pass++) {
     const mids = new Map<string, number>();
     const long = (a: number, b: number) => Math.hypot(pts[a][0] - pts[b][0], pts[a][1] - pts[b][1]) > maxEdge;
     const mid = (a: number, b: number) => {
@@ -2851,6 +2859,8 @@ function buildBand(spec: JewelrySpec, set: PartSet, band: BandSpec, ro: number, 
   const most = Math.max(1, Math.floor((Math.PI * 2) / step));
   const count = Math.min(band.count, most);
   const angles = bandAngles(count, step, band.angle, taken);
+  // Stones in settings all round the ring leave the row no seat.
+  if (angles.length === 0) return { from: band.angle, to: band.angle };
   const rowZ = Array.from({ length: band.rows }, (_, i) => (i - (band.rows - 1) / 2) * (d + wall));
   const rowsWidth = band.rows * d + (band.rows - 1) * wall;
   const crown = d * 0.16;

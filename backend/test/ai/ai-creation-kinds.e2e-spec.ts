@@ -262,6 +262,26 @@ describe('AI creations: kinds (17.12)', () => {
       expect([engine.generated.map((g) => g.image), engine.described]).toEqual([[undefined], []]);
     });
 
+    it('a photo left behind by a server that stopped goes with the next sweep, long before its picture', async () => {
+      const user = await registerVerified(t);
+      const work = await ready(user);
+      const job = await t.prisma.aiGenerationJob.create({
+        data: { requestedById: user.id, designId: work.designId, kind: 'WORN', prompt: 'x y z', status: 'SUCCEEDED', inputUploadId: work.photoUploadId },
+      });
+      await t.app.get(AiService).failStaleJobs();
+      expect((await t.prisma.upload.findUniqueOrThrow({ where: { id: work.photoUploadId } })).deletedAt).not.toBeNull();
+      expect((await t.prisma.aiGenerationJob.findUniqueOrThrow({ where: { id: job.id } })).inputUploadId).toBeNull();
+    });
+
+    it("an admin neither, with another's design", async () => {
+      const [admin, other] = [await registerVerified(t), await registerVerified(t)];
+      await t.prisma.user.update({ where: { id: admin.id }, data: { roles: ['DESIGNER', 'ADMIN'] } });
+      const theirs = await ready(other);
+      for (const kind of ['WORN', 'EDIT']) {
+        await start(admin, { kind, designId: theirs.designId, photoUploadId: await upload(admin), photoConsent: true }).expect(403);
+      }
+    });
+
     it('a photo that is also their profile picture is not taken from there', async () => {
       const user = await registerVerified(t);
       const work = await ready(user);
@@ -281,10 +301,18 @@ describe('AI creations: kinds (17.12)', () => {
       const deleted = async (id: string) => (await t.prisma.upload.findUniqueOrThrow({ where: { id } })).deletedAt !== null;
       const inHours = (hours: number) => new Date(Date.now() + hours * 60 * 60 * 1000);
 
+      const known = (await t.http.get(`${API}/ai/jobs?designId=${work.designId}&worn=true`).set(user.auth).expect(200)).body.data as Array<{ id: string; kind: string }>;
+      expect(known.map((job) => job.kind).sort()).toEqual(['DESIGN', 'WORN']);
+      // Even when it was made the design's inspiration picture.
+      const design = await t.prisma.design.findUniqueOrThrow({ where: { id: work.designId } });
+      await t.prisma.design.update({ where: { id: work.designId }, data: { parameters: { ...(design.parameters as object), inspirationUploadId: worn.outputUploadId } } });
       await ai.purgeWorn(inHours(71));
       expect(await deleted(worn.outputUploadId)).toBe(false);
       await ai.purgeWorn(inHours(73));
       expect([await deleted(worn.outputUploadId), await deleted(plain.outputUploadId)]).toEqual([true, false]);
+      const asked = async (query: string) => ((await t.http.get(`${API}/ai/jobs?designId=${work.designId}${query}`).set(user.auth).expect(200)).body.data as Array<{ id: string }>).map((job) => job.id);
+      // Shown only to an app that knows what it is.
+      expect([await asked(''), await asked('&worn=true')]).toEqual([[plain.id], [plain.id]]);
       const listed = (await t.http.get(`${API}/ai/jobs?designId=${work.designId}`).set(user.auth).expect(200)).body.data as Array<{ id: string }>;
       expect(listed.map((job) => job.id)).toEqual([plain.id]);
       expect(await ai.purgeWorn(inHours(74))).toBe(0);

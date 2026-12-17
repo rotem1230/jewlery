@@ -65,6 +65,14 @@ describe('a personal element traced from its silhouette (17.12)', () => {
     expect(mesh.indices.length).toBeGreaterThan(metal({}).indices.length);
   });
 
+  it('a picture of fine hatching is drawn plainer, or not at all, but never too intricate to save', () => {
+    const hatched = picture((x, y) => Math.abs(x) < 0.8 && Math.abs(y) < 0.8 && (Math.abs(y) > 0.75 || Math.sin(x * 60) > 0));
+    const outline = traceSilhouette(hatched);
+    if (outline) expect(catalogErrors('RING', saved(outline))).toEqual([]);
+    const spiky = traceSilhouette(picture((x, y) => Math.hypot(x, y) < 0.35 + 0.5 * Math.abs(Math.sin(Math.atan2(y, x) * 30))))!;
+    expect(catalogErrors('RING', saved(spiky))).toEqual([]);
+  });
+
   it('a picture that is not square keeps its proportions', () => {
     const size = 400;
     const image = picture((x, y) => Math.abs(x) < 0.8 && Math.abs(y) < 0.2, size);

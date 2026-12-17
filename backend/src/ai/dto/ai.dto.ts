@@ -19,6 +19,11 @@ export class ListAiJobsQueryDto {
   @ApiProperty({ description: 'The design whose pictures to list' })
   @IsUUID()
   designId!: string;
+
+  @ApiPropertyOptional({ enum: ['true'], description: 'true: also the pictures of the designer wearing it' })
+  @IsOptional()
+  @IsIn(['true'])
+  worn?: string;
 }
 
 export class CreateAiInspirationDto {

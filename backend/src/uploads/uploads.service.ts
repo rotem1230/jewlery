@@ -482,6 +482,8 @@ export class UploadsService {
       // A picture of the designer wearing a design is theirs to delete, and is deleted after a while.
       this.prisma.aiGenerationJob.count({ where: { outputUploadId: uploadId, kind: { not: 'WORN' } } }),
       this.prisma.renderJob.count({ where: { outputUploadId: uploadId } }),
+      // A sponsored banner not over yet shows it.
+      this.prisma.promotion.count({ where: { endAt: { gte: new Date() }, meta: { path: ['imageUploadId'], equals: uploadId } } }),
       this.prisma.visualizationJob.count({
         where: {
           id: { notIn: ignoreVisualizationJobIds },

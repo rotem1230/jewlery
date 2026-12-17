@@ -1,4 +1,4 @@
-import { MAX_OUTLINE_LOOPS, MAX_OUTLINE_POINTS } from '../jewelry/catalog';
+import { MAX_OUTLINE_LENGTH, MAX_OUTLINE_LOOPS, MAX_OUTLINE_POINTS, outlineLength } from '../jewelry/catalog';
 import { RgbaImage } from '../jewelry/png';
 
 type P = [number, number];
@@ -189,9 +189,9 @@ export function traceSilhouette(image: RgbaImage): P[][] | null {
     .filter((loop) => areaOf(loop) < -MIN_HOLE * (maxX - minX) * (maxY - minY))
     .sort((a, b) => areaOf(a) - areaOf(b))
     .slice(0, MAX_OUTLINE_LOOPS - 1);
-  const place = (loop: P[]): P[] | null => {
+  const place = (loop: P[], from: number): P[] | null => {
     const line = smooth(loop);
-    let tolerance = THIN_CELLS;
+    let tolerance = from;
     let points = thin(line, tolerance);
     while (points.length > MAX_OUTLINE_POINTS) {
       tolerance *= 1.4;
@@ -200,7 +200,12 @@ export function traceSilhouette(image: RgbaImage): P[][] | null {
     const clamp = (v: number) => Math.round(Math.max(-1, Math.min(1, v)) * 1000) / 1000;
     return points.length >= 3 ? points.map(([x, y]): P => [clamp((x - (minX + maxX) / 2) / half), clamp((y - (minY + maxY) / 2) / half)]) : null;
   };
-  const shape = place(outer);
-  if (!shape) return null;
-  return [shape, ...holes.map(place).filter((hole): hole is P[] => hole !== null)];
+  // A ragged line is drawn plainer, a step at a time, until it is one that can be cut.
+  for (let tolerance = THIN_CELLS; tolerance < GRID / 10; tolerance *= 1.6) {
+    const shape = place(outer, tolerance);
+    if (!shape) return null;
+    const outline = [shape, ...holes.map((hole) => place(hole, tolerance)).filter((hole): hole is P[] => hole !== null)];
+    if (outlineLength(outline) <= MAX_OUTLINE_LENGTH) return outline;
+  }
+  return null;
 }

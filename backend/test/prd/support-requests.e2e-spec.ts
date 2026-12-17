@@ -73,6 +73,19 @@ describe('POST /support/requests', () => {
     expect(codes).toEqual([201, 201, 201, 201, 201, 429]);
   });
 
+  it('a name is one line, whatever is in it: no line of the mail is made up', async () => {
+    const res = await t.http.post(`${API}/support/requests`).send(body({ name: 'דנה\nדוא״ל: someone@else.test' })).expect(201);
+    const row = await t.prisma.supportRequest.findUniqueOrThrow({ where: { id: res.body.data.id } });
+    expect(row.name).toBe('דנה דוא״ל: someone@else.test');
+  });
+
+  it('a flood from many places does not fill the mailbox', async () => {
+    const limiter = t.app.get((await import('../../src/common/rate-limit/rate-limiter.service')).RateLimiterService);
+    for (let i = 0; i < 100; i++) await limiter.consume('support:all', 100, 60 * 60 * 1000);
+    const refused = await t.http.post(`${API}/support/requests`).send(body()).expect(429);
+    expect(refused.body.code).toBe('SUPPORT_LIMIT');
+  });
+
   it('goes with the account when it is deleted', async () => {
     const user = await registerVerified(t);
     const res = await t.http.post(`${API}/support/requests`).set(user.auth).send(body()).expect(201);
