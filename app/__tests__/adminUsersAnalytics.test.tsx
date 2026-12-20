@@ -14,8 +14,9 @@ jest.mock('../src/api/admin', () => ({
   })),
   getAdminUser: jest.fn(async () => ({
     id: 'u2', email: 'dana@example.com', name: 'דנה כהן', roles: ['DESIGNER'], status: 'ACTIVE', ageStatus: 'ADULT',
-    createdAt: '2026-12-01T10:00:00.000Z', designs: 3, conversations: 1, reportsAgainst: 0, subscription: null, suspensionReason: null,
+    emailVerifiedAt: '2026-12-01T10:01:00.000Z', createdAt: '2026-12-01T10:00:00.000Z', designs: 3, conversations: 1, reportsAgainst: 0, subscription: null, suspensionReason: null,
   })),
+  grantUserRole: jest.fn(async () => ({ ok: true })),
   suspendUser: jest.fn(async () => ({ ok: true })),
   renderStatement: jest.fn(async () => ({
     balance: 7,
@@ -41,7 +42,7 @@ jest.mock('../src/api/admin', () => ({
 
 import { Alert, Linking, Text } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
-import { analyticsReport, giftRenders, listAdminUsers, reportExportLink, reviewChatReport, suspendUser } from '../src/api/admin'
+import { analyticsReport, giftRenders, grantUserRole, listAdminUsers, reportExportLink, reviewChatReport, suspendUser } from '../src/api/admin'
 import { t } from '../src/i18n'
 import { AdminAnalyticsScreen } from '../src/screens/admin/AdminAnalyticsScreen'
 import { AdminChatReportsScreen } from '../src/screens/admin/AdminChatReportsScreen'
@@ -72,10 +73,23 @@ describe('admin: users (the client\'s QA 08.01; images §7)', () => {
   it('lists users and searches by e-mail or name', async () => {
     const tree = await render(<AdminUsersScreen />)
     expect(texts(tree)).toEqual(expect.arrayContaining(['דנה כהן', 'dana@example.com']))
+    expect(texts(tree)).toContain([t('admDesigner'), t('admAdult')].join(' · '))
     const search = tree.root.findAll((n) => n.props.testID === 'admin-users-search' && typeof n.props.onChangeText === 'function')[0]
     await act(async () => search.props.onChangeText('dana'))
     await act(async () => press(tree, 'admin-users-go'))
     expect(listAdminUsers).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'dana' }), expect.anything())
+  })
+
+  it('asks before granting only the missing role', async () => {
+    const tree = await render(<AdminUserScreen />)
+    expect(tree.root.findAll((n) => n.props.testID === 'admin-grant-DESIGNER')).toHaveLength(0)
+    await act(async () => press(tree, 'admin-grant-JEWELER'))
+    expect(grantUserRole).not.toHaveBeenCalled()
+    expect(lastAlert()[1]).toContain('dana@example.com')
+    await act(async () => {
+      await lastAlert()[2][1].onPress?.()
+    })
+    expect(grantUserRole).toHaveBeenCalledWith('u2', 'JEWELER')
   })
 
   it('suspends with a reason (required)', async () => {

@@ -222,6 +222,7 @@ export type AdminUserRow = {
   suspensionReason?: string | null
 }
 export type AdminUserDetail = AdminUserRow & {
+  emailVerifiedAt?: string | null
   designs: number
   conversations: number
   reportsAgainst: number
@@ -232,6 +233,8 @@ type Page<T> = { items: T[]; pagination: { page: number; pageSize: number; total
 export const listAdminUsers = (query: { q?: string; role?: string; status?: string; page?: number }, signal?: AbortSignal) =>
   apiGet<Page<AdminUserRow>>(`/admin/users${buildQuery(query)}`, { signal })
 export const getAdminUser = (id: string, signal?: AbortSignal) => apiGet<AdminUserDetail>(`/admin/users/${encodeURIComponent(id)}`, { signal })
+export const grantUserRole = (id: string, role: 'DESIGNER' | 'JEWELER') =>
+  apiPost<{ ok: true }>(`/admin/users/${encodeURIComponent(id)}/roles`, { role })
 export const suspendUser = (id: string, reason: string) => apiPost<{ ok: true }>(`/admin/users/${encodeURIComponent(id)}/suspend`, { reason })
 export const unsuspendUser = (id: string) => apiPost<{ ok: true }>(`/admin/users/${encodeURIComponent(id)}/unsuspend`, {})
 

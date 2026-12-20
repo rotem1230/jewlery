@@ -7,6 +7,7 @@ import { useCallback, useRef, useState } from 'react'
 import { Alert } from 'react-native'
 import { createInspiration, getAiQuota, waitForAiJob, type AiGenerationJob, type AiJobRequest } from '@/src/api/ai'
 import { uploadChatFile, type LocalFile } from '@/src/api/uploads'
+import { useAppSelector } from '@/src/store/hooks'
 import { getFeatureFlags } from '@/src/api/visualization'
 import { pickTryOnPhoto, takeTryOnPhoto } from '@/src/lib/chatAttachments'
 import { apiErrorCode, parseApiError } from '@/src/lib/api'
@@ -69,6 +70,7 @@ function ask<T>(title: string, body: string, buttons: Button<T>[]): Promise<T | 
 
 export function useStudioRender(options: StudioRenderOptions) {
   const { t, locale } = useTranslation()
+  const adult = useAppSelector((s) => s.auth.age?.status === 'ADULT')
   const latest = useRef(options)
   latest.current = options
   const [picture, setPicture] = useState<RenderPicture | null>(null)
@@ -158,7 +160,7 @@ export function useStudioRender(options: StudioRenderOptions) {
   const worn = async (photo: LocalFile) => {
     // Not open yet (or not known to be): placed by hand, on our own server.
     const flags = await getFeatureFlags().catch(() => null)
-    if (flags?.[BODY_PHOTO_FLAG] !== true) return latest.current.onPlaceByHand(photo)
+    if (!adult || flags?.[BODY_PHOTO_FLAG] !== true) return latest.current.onPlaceByHand(photo)
     const agreed = await ask(t('renderConsentTitle'), t('renderConsentBody'), [
       { text: t('cancel'), value: 'no' as const, style: 'cancel' },
       { text: t('renderByHand'), value: 'hand' as const },
@@ -168,7 +170,7 @@ export function useStudioRender(options: StudioRenderOptions) {
     if (agreed !== 'agree' || !(await confirm())) return
     setWorking(true)
     if (!(await latest.current.save())) return
-    const upload = await uploadChatFile(photo)
+    const upload = await uploadChatFile(photo, undefined, 'body')
     await rememberLoosePhoto(upload.id)
     let job: AiGenerationJob | null
     try {

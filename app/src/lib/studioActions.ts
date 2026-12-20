@@ -3,7 +3,7 @@
  * setting or an element where it was let go, copy it, delete it. Pure: each gives the piece after
  * it, or why it cannot be done (the studio says so and changes nothing).
  */
-import { EARRING_ORBIT_MAX_MM, RING_TOP_DEG, finishOf, type FinishCode } from '@/src/lib/jewelryCatalog.generated'
+import { EARRING_ORBIT_MAX_MM, RING_TOP_DEG, stoneBuildLimit, finishOf, type FinishCode } from '@/src/lib/jewelryCatalog.generated'
 import type { TranslationKey } from '@/src/i18n'
 import {
   addElement,
@@ -31,7 +31,6 @@ import {
   withoutElement,
   MIN_STONE_GAP_MM,
   STUDIO_MAX_ELEMENTS,
-  STUDIO_MAX_STONES,
   type StudioElement,
   type StudioItemType,
   type StudioMetal,
@@ -71,8 +70,8 @@ export type Outcome = { piece: StudioPiece; selected: ItemRef | null } | { refus
 
 type Parameters = Record<string, unknown> | undefined
 
-const placeOf = (drop: Dropped): StudioPlacement =>
-  withDraggedPlacement([{ placement: { angleDeg: null, offsetMm: 0, rotationDeg: 0 } as StudioPlacement }], 0, drop)[0].placement
+const placeOf = (drop: Dropped, manual = false): StudioPlacement =>
+  withDraggedPlacement([{ placement: { angleDeg: null, offsetMm: 0, rotationDeg: 0, ...(manual ? { manual: true } : {}) } as StudioPlacement }], 0, drop)[0].placement
 
 /** A setting chosen for the centre whose stone is not chosen yet. */
 export function emptyCentre(piece: StudioPiece): boolean {
@@ -117,14 +116,14 @@ export function dropStone(itemType: StudioItemType, piece: StudioPiece, stone: {
     if (stone.headCode) return headOnStone(itemType, piece, index, stone.headCode)
     return { piece: { ...piece, stones: stones.map((s, i) => (i === index ? withStoneCode(s, stone.stoneCode) : s)) }, selected: drop.on }
   }
-  if (stones.length >= STUDIO_MAX_STONES) return { refused: 'trayNoRoom' }
+  if (stones.length >= stoneBuildLimit(itemType)) return { refused: 'trayNoRoom' }
   if (emptyCentre(piece)) {
     // The first stone of the list is the centre one: the chosen centre setting takes it.
     if (stone.headCode) return { refused: 'trayCentreFirst' }
     return fillCentre(itemType, piece, stone.stoneCode)
   }
   if (stones.length === 0) {
-    const first = addStoneAt(itemType, stones, itemType === 'RING' ? stone : { stoneCode: stone.stoneCode }, placeOf(drop))
+    const first = addStoneAt(itemType, stones, itemType === 'RING' ? stone : { stoneCode: stone.stoneCode }, placeOf(drop, itemType === 'EARRINGS'))
     // Off a ring the first stone's setting is the piece's own; on a ring it is a side stone, with no centre.
     const headCode = itemType === 'RING' ? 'NONE' : (stone.headCode ?? 'BEZEL')
     return { piece: { ...piece, stones: first, setting: { ...setting, headCode } }, selected: { kind: 'stone', index: 0 } }
@@ -162,7 +161,7 @@ export function centreHead(itemType: StudioItemType, piece: StudioPiece, headCod
       const stones = [piece.stones[top], ...piece.stones.filter((_, i) => i !== top)]
       return { piece: { ...piece, stones, setting: { ...piece.setting, headCode } }, selected: { kind: 'stone', index: 0 } }
     }
-    if (piece.stones.length >= STUDIO_MAX_STONES) return { refused: 'trayNoRoom' }
+    if (piece.stones.length >= stoneBuildLimit(itemType)) return { refused: 'trayNoRoom' }
     const stones = [...addStone(itemType, [], piece.stones[0].stoneCode), ...piece.stones]
     return { piece: { ...piece, stones, setting: { ...piece.setting, headCode } }, selected: { kind: 'stone', index: 0 } }
   }
@@ -188,7 +187,7 @@ export function dropElement(
 ): Outcome {
   const { elements } = piece
   if (elements.length >= STUDIO_MAX_ELEMENTS) return { refused: 'trayNoRoomElements' }
-  const added = addElement(itemType, elements, item, piece.size.bandWidthMm, piece.stones.length, placeOf(drop))
+  const added = addElement(itemType, elements, item, piece.size.bandWidthMm, piece.stones.length, placeOf(drop, itemType === 'EARRINGS' && !elements.length))
   const index = added.length - 1
   const host = drop.on?.kind === 'element' && elementHosts(added, index).includes(drop.on.index) ? drop.on.index : null
   const placed = host == null ? added : added.map((e, i) => (i === index ? { ...e, placement: placedOnElement(e.placement, host) } : e))
@@ -236,8 +235,10 @@ function earringCopyPlace(stones: StudioStone[], index: number, parameters: Para
   })
   const width = spotWidthMm('EARRINGS', source)
   const from = earringDrawnPlace(own, 'STONE', index)
-  const first = from?.offsetMm ?? spots[0].width / 2 + width / 2 + 0.6
-  for (let r = first; r <= EARRING_ORBIT_MAX_MM; r += 1) {
+  const first = from?.offsetMm || spots[0].width / 2 + width / 2 + 0.6
+  // A copy at the outside can still fit closer to the centre.
+  const radii = [first, ...Array.from({ length: EARRING_ORBIT_MAX_MM * 2 }, (_, i) => (i + 1) / 2).sort((a, b) => Math.abs(a - first) - Math.abs(b - first))]
+  for (const r of radii) {
     for (let k = 0; k <= 72; k++) {
       const angleDeg = ((((from?.angleDeg ?? 270) + (k % 2 ? 5 : -5) * Math.ceil(k / 2)) % 360) + 360) % 360
       const place = { angleDeg, offsetMm: Math.round(r * 10) / 10 }
@@ -259,7 +260,7 @@ function inEar(parameters: Parameters, yMm: number): boolean {
 /** Whether something the designer placed stands on the part of an earring that goes into the ear. */
 export function onEarPart(itemType: StudioItemType, piece: StudioPiece, parameters: Parameters): boolean {
   if (itemType !== 'EARRINGS') return false
-  const placed = [...piece.stones.slice(1), ...piece.elements].map((item) => item.placement)
+  const placed = [...piece.stones.slice(piece.stones[0]?.placement.manual ? 0 : 1), ...piece.elements].map((item) => item.placement)
   return placed.some((p) => p.angleDeg != null && p.offsetMm > 0 && p.onElement == null && inEar(parameters, earringXY({ angleDeg: p.angleDeg, offsetMm: p.offsetMm }).yMm))
 }
 
@@ -286,7 +287,7 @@ export function copyItem(itemType: StudioItemType, piece: StudioPiece, item: Ite
     return { piece: { ...piece, elements: [...piece.elements, copy] }, selected: { kind: 'element', index: piece.elements.length } }
   }
   const source = piece.stones[item.index]
-  if (!source || piece.stones.length >= STUDIO_MAX_STONES) return { refused: 'trayNoRoom' }
+  if (!source || piece.stones.length >= stoneBuildLimit(itemType)) return { refused: 'trayNoRoom' }
   const centre = centreHeadCode(itemType, parameters)
   const own = atCentre(itemType, piece, item.index) ? (centre ?? (piece.setting.headCode || (itemType === 'RING' ? null : 'BEZEL'))) : (source.headCode ?? null)
   const headCode = own === 'NONE' ? null : own

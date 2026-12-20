@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Alert, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native'
 import * as Updates from 'expo-updates'
-import { useNavigation } from '@react-navigation/native'
+import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { ChevronLeft, User } from 'lucide-react-native'
 import { HomeHeader } from '@/src/components/home/HomeHeader'
@@ -11,14 +11,14 @@ import { useTranslation } from '@/src/i18n'
 import { useAppDispatch, useAppSelector } from '@/src/store/hooks'
 import { listDesigns } from '@/src/api/designs'
 import { listConversations } from '@/src/api/chat'
-import { deleteAccount, logout } from '@/src/api/auth'
+import { deleteAccount, getMe, logout } from '@/src/api/auth'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { displayName as formatDisplayName } from '@/src/lib/format'
 import { parseApiError } from '@/src/lib/api'
 import { profileMenuItems, roleToAdd, roleToSwitch, type MarketplaceRole, type ProfileMenuItem } from '@/src/lib/accountRoles'
 import { offerGuide } from '@/src/lib/offerGuide'
 import { addAccountRole, switchAccountRole } from '@/src/store/authActions'
-import { clearSession } from '@/src/store/store'
+import { clearSession, syncGrantedRoles } from '@/src/store/store'
 import type { ProfileStackParamList } from '@/src/navigation/types'
 
 type ProfileNav = NativeStackNavigationProp<ProfileStackParamList, 'ProfileHome'>
@@ -65,6 +65,18 @@ export function ProfileScreen() {
   const otherRole = roleToSwitch(user)
   // PRD 5.1: a designer can also become a jeweler (and the other way round) at any time.
   const addableRole = isDemo || !user ? null : roleToAdd(user.roles)
+
+  const accountId = user?.id
+  useFocusEffect(useCallback(() => {
+    if (!accountId || !addableRole) return
+    const request = new AbortController()
+    void getMe(request.signal).then(({ id, roles }) => {
+      if (!request.signal.aborted && id === accountId && roles.includes(addableRole)) {
+        dispatch(syncGrantedRoles({ id, roles }))
+      }
+    }).catch(() => undefined)
+    return () => request.abort()
+  }, [accountId, addableRole, dispatch]))
 
   const switchTo = (role: MarketplaceRole) => {
     setBusy(true)

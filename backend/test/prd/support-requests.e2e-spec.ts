@@ -41,7 +41,12 @@ describe('POST /support/requests', () => {
     expect(Object.keys(res.body.data)).toEqual(['id']);
     const row = await t.prisma.supportRequest.findUniqueOrThrow({ where: { id: res.body.data.id } });
     expect(row).toMatchObject({ userId: user.id, name: 'דנה לוי', phone: '+972501234567', email: 'dana@example.test' });
-    await deliver();
+    // Suites share the test database. Older batches can be ahead of this request.
+    const pending = await t.prisma.outboxEvent.count({ where: { processedAt: null, deadAt: null } });
+    for (let offset = 0; offset < pending; offset += 200) {
+      await deliver();
+      if ((await t.prisma.supportRequest.findUniqueOrThrow({ where: { id: row.id } })).mailedAt) break;
+    }
     await deliver();
     const mails = t.mailbox.to(INBOX).filter((mail) => mail.body.includes(marker));
     expect(mails).toHaveLength(1);

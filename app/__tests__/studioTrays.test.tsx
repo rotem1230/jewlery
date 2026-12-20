@@ -192,6 +192,10 @@ describe('what the trays change', () => {
     expect(onChange.mock.calls[1][0].chain.bead).toMatchObject({ headCode: 'BEZEL', stoneCode: 'DIAMOND' })
     act(() => slider(tree, 'ריווח').props.onChange(20))
     expect(onChange.mock.calls[2][0].chain.spacingMm).toBe(20)
+    const withHead = await render(<ChainTray step="beads" value={onChange.mock.calls[1][0]} onChange={onChange} onBeads={none} />)
+    expect(slider(withHead, 'ריווח').props.min).toBe(7)
+    act(() => slider(withHead, 'ריווח').props.onChange(2))
+    expect(onChange.mock.calls[3][0].chain.spacingMm).toBe(7)
     // What is written is what is read back.
     const bead = onChange.mock.calls[1][0].chain
     expect(metalFromParameters({ metal: { ...metal, chain: bead } }).chain).toEqual(bead)

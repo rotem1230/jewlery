@@ -35,6 +35,7 @@ export class AiController {
 
   /** How many AI pictures are left this period (the client's images §3, QA 09.12). */
   @Get('quota')
+  @ApiOperation({ summary: 'Available AI renders', description: 'remaining is usable now. planRemaining includes carryover and gifts, dailyRemaining is the 24-hour allowance left, and freeLimit is the free designer allowance for 30 days. A null plan limit means unlimited.' })
   quota(@Req() req: AuthedRequest) {
     return this.ai.quota(req.user);
   }

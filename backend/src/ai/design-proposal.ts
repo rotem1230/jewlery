@@ -104,14 +104,20 @@ function stoneOf(value: unknown, usualMm: number): Rec | null {
  * the jewelers' rules allow (a band wide enough for its stones and settings), anything else left
  * out. The size of the piece, its notes and pictures stay the design's own. Null: nothing usable.
  */
-export function designFromProposal(itemCode: string, answer: unknown, current: unknown): Rec | null {
+export function designFromProposal(
+  itemCode: string, answer: unknown, current: unknown,
+  available?: { code: string; purities: { code: string }[] }[],
+): Rec | null {
   const seen = rec(answer);
   const now = rec(current);
   const metalCode = among(seen.metalCode, Object.keys(METALS));
   if (!metalCode) return null;
   const ring = itemCode === 'RING';
   const oldMetal = rec(now.metal);
-  const purity = among(oldMetal.purityCode, METALS[metalCode]) ?? METALS[metalCode][0];
+  const offered = available?.find((m) => m.code === metalCode);
+  const purities = METALS[metalCode].filter((code) => !available || offered?.purities.some((p) => p.code === code));
+  if (!purities.length) return null;
+  const purity = among(oldMetal.purityCode, purities) ?? purities[0];
   const metal: Rec = { ...(oldMetal.claspCode !== undefined ? { claspCode: oldMetal.claspCode } : {}), metalCode, purityCode: purity };
   const size: Rec = { ...rec(now.size) };
 

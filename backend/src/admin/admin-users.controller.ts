@@ -3,6 +3,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { User, UserRole } from '@prisma/client';
 import { Request } from 'express';
 import { Roles } from '../authorization/decorators/roles.decorator';
+import { AddRoleDto } from '../auth/dto/auth.dto';
 import { AdminUsersService } from './admin-users.service';
 import { AdminUsersQueryDto, GiftRendersDto, ReviewChatReportDto, SuspendUserDto } from './dto/admin-users.dto';
 import { RenderLedgerService } from '../ai/render-ledger.service';
@@ -34,6 +35,12 @@ export class AdminUsersController {
   @ApiOperation({ summary: "An account's summary (no private content)" })
   detail(@Param('id', ParseUUIDPipe) id: string) {
     return this.users.detail(id);
+  }
+
+  @Post('users/:id/roles')
+  @ApiOperation({ summary: 'Grant an existing account the designer or jeweler role, leaving its active role alone' })
+  grantRole(@Param('id', ParseUUIDPipe) id: string, @Body() dto: AddRoleDto, @Req() req: AuthedRequest) {
+    return this.users.grantRole(req.user.id, id, dto.role);
   }
 
   @Post('users/:id/suspend')

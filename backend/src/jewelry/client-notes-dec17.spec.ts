@@ -1,7 +1,40 @@
 /** The client's notes of 17.12 in the shared geometry and the rules the server saves by. */
 import { CUTS, ELEMENTS, SETTINGS, STONES, finishOf, offeredCuts } from './catalog';
-import { JewelryModel, buildJewelry, dragPlacement, specFromParameters } from './geometry';
+import { JewelryModel, buildJewelry, dragPlacement, earringItemOffset, specFromParameters } from './geometry';
 import { catalogErrors } from './parameters-check';
+
+describe('a manually positioned earring face', () => {
+  it.each(['stud', 'drop'])('keeps the first stone and element mirrored and connected on a %s', (style) => {
+    for (const kind of ['stone', 'element'] as const) {
+      const placement = { angleDeg: 240, offsetMm: 12, manual: true };
+      const spec = specFromParameters('EARRINGS', {
+        size: { earringStyleCode: style },
+        ...(kind === 'stone' ? { stones: [stone({ placement })] } : { elements: [{ elementCode: 'HEART', sizeMm: 6, placement }] }),
+      });
+      expect(earringItemOffset(spec, kind, 0)).toEqual({ angleDeg: 240, offsetMm: 12 });
+      const model = buildJewelry(spec);
+      if (kind === 'stone') {
+        const face = points(model.parts.find(p => p.material !== 'metal')!.mesh.positions);
+        expect(face.some(([x, y]) => x < -16 && y < -10)).toBe(true);
+        expect(face.some(([x, y]) => x > 16 && y < -10)).toBe(true);
+      }
+      expect(floatingShells(model, 0.45)).toBeLessThanOrEqual(2);
+    }
+  });
+});
+
+describe('a long chain filled by hand', () => {
+  it('keeps every stone and its own head beyond 40, including in the geometry', () => {
+    const params = {
+      size: { necklaceLengthCm: 90 },
+      stones: Array.from({ length: 80 }, (_, i) => stone({ headCode: 'BEZEL', placement: { angleDeg: i * 4.5 } })),
+    };
+    expect(catalogErrors('NECKLACE', params)).toEqual([]);
+    const spec = specFromParameters('NECKLACE', params);
+    expect(spec.stones).toHaveLength(80);
+    expect(spec.stones[79].headCode).toBe('BEZEL');
+  });
+});
 
 type P = [number, number, number];
 const build = (type: string, parameters: object) => buildJewelry(specFromParameters(type, parameters));
@@ -153,6 +186,17 @@ describe('the ring', () => {
 
 describe('chains of balls', () => {
   const chain = (extra: object, styleCode = 'BALL') => ({ size: { necklaceLengthCm: 42 }, metal: { metalCode: 'YELLOW_GOLD', purityCode: '18K', chain: { styleCode, widthMm: 2, thicknessMm: 2, ...extra } } });
+  it.each(['BALL', 'SATELLITE'])('uses the chosen spacing beyond sixty replacements on %s', (style) => {
+    const row = (spacingMm: number) => {
+      const model = build('NECKLACE', chain({ spacingMm, bead: { headCode: 'BEZEL', stoneCode: 'RUBY', cutCode: 'ROUND', sizeMm: 2 } }, style));
+      return model.parts.filter((part) => part.material === 'stone').reduce((n, part) => n + part.mesh.indices.length, 0);
+    };
+    // A 420 mm chain at 5 mm has 84 stones, versus 42 at 10 mm.
+    const fewer = row(10);
+    expect(fewer).toBeGreaterThan(0);
+    expect(row(5)).toBe(fewer * 2);
+  });
+
   it('the balls give way to elements, or to stones in settings, at the chosen spacing', () => {
     const stones = build('NECKLACE', chain({ spacingMm: 20, bead: { headCode: 'BEZEL', stoneCode: 'RUBY', cutCode: 'ROUND', sizeMm: 4 } }));
     expect(stones.parts.some((p) => p.material === 'stone' && p.stone === 'RUBY')).toBe(true);

@@ -14,7 +14,7 @@ describe('migration safety', () => {
   it.each(migrationNames().filter((name) => name >= FIRST_GUARDED))('%s sets a lock timeout before taking locks', (name) => {
     const sql = fs.readFileSync(path.join(MIGRATIONS, name, 'migration.sql'), 'utf8');
     const statements = sql
-      .split('\n')
+      .split(/\r?\n/)
       .filter((line) => line.trim() !== '' && !line.trim().startsWith('--'));
     // LOCAL: the migration runs as one transaction; the setting must not outlive it on a pooled session.
     expect(statements[0]).toMatch(/^SET LOCAL lock_timeout = '\d+s';$/);

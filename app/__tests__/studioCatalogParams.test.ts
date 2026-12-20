@@ -374,13 +374,14 @@ describe('drag & drop and duplicate in the elements tab (1.12)', () => {
 
   it('the radius along which the piece carries its elements (mm)', () => {
     const auto = { angleDeg: null, offsetMm: 0, rotationDeg: 0 }
-    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, 17, auto)).toBeCloseTo(10.1, 5)
-    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(10.1, 5)
-    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, 20, auto)).toBeCloseTo(11.6, 5)
+    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, 17, auto)).toBeCloseTo(10.3, 5)
+    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(10.3, 5)
+    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, 20, auto)).toBeCloseTo(11.8, 5)
+    expect(pieceRadiusMm('RING', { bandWidthMm: 3, bandThicknessMm: 2.5 }, 20, auto)).toBeCloseTo(12.5, 5)
     expect(pieceRadiusMm('NECKLACE', { bandWidthMm: 3, necklaceLengthCm: 50 }, null, auto)).toBeCloseTo(500 / (2 * Math.PI), 5)
     expect(pieceRadiusMm('NECKLACE', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(450 / (2 * Math.PI), 5)
-    expect(pieceRadiusMm('BRACELET', { bandWidthMm: 3, wristCircumferenceCm: 18 }, null, auto)).toBeCloseTo(180 / (2 * Math.PI), 5)
-    expect(pieceRadiusMm('BRACELET', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(165 / (2 * Math.PI), 5)
+    expect(pieceRadiusMm('BRACELET', { bandWidthMm: 3, wristCircumferenceCm: 18 }, null, auto)).toBeCloseTo(195 / (2 * Math.PI), 5)
+    expect(pieceRadiusMm('BRACELET', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(180 / (2 * Math.PI), 5)
     expect(pieceRadiusMm('EARRINGS', { bandWidthMm: 3 }, null, { ...auto, offsetMm: 6 })).toBe(6)
     expect(pieceRadiusMm('EARRINGS', { bandWidthMm: 3 }, null, { ...auto, offsetMm: 1 })).toBe(4)
   })

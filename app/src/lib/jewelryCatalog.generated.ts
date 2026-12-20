@@ -647,6 +647,23 @@ export function caratEstimate(stoneCode: unknown, cut: CutCode, sizeMm: number):
 
 /** The sheet's range for a stone: "2 mm – 1.5 ct". */
 export const STONE_MIN_MM = 2;
+export const MIN_STONE_GAP_MM = 0.2;
+/** Allowance for wrist movement, and height / width of the hanging necklace. */
+export const BRACELET_EASE_MM = 15;
+export const NECKLACE_ASPECT = 1.3;
+
+/**
+ * Mesh safety bounds, above the number of smallest stones that fit around the longest
+ * supported piece. The actual stopping point is found from occupied positions in the studio.
+ * Chains carry a head (1 mm extra), a ring may have flush stones. Lengths are in mm.
+ */
+export function stoneBuildLimit(type: string): number {
+  const pitch = STONE_MIN_MM + MIN_STONE_GAP_MM;
+  if (type === 'NECKLACE') return Math.ceil(1000 / (pitch + 1));
+  if (type === 'BRACELET') return Math.ceil((300 + BRACELET_EASE_MM) / (pitch + 1));
+  if (type === 'EARRINGS') return Math.ceil(((EARRING_ORBIT_MAX_MM + 1.6) / 1.6) ** 2);
+  return Math.ceil((CUSTOM_RING_SIZE_MAX_IL + 2 * Math.PI * BAND_THICKNESS_MAX_MM) / pitch);
+}
 export const STONE_MAX_CARAT = 1.5;
 
 /** The largest size (mm, one decimal, rounded down) at which the stone stays within 1.5 ct. */
@@ -1017,6 +1034,11 @@ export const BEAD_SPACING_MAX_MM = 60;
 /** What replaces a ball is this big (mm). */
 export const BEAD_SIZE_MIN_MM = 2;
 export const BEAD_SIZE_MAX_MM = 10;
+
+/** Pitch is centre-to-centre. Leave room for the metal of the setting as well as the stone. */
+export function minimumBeadPitch(sizeMm: number, hasHead: boolean): number {
+  return Math.max(BEAD_SPACING_MIN_MM, Math.round((sizeMm + (hasHead ? 1 + MIN_STONE_GAP_MM : 0.3)) * 10) / 10);
+}
 
 /** A personal element's outline (the AI's silhouette): loops of points in a square of -1 to 1. */
 export const MAX_OUTLINE_LOOPS = 6;

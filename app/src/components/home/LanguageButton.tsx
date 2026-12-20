@@ -17,7 +17,7 @@ export function LanguageButton() {
   return (
     <Pressable testID="language-button" onPress={() => void press()} disabled={busy} hitSlop={8} accessibilityRole="button" accessibilityLabel={t('languageSwitchA11y')}>
       <View style={styles.btn}>
-        <Text style={styles.label}>{locale === 'he' ? 'EN' : 'עב'}</Text>
+        <Text style={styles.label}>{locale === 'he' ? 'EN' : 'HE'}</Text>
       </View>
     </Pressable>
   )

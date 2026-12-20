@@ -69,6 +69,50 @@ describe('AI creations: kinds (17.12)', () => {
   /** The renders of the plan used so far (a failed creation is none). */
   const used = async (user: TestUser) => (await t.http.get(`${API}/ai/quota`).set(user.auth).expect(200)).body.data.used as number;
 
+  async function adult() {
+    const user = await registerVerified(t);
+    await t.prisma.user.update({ where: { id: user.id }, data: { birthDate: new Date('1990-01-01') } });
+    return user;
+  }
+
+  it('requires a known adult before receiving a temporary body photo', async () => {
+    const user = await registerVerified(t);
+    await uploadFile(t, user, PNG_BYTES, 'image/png', 'photo.png').field('purpose', 'body').expect(403);
+    expect(await t.prisma.upload.count({ where: { ownerUserId: user.id } })).toBe(0);
+  });
+
+  it('removes an abandoned body upload without a phone restart, leaving normal and recent uploads alone', async () => {
+    const user = await adult();
+    const send = async () => (await uploadFile(t, user, PNG_BYTES, 'image/png', 'photo.png').field('purpose', 'body').expect(201)).body.data.id;
+    const [old, fresh, normal] = [await send(), await send(), await upload(user)];
+    const design = await createDraftDesign(t, user);
+    await start(user, { kind: 'EDIT', designId: design.id, photoUploadId: fresh }).expect(404);
+    await start(user, { kind: 'DESIGN', designId: design.id, photoUploadId: fresh }).expect(404);
+    await t.prisma.upload.updateMany({ where: { id: { in: [old, normal] } }, data: { createdAt: new Date(Date.now() - 3600000) } });
+    await t.app.get(AiService).failStaleJobs();
+    const deleted = async (id: string) => (await t.prisma.upload.findUniqueOrThrow({ where: { id } })).deletedAt;
+    expect(await deleted(old)).not.toBeNull();
+    expect(await t.prisma.uploadBlob.count({ where: { uploadId: old } })).toBe(0);
+    expect(await deleted(fresh)).toBeNull();
+    expect(await deleted(normal)).toBeNull();
+  });
+
+  it('a metal disabled by the administrator is not proposed or charged', async () => {
+    const user = await registerVerified(t);
+    const design = await createDraftDesign(t, user);
+    const metal = await t.prisma.metal.findUniqueOrThrow({ where: { code: 'ROSE_GOLD' } });
+    const before = await used(user);
+    try {
+      await t.prisma.metal.update({ where: { id: metal.id }, data: { isActive: false } });
+      engine.answer = { metalCode: 'ROSE_GOLD' };
+      const job = await start(user, { kind: 'EDIT', designId: design.id, photoUploadId: await upload(user) }).expect(202);
+      expect((await ended(user, job.body.data.id)).status).toBe('FAILED');
+      expect(await used(user)).toBe(before);
+    } finally {
+      await t.prisma.metal.update({ where: { id: metal.id }, data: { isActive: metal.isActive } });
+    }
+  });
+
   describe('a personal element', () => {
     it('comes back as an outline the design can be saved with; it uses one render and stores no picture', async () => {
       const user = await registerVerified(t);
@@ -163,7 +207,7 @@ describe('AI creations: kinds (17.12)', () => {
     it('waits for the privacy policy: off, nothing is sent, agreement or not', async () => {
       await flag(false);
       try {
-        const user = await registerVerified(t);
+        const user = await adult();
         const refused = await start(user, { kind: 'WORN', ...(await ready(user)), photoConsent: true }).expect(403);
         expect(refused.body.code).toBe('FEATURE_DISABLED');
         expect(engine.generated).toEqual([]);
@@ -176,7 +220,7 @@ describe('AI creations: kinds (17.12)', () => {
     const consents = (userId: string) => t.prisma.userConsent.findMany({ where: { userId, kind: 'AI_BODY_PHOTO' } });
 
     it('is made with their agreement, which is kept; the photo is deleted once it is done', async () => {
-      const user = await registerVerified(t);
+      const user = await adult();
       const work = await ready(user);
       const job = await start(user, { kind: 'WORN', ...work, photoConsent: true }).expect(202);
       const done = await ended(user, job.body.data.id);
@@ -196,7 +240,7 @@ describe('AI creations: kinds (17.12)', () => {
     });
 
     it('is not started without the agreement, the design or the photo; nothing is sent and nothing is used', async () => {
-      const user = await registerVerified(t);
+      const user = await adult();
       const work = await ready(user);
       const before = await used(user);
       const code = async (body: object) => (await start(user, { kind: 'WORN', ...body }).expect(400)).body.code;
@@ -213,7 +257,7 @@ describe('AI creations: kinds (17.12)', () => {
     });
 
     it("never with another user's photo or design", async () => {
-      const [user, other] = [await registerVerified(t), await registerVerified(t)];
+      const [user, other] = [await adult(), await adult()];
       const [mine, theirs] = [await ready(user), await ready(other)];
       await start(user, { kind: 'WORN', designId: mine.designId, photoUploadId: theirs.photoUploadId, photoConsent: true }).expect(404);
       await start(user, { kind: 'WORN', designId: theirs.designId, photoUploadId: mine.photoUploadId, photoConsent: true }).expect(403);
@@ -222,8 +266,16 @@ describe('AI creations: kinds (17.12)', () => {
       expect((await t.prisma.upload.findUniqueOrThrow({ where: { id: theirs.photoUploadId } })).deletedAt).toBeNull();
     });
 
-    it("never of a minor, a parent's approval or not", async () => {
+    it('cannot send an existing image for a person whose age is unknown', async () => {
       const user = await registerVerified(t);
+      const refused = await start(user, { kind: 'WORN', ...(await ready(user)), photoConsent: true }).expect(403);
+      expect(refused.body.code).toBe('AI_PHOTO_ADULTS_ONLY');
+      expect(engine.generated).toEqual([]);
+      expect(await consents(user.id)).toEqual([]);
+    });
+
+    it("never of a minor, a parent's approval or not", async () => {
+      const user = await adult();
       const work = await ready(user);
       const birthDate = new Date(Date.UTC(new Date().getUTCFullYear() - 16, 0, 1));
       await t.prisma.user.update({ where: { id: user.id }, data: { birthDate, guardianScopes: ['USE', 'GALLERY', 'JEWELERS'] } });
@@ -234,7 +286,7 @@ describe('AI creations: kinds (17.12)', () => {
     });
 
     it('a failure deletes the photo too, and gives the render back', async () => {
-      const user = await registerVerified(t);
+      const user = await adult();
       const work = await ready(user);
       const before = await used(user);
       engine.fail = true;
@@ -246,7 +298,7 @@ describe('AI creations: kinds (17.12)', () => {
     });
 
     it('a picture of them wearing a design goes to the provider as nothing else', async () => {
-      const user = await registerVerified(t);
+      const user = await adult();
       const work = await ready(user);
       const worn = await ended(user, (await start(user, { kind: 'WORN', ...work, photoConsent: true }).expect(202)).body.data.id);
       await settled();
@@ -263,7 +315,7 @@ describe('AI creations: kinds (17.12)', () => {
     });
 
     it('a photo left behind by a server that stopped goes with the next sweep, long before its picture', async () => {
-      const user = await registerVerified(t);
+      const user = await adult();
       const work = await ready(user);
       const job = await t.prisma.aiGenerationJob.create({
         data: { requestedById: user.id, designId: work.designId, kind: 'WORN', prompt: 'x y z', status: 'SUCCEEDED', inputUploadId: work.photoUploadId },
@@ -274,7 +326,7 @@ describe('AI creations: kinds (17.12)', () => {
     });
 
     it("an admin neither, with another's design", async () => {
-      const [admin, other] = [await registerVerified(t), await registerVerified(t)];
+      const [admin, other] = [await adult(), await adult()];
       await t.prisma.user.update({ where: { id: admin.id }, data: { roles: ['DESIGNER', 'ADMIN'] } });
       const theirs = await ready(other);
       for (const kind of ['WORN', 'EDIT']) {
@@ -283,7 +335,7 @@ describe('AI creations: kinds (17.12)', () => {
     });
 
     it('a photo that is also their profile picture is not taken from there', async () => {
-      const user = await registerVerified(t);
+      const user = await adult();
       const work = await ready(user);
       await t.prisma.user.update({ where: { id: user.id }, data: { avatarUploadId: work.photoUploadId } });
       const job = await start(user, { kind: 'WORN', ...work, photoConsent: true }).expect(202);
@@ -293,7 +345,7 @@ describe('AI creations: kinds (17.12)', () => {
     });
 
     it('its picture is kept for a while and then deleted; pictures of designs stay', async () => {
-      const user = await registerVerified(t);
+      const user = await adult();
       const work = await ready(user);
       const worn = await ended(user, (await start(user, { kind: 'WORN', ...work, photoConsent: true }).expect(202)).body.data.id);
       const plain = await ended(user, (await start(user, { designId: work.designId }).expect(202)).body.data.id);
@@ -319,7 +371,7 @@ describe('AI creations: kinds (17.12)', () => {
     });
 
     it('twelve at once make one creation, one agreement, one render used', async () => {
-      const user = await registerVerified(t);
+      const user = await adult();
       const work = await ready(user);
       const before = await used(user);
       const statuses = await Promise.all(Array.from({ length: 12 }, () => start(user, { kind: 'WORN', ...work, photoConsent: true }).then((res) => res.status)));

@@ -19,7 +19,7 @@ import {
   BEAD_SIZE_MAX_MM,
   BEAD_SIZE_MIN_MM,
   BEAD_SPACING_MAX_MM,
-  BEAD_SPACING_MIN_MM,
+  minimumBeadPitch,
   CHAIN_STYLES,
   CLASPS,
   CUTS,
@@ -207,7 +207,13 @@ export function ChainTray({ step, value, advice, onChange, onBeads }: { step: 's
   const named = useNamed()
   const chain = value.chain
   if (step === 'beads' && chain) {
-    const set = (change: Partial<NonNullable<StudioMetal['chain']>>) => onChange({ ...value, chain: { ...chain, ...change } })
+    const minPitch = (c: typeof chain) => Math.ceil(minimumBeadPitch(c.bead?.sizeMm ?? c.widthMm, !!c.bead?.headCode))
+    const set = (change: Partial<NonNullable<StudioMetal['chain']>>) => {
+      const next = { ...chain, ...change }
+      next.spacingMm = Math.max(next.spacingMm ?? 8, minPitch(next))
+      onChange({ ...value, chain: next })
+    }
+    const spacing = Math.max(chain.spacingMm ?? 8, minPitch(chain))
     const bead = chain.bead
     const sizeMm = bead?.sizeMm ?? 5
     return (
@@ -244,7 +250,7 @@ export function ChainTray({ step, value, advice, onChange, onBeads }: { step: 's
           />
         ) : null}
         <View style={styles.sliders}>
-          <StudioSlider label={t('trayBeadSpacing')} valueLabel={mm(chain.spacingMm ?? 8, t('studioMm'))} value={chain.spacingMm ?? 8} min={BEAD_SPACING_MIN_MM} max={BEAD_SPACING_MAX_MM} step={1} onChange={(spacingMm) => set({ spacingMm })} />
+          <StudioSlider label={t('trayBeadSpacing')} valueLabel={mm(spacing, t('studioMm'))} value={spacing} min={minPitch(chain)} max={BEAD_SPACING_MAX_MM} step={1} onChange={(spacingMm) => set({ spacingMm })} />
           {bead ? <StudioSlider label={t('traySize')} valueLabel={mm(sizeMm, t('studioMm'))} value={sizeMm} min={BEAD_SIZE_MIN_MM} max={BEAD_SIZE_MAX_MM} step={0.5} onChange={(next) => set({ bead: { ...bead, sizeMm: next } })} /> : null}
         </View>
       </>

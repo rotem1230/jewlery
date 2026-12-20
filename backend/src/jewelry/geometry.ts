@@ -20,6 +20,7 @@ import {
   BEAD_SIZE_MIN_MM,
   BEAD_SPACING_MAX_MM,
   BEAD_SPACING_MIN_MM,
+  minimumBeadPitch,
   CutCode,
   EARRING_ORBIT_MAX_MM,
   LEGACY_SETTINGS,
@@ -31,6 +32,9 @@ import {
   MAX_ROTATION_DEG,
   RING_TOP_DEG,
   STONES,
+  stoneBuildLimit,
+  BRACELET_EASE_MM,
+  NECKLACE_ASPECT,
   STONE_PALETTE,
   ShankProfile,
   ShankStyle,
@@ -84,6 +88,8 @@ export interface ItemPlacement {
    * still means the automatic distance beside the head, as before.
    */
   behindHead?: boolean;
+  /** New earring faces follow the finger. Older designs may store an ignored angle. */
+  manual?: boolean;
 }
 
 export interface StoneSpec extends ItemPlacement {
@@ -268,18 +274,15 @@ export const DEFAULT_WRIST_CM = 16.5;
  * Most stones / decorative elements one piece is built with. The server refuses more (they bound
  * the mesh, so a crafted design cannot exhaust memory).
  */
-export const MAX_STONES = 40;
+export const MAX_STONES = stoneBuildLimit('RING');
 /** Stones in heads of their own, besides the centre's (the weight cap). */
 export const MAX_OWN_HEADS = 40;
+export const headBuildLimit = (type: string) => type === 'RING' ? MAX_OWN_HEADS : stoneBuildLimit(type);
 /** Past this many stones in heads of their own, each head is drawn with fewer faces: the model stays light on a phone. */
 const MANY_HEADS = 6;
 export const MAX_ELEMENTS = 12;
-/** Most balls of a chain replaced by elements or settings (a closer spacing is opened up to it). */
-const MAX_BEADS = 60;
 /** Most stones in one row of a band setting. */
 export const MAX_BAND_STONES = 60;
-/** Room for the wrist to move inside a chain bracelet. */
-const BRACELET_EASE_MM = 15;
 const CENTER_STONE_MM = 5.2;
 
 // ---------------------------------------------------------------------------------------------
@@ -349,7 +352,7 @@ function readPlacement(placement: unknown, fallbackIndex: number): ItemPlacement
   const offsetMm = clamp(finite(p?.offsetMm) ?? 0, -50, 50);
   const rotationDeg = clamp(finite(p?.rotationDeg) ?? 0, -MAX_ROTATION_DEG, MAX_ROTATION_DEG);
   const behindHead = p?.behindHead === true;
-  if (deg != null) return { angle: deg * DEG, offsetMm, rotationDeg, placed: true, automatic: false, behindHead };
+  if (deg != null) return { angle: deg * DEG, offsetMm, rotationDeg, placed: true, automatic: false, behindHead, ...(p?.manual === true ? { manual: true } : {}) };
   const automatic = finite(p?.x) == null || finite(p?.y) == null;
   return { angle: placementAngle(placement, fallbackIndex), offsetMm, rotationDeg, placed: false, automatic, behindHead };
 }
@@ -457,7 +460,7 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
   const shankStyle: ShankStyle = kind === 'RING' ? shankStyleOf(size.shankStyle) : 'SINGLE';
   let stones: StoneSpec[] = [];
   if (Array.isArray(params.stones)) {
-    params.stones.slice(0, MAX_STONES).forEach((item, index) => {
+    params.stones.slice(0, stoneBuildLimit(kind)).forEach((item, index) => {
       const s = record(item);
       const stone = s ? readStone(s, index) : null;
       if (stone) stones.push(stone);
@@ -574,7 +577,7 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
   // A stone's own head: on a stone the piece's head does not hold.
   let ownHeads = 0;
   stones.forEach((stone, i) => {
-    if ((head && i === 0) || (kind !== 'RING' && i === 0) || (stone.headCode && ownHeads >= MAX_OWN_HEADS)) delete stone.headCode;
+    if ((head && i === 0) || (kind !== 'RING' && i === 0) || (stone.headCode && ownHeads >= headBuildLimit(kind))) delete stone.headCode;
     if (stone.headCode) ownHeads += 1;
   });
 
@@ -3943,8 +3946,8 @@ function charm(set: PartSet, element: ElementSpec, anchor: Vec3, down: Vec3, siz
 function beadedChain(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3, lengthMm: number): void {
   const { widthMm: w, thicknessMm: t, bead, spacingMm } = spec.chain;
   const size = bead?.sizeMm ?? w;
-  // Never closer than they are wide, nor more than the piece can be drawn with.
-  const spacing = Math.max(spacingMm ?? size * 1.4, size + 0.3, lengthMm / MAX_BEADS);
+  // The supported chain length and minimum physical pitch bound this count.
+  const spacing = Math.max(spacingMm ?? size * 1.4, minimumBeadPitch(size, Boolean(bead?.stone)));
   chain(set.metal, curve, lengthMm, { style: 'CABLE', widthMm: clamp(w * 0.6, 1, 2.2), thicknessMm: clamp(t * 0.5, 0.6, 1.4) });
   const { points } = resampleClosed(curve, Math.max(3, Math.floor(lengthMm / spacing)));
   points.forEach((p, i) => {
@@ -3966,21 +3969,10 @@ function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3,
   chainClasp(set.metal, spec.clasp, top);
   set.polishedTriangles = set.metal.indices.length / 3;
 
-  const pointAt = (angle: number) => {
-    // Angles map onto the curve the way the studio places items around the piece.
-    let best = bottom;
-    let bestDist = Infinity;
-    const target: Vec3 = [Math.cos(angle), Math.sin(angle), 0];
-    for (let i = 0; i < 360; i++) {
-      const p = curve(i / 360);
-      const d = len(sub(norm(sub(p, centre)), target));
-      if (d < bestDist) {
-        bestDist = d;
-        best = p;
-      }
-    }
-    return best;
-  };
+  // A ray against the exact ellipse. A 360-sample lookup merged adjacent positions
+  // when a long chain was filled with small stones at sub-degree intervals.
+  const pointAt = (angle: number): Vec3 =>
+    add(centre, scale([Math.cos(angle), Math.sin(angle), 0], chainRadiusAt(spec, angle)));
   const [main, ...others] = spec.stones;
   const hung: Hung[] = [];
   /**
@@ -4057,7 +4049,7 @@ function chainRadii(spec: JewelrySpec): [number, number] {
     return [r, r];
   }
   // 1.3× taller than wide, its perimeter the chain's length (Ramanujan).
-  const ratio = 1.3;
+  const ratio = NECKLACE_ASPECT;
   const perimeter = Math.PI * (3 * (1 + ratio) - Math.sqrt((3 + ratio) * (1 + 3 * ratio)));
   const a = spec.necklace.lengthMm / perimeter;
   return [a, a * ratio];
@@ -4096,7 +4088,7 @@ const STUD_BEHIND_HEAD_Z = -0.4;
 function studHeadReachMm(spec: JewelrySpec): number | null {
   const [main, second] = spec.stones;
   // A head chosen before its stone stands where the stone will.
-  if (spec.itemType !== 'EARRINGS' || spec.earrings.style !== 'stud' || (!main && !spec.setting)) return null;
+  if (spec.itemType !== 'EARRINGS' || spec.earrings.style !== 'stud' || (main?.manual && main.offsetMm > 0) || (!main && !spec.setting)) return null;
   const size = stoneSize(main, 5);
   if (!second || second.placed) return size / 2;
   const melee = clamp(second.sizeMm ?? size * 0.22, 0.9, 1.6);
@@ -4151,14 +4143,15 @@ export function earringItemOffset(
   const reach = earringReachMm(spec);
   if (kind === 'stone') {
     const stone = spec.stones[index];
-    if (!stone || index === 0) return null;
+    if (!stone) return null;
+    if (index === 0) return stone.manual ? place(stone.angle, stone.offsetMm) : null;
     if (stud && index === 1 && !stone.placed) return null;
     return place(stone.angle, earringOrbitMm(stone.offsetMm, reach, stoneSize(stone, 2)));
   }
   const element = spec.elements[index];
   if (!element || !standsAlone(element)) return null;
   // Without a stone a stud's first element is its face and a drop's hangs below: the middle.
-  if (spec.elements.find(standsAlone) === element && !(stud && hanging)) return null;
+  if (spec.elements.find(standsAlone) === element && !(stud && hanging)) return element.manual ? place(element.angle, element.offsetMm) : null;
   if (stud && hanging && behindStudHead(element)) return place(element.angle, 0);
   return place(element.angle, earringOrbitMm(element.offsetMm, reach, elementSize(element, 5)));
 }
@@ -4169,6 +4162,11 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: 
   // Elements put on another are drawn on it (`face`), not in a place of their own.
   const [element, ...extraElements] = spec.elements.filter(standsAlone);
   const base: Vec3 = [offsetX, 0, 0];
+  // The ear wire / post stays put. The first item, like later items, can be placed
+  // away from it. Only new manual placements opt in, so old designs keep their seats.
+  const anchor = base;
+  const offset = (item: ItemPlacement, z: number): Vec3 =>
+    add(anchor, [Math.cos(item.angle) * item.offsetMm * (mirror ? -1 : 1), Math.sin(item.angle) * item.offsetMm, z]);
   const turned = <T extends ItemPlacement>(item: T): T => (mirror ? { ...item, rotationDeg: -item.rotationDeg } : item);
   // A shape is drawn mirrored with its place (a dolphin faces the other way); letters still read.
   const flipped = (el: ElementSpec) => mirror && !el.text;
@@ -4185,7 +4183,7 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: 
     if (nearest && nearest.gap > -reach) {
       hangBy(set.metal, hangsFrom, flat);
       // A stud's head narrows behind its stone: an arm goes out from its foot to what hangs on it.
-      if (nearest.on === studHead) tube(set.metal, [add(base, [0, 0, -0.1]), nearest.edge], 0.35, 8, false);
+      if (nearest.on === studHead) tube(set.metal, [add(studHead.centre, [0, 0, -0.1]), nearest.edge], 0.35, 8, false);
     }
     hung.push(flat);
   };
@@ -4229,15 +4227,21 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: 
     // Post behind the face, then a stone in its head, a shaped element, or a polished dome.
     tube(set.metal, [add(base, [0, 0, -0.5]), add(base, [0, 0, -11])], 0.45, 10, false);
     studBack(set.metal, spec.clasp, base);
+    const first = main ?? (spec.setting ? undefined : element);
+    const seat = first?.manual ? offset(first, 0) : base;
+    if (first?.manual && first.offsetMm > 0) {
+      // A solid arm on the back of the face runs to the fixed post.
+      tube(set.metal, [add(base, [0, 0, -0.6]), add(seat, [0, 0, -0.3]), seat], 0.45, 10, false);
+    }
     if (main || spec.setting) {
       // The stone in its head, or the head chosen before its stone (the client's notes of 7.12).
       const size = stoneSize(main, 5);
-      studHead = { centre: [base[0], base[1], 0.2], reach: size / 2 + wallOf(size) };
+      studHead = { centre: [seat[0], seat[1], 0.2], reach: size / 2 + wallOf(size) };
       hung.push(studHead);
       const shape: CutCode = main?.shape ?? 'ROUND';
       const { pavilion } = cutProfile(shape, size);
       const lift = Math.max(pavilion, size * 0.2) + 0.8;
-      const frame = frameFromUp(add(base, [0, 0, lift]), [0, 0, 1], [0, 1, 0]);
+      const frame = frameFromUp(add(seat, [0, 0, lift]), [0, 0, 1], [0, 1, 0]);
       if (main) set.stoneOf(0, () => setStone(set, set.metal, frame, turned(main), size, spec.setting ?? 'BASKET', spec.prongs, lift + 0.4));
       else setHead(set, set.metal, frame, shape, size, spec.setting!, spec.prongs, lift + 0.4);
       let reach = size / 2;
@@ -4252,10 +4256,10 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: 
           const count = Math.max(8, Math.floor((2 * Math.PI * halo) / (melee + 0.25)));
           for (let i = 0; i < count; i++) {
             const a = (i / count) * Math.PI * 2;
-            const origin = add(base, [Math.cos(a) * halo, Math.sin(a) * halo, 0.6]);
+            const origin = add(seat, [Math.cos(a) * halo, Math.sin(a) * halo, 0.6]);
             gem(set.stone(second.color, second.opaque, second.code), frameFromUp(origin, [0, 0, 1], [0, 1, 0]), 'ROUND', melee);
           }
-          torus(set.metal, add(base, [0, 0, 0.3]), [1, 0, 0], [0, 1, 0], halo, melee * 0.5, 48);
+          torus(set.metal, add(seat, [0, 0, 0.3]), [1, 0, 0], [0, 1, 0], halo, melee * 0.5, 48);
         });
         reach += melee / 2;
       }
@@ -4263,8 +4267,8 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: 
       decorate(true);
     } else if (element) {
       const size = elementSize(element, 8);
-      hung.push({ centre: [base[0], base[1], 0.2], reach: size / 2, edge: edgeOf(element, size) });
-      face(element, add(base, [0, 0, 0.5]), size);
+      hung.push({ centre: [seat[0], seat[1], 0.2], reach: size / 2, edge: edgeOf(element, size) });
+      face(element, add(seat, [0, 0, 0.5]), size);
       decorate();
     } else {
       // A polished metal ball.
@@ -4289,15 +4293,31 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: 
     const size = stoneSize(main, 6);
     // Its own loop goes through the ear wire's (the client's notes of 17.12: nothing floats).
     const reach = size / 2 + wallOf(size);
-    const at = add(base, [0, -(reach + LOOP_MM * 1.3), 0]);
+    const at = main?.manual ? offset(main, 0) : add(base, [0, -(reach + LOOP_MM * 1.3), 0]);
     const item: Hung = { centre: at, reach };
     hangBy(set.metal, base, item);
+    if (main?.manual && main.offsetMm < reach + LOOP_MM) {
+      // The loop lies within the face when a large head is dropped close to the hook.
+      tube(set.metal, [base, add(at, [0, 0, -0.5]), add(at, [reach, 0, -0.5])], 0.35, 8, false);
+    }
     hung.push(item);
     if (main) set.stoneOf(0, () => stoneStation(set, turned(main), at, size, spec.setting, spec.prongs, base));
     else headStation(set, at, size, spec.setting!, spec.prongs, base);
     y = at[1] - base[1] - reach;
   }
-  if (element) {
+  if (element?.manual) {
+    const size = elementSize(element, 9);
+    const at = offset(element, 0.2);
+    set.element(spec.elements.indexOf(element), () => {
+      if (hung.length) join(at, size / 2, edgeOf(element, size));
+      else {
+        const first = { centre: at, reach: size / 2, edge: edgeOf(element, size) };
+        hangBy(set.metal, base, first);
+        hung.push(first);
+      }
+    });
+    face(element, at, size);
+  } else if (element) {
     if (hanging) torus(set.metal, add(base, [0, y - 1.1, 0]), [0, 1, 0], [0, 0, 1], 1.1, 0.35, 20);
     const anchor = hanging ? y - 2.2 : 0;
     const size = elementSize(element, 9);
@@ -4329,7 +4349,7 @@ function buildEarrings(spec: JewelrySpec, set: PartSet): void {
 /** Builds the piece a spec describes. Deterministic: the same spec gives the same mesh. */
 export function buildJewelry(spec: JewelrySpec): JewelryModel {
   const set = new PartSet();
-  set.metal.coarseHeads = spec.stones.filter((stone) => stone.headCode).length > MANY_HEADS;
+  set.metal.coarseHeads = spec.stones.filter((stone) => spec.itemType !== 'RING' || stone.headCode).length > MANY_HEADS;
   if (spec.itemType === 'NECKLACE') buildNecklace(spec, set);
   else if (spec.itemType === 'BRACELET') buildBracelet(spec, set);
   else if (spec.itemType === 'EARRINGS') buildEarrings(spec, set);

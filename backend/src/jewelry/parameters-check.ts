@@ -36,7 +36,7 @@ import {
   stoneMaxMm,
   type CutCode,
 } from './catalog';
-import { MAX_BAND_STONES, MAX_ELEMENTS, MAX_OWN_HEADS } from './geometry';
+import { MAX_BAND_STONES, MAX_ELEMENTS, headBuildLimit } from './geometry';
 
 /**
  * The client catalogue's rules for design parameters: cuts each stone comes in, the colours each
@@ -72,9 +72,10 @@ export function catalogErrors(itemType: string, parameters: unknown, previous?: 
   }
   if (Array.isArray(params.stones)) {
     let heads = 0;
+    const limit = headBuildLimit(itemType);
     params.stones.forEach((s, i) => {
       stoneErrors(record(s), `/stones/${i}`, errors, saved);
-      stoneHeadErrors(record(s), `/stones/${i}`, errors, savedHeads, () => ++heads);
+      stoneHeadErrors(record(s), `/stones/${i}`, errors, savedHeads, limit, () => ++heads);
     });
   }
   const finish = params.finishCode;
@@ -183,6 +184,7 @@ function placementErrors(value: unknown, path: string, errors: string[]): void {
   numberErrors(p.angleDeg, `${path}/angleDeg`, 0, 360, '0–360', errors);
   numberErrors(p.offsetMm, `${path}/offsetMm`, -EARRING_ORBIT_MAX_MM, EARRING_ORBIT_MAX_MM, `-${EARRING_ORBIT_MAX_MM}–${EARRING_ORBIT_MAX_MM}`, errors);
   numberErrors(p.rotationDeg, `${path}/rotationDeg`, -MAX_ROTATION_DEG, MAX_ROTATION_DEG, `-${MAX_ROTATION_DEG}–${MAX_ROTATION_DEG}`, errors);
+  if (p.manual !== undefined && typeof p.manual !== 'boolean') errors.push(`${path}/manual must be true or false`);
   // A stud's element at the centre, behind the stone's head (the client's notes of 24.11).
   if (p.behindHead !== undefined && p.behindHead !== null && typeof p.behindHead !== 'boolean') {
     errors.push(`${path}/behindHead must be true or false`);
@@ -237,7 +239,7 @@ function stoneErrors(stone: Record<string, unknown> | null, path: string, errors
 
 /**
  * A stone's own head (the client's notes of 7.12, note 15; on every piece from 17.12): a head of the
- * catalogue ("NONE": no head), on MAX_OWN_HEADS stones at most. A head saved before
+ * catalogue ("NONE": no head), on limit stones at most. A head saved before
  * passes as it was saved. `counted` counts this stone among those with a head and says how many.
  */
 function stoneHeadErrors(
@@ -245,12 +247,13 @@ function stoneHeadErrors(
   path: string,
   errors: string[],
   saved: Map<string, number>,
+  limit: number,
   counted: () => number,
 ): void {
   const head = stone?.headCode;
   if (head === undefined || head === null || head === 'NONE') return;
-  if (counted() > MAX_OWN_HEADS) {
-    errors.push(`${path}/headCode: at most ${MAX_OWN_HEADS} stones may have a head of their own`);
+  if (counted() > limit) {
+    errors.push(`${path}/headCode: at most ${limit} stones may have a head of their own`);
     return;
   }
   const key = JSON.stringify(head);

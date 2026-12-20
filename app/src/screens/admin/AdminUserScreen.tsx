@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Alert, StyleSheet, TextInput } from 'react-native'
 import { useRoute } from '@react-navigation/native'
-import { getAdminUser, giftRenders, renderStatement, suspendUser, unsuspendUser, type RenderLedgerKind } from '@/src/api/admin'
-import { AdminCard, AdminRow, AdminScreen, AdminText, AdminTitle } from '@/src/components/admin/AdminLayout'
+import { getAdminUser, giftRenders, grantUserRole, renderStatement, suspendUser, unsuspendUser, type RenderLedgerKind } from '@/src/api/admin'
+import { adminAgeLabel, adminRoleNames, AdminCard, AdminRow, AdminScreen, AdminText, AdminTitle } from '@/src/components/admin/AdminLayout'
 import { Button } from '@/src/components/ui/Button'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { parseApiError } from '@/src/lib/api'
@@ -34,6 +34,15 @@ export function AdminUserScreen() {
     } finally {
       setBusy(false)
     }
+  }
+
+  const confirmGrant = (role: 'DESIGNER' | 'JEWELER') => {
+    if (!data || busy) return
+    const title = t(role === 'DESIGNER' ? 'admGrantDesigner' : 'admGrantJeweler')
+    Alert.alert(title, [data.email, t('admGrantConfirm')].join('\n'), [
+      { text: t('cancel'), style: 'cancel' },
+      { text: title, onPress: () => run(() => grantUserRole(userId, role)) },
+    ])
   }
 
   const onGift = () => {
@@ -70,12 +79,32 @@ export function AdminUserScreen() {
           <AdminCard>
             <AdminTitle>{data.name ?? data.email}</AdminTitle>
             <AdminText>{data.email}</AdminText>
-            <AdminRow label={t('admUserAge')} value={data.ageStatus} />
+            <AdminRow label={t('admUserAge')} value={adminAgeLabel(data.ageStatus)} />
             <AdminRow label={t('admUserDesigns')} value={String(data.designs)} />
             <AdminRow label={t('admUserChats')} value={String(data.conversations)} />
             <AdminRow label={t('admUserReports')} value={String(data.reportsAgainst)} />
             <AdminRow label={t('admUserPlan')} value={data.subscription?.plan?.nameHe ?? '—'} />
             {data.status === 'SUSPENDED' ? <AdminText muted>{`${t('admSuspended')}: ${data.suspensionReason ?? ''}`}</AdminText> : null}
+          </AdminCard>
+          <AdminCard>
+            <AdminTitle>{t('admUserRoles')}</AdminTitle>
+            <AdminText>{adminRoleNames(data.roles)}</AdminText>
+            {data.status === 'ACTIVE' && data.emailVerifiedAt ? (
+              <>
+                {!data.roles.includes('DESIGNER') ? (
+                  <Button testID="admin-grant-DESIGNER" size="sm" variant="outline" disabled={busy} onPress={() => confirmGrant('DESIGNER')}>
+                    {t('admGrantDesigner')}
+                  </Button>
+                ) : null}
+                {!data.roles.includes('JEWELER') ? (
+                  data.ageStatus === 'ADULT' ? (
+                    <Button testID="admin-grant-JEWELER" size="sm" variant="outline" disabled={busy} onPress={() => confirmGrant('JEWELER')}>
+                      {t('admGrantJeweler')}
+                    </Button>
+                  ) : <AdminText muted>{t('admJewelerAge')}</AdminText>
+                ) : null}
+              </>
+            ) : null}
           </AdminCard>
           <AdminCard>
             <AdminTitle>{t('admRenderBalance')}</AdminTitle>

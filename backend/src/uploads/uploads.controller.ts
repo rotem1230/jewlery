@@ -23,6 +23,7 @@ import { JwtService } from '@nestjs/jwt';
 import { SkipThrottle } from '@nestjs/throttler';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { assertAdultPhoto } from '../users/age';
 import { User, UserStatus } from '@prisma/client';
 import { Request, Response } from 'express';
 import { JwtPayload } from '../auth/interfaces/auth-user.interface';
@@ -73,19 +74,20 @@ export class UploadsController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Upload a file (max 10MB). Returns the upload row and a signed contentUrl.' })
+  @ApiOperation({ summary: 'Upload a file (max 10MB). Returns the upload row and a signed contentUrl.', description: 'Set multipart purpose=body for a temporary body photo. Unclaimed photos expire after 15 minutes and cannot be used for other AI creations.' })
   @ApiConsumes('multipart/form-data')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 10_485_760, files: 1, fields: 10 } }))
-  upload(@UploadedFile() file: Express.Multer.File | undefined, @Req() req: AuthedRequest) {
+  upload(@UploadedFile() file: Express.Multer.File | undefined, @Req() req: AuthedRequest, @Body('purpose') purpose?: string) {
     if (!file) {
       throw new BadRequestException({ success: false, message: 'A file is required (multipart field "file")' });
     }
+    if (purpose === 'body') assertAdultPhoto(req.user);
     return this.uploads.createLocal(req.user.id, {
       buffer: file.buffer,
       mimetype: file.mimetype,
       size: file.size,
       originalname: file.originalname,
-    });
+    }, purpose === 'body');
   }
 
   /**

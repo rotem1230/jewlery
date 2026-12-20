@@ -2,7 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { ItemType, ItemTypeConfig } from '@prisma/client';
 import Ajv, { ErrorObject, ValidateFunction } from 'ajv';
 import { PrismaService } from '../database/prisma.service';
-import { MAX_ELEMENTS, MAX_STONES } from '../jewelry/geometry';
+import { stoneBuildLimit } from '../jewelry/catalog';
+import { MAX_ELEMENTS } from '../jewelry/geometry';
 import { catalogErrors } from '../jewelry/parameters-check';
 
 export type ItemTypeWithConfig = ItemType & { config: ItemTypeConfig | null };
@@ -197,8 +198,9 @@ export class WizardEngineService {
 
     // Hard bounds whatever the item type's schema says: every design is built into a mesh.
     const raw = (parameters ?? {}) as Record<string, unknown>;
-    if (Array.isArray(raw.stones) && raw.stones.length > MAX_STONES) {
-      return { valid: false, errors: [`/stones must have at most ${MAX_STONES} items`] };
+    const stoneLimit = stoneBuildLimit(itemType.code);
+    if (Array.isArray(raw.stones) && raw.stones.length > stoneLimit) {
+      return { valid: false, errors: [`/stones must have at most ${stoneLimit} items`] };
     }
     if (Array.isArray(raw.elements) && raw.elements.length > MAX_ELEMENTS) {
       return { valid: false, errors: [`/elements must have at most ${MAX_ELEMENTS} items`] };

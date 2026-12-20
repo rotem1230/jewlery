@@ -56,8 +56,7 @@ export function assertNotMinor(user: AgedUser): void {
 
 /** A photo of a minor is never sent to the AI provider, a parent's approval or not (the client's notes of 17.12). */
 export function assertAdultPhoto(user: AgedUser): void {
-  const status = ageStatus(user);
-  if (status === 'MINOR_PENDING' || status === 'MINOR_APPROVED') {
+  if (ageStatus(user) !== 'ADULT') {
     throw new ForbiddenException({ success: false, message: 'AI pictures on a photo are for adults only', code: 'AI_PHOTO_ADULTS_ONLY' });
   }
 }

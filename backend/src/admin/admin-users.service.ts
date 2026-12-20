@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, UserRole, UserStatus } from '@prisma/client';
 import { AuditService } from '../audit/audit.service';
+import type { AddRoleDto } from '../auth/dto/auth.dto';
 import { TokenService } from '../auth/services/token.service';
 import { PrismaService } from '../database/prisma.service';
 import { lockUser } from '../database/row-locks';
@@ -106,6 +107,33 @@ export class AdminUsersService {
     ]);
     const { birthDate, guardianScopes, ...shown } = user;
     return { ...shown, name: nameOf(user), ageStatus: ageStatus({ birthDate, guardianScopes }), designs, conversations, subscription, reportsAgainst };
+  }
+
+  async grantRole(adminId: string, id: string, role: AddRoleDto['role']) {
+    return this.prisma.$transaction(async (tx) => {
+      // Serialize with self-service role changes and suspension. Never issue tokens for another user.
+      await lockUser(tx, id);
+      const user = await tx.user.findFirst({
+        where: { id, deletedAt: null },
+        select: { status: true, emailVerifiedAt: true, roles: true, birthDate: true },
+      });
+      if (!user) throw new NotFoundException({ success: false, message: 'User not found' });
+      if (user.status !== UserStatus.ACTIVE || !user.emailVerifiedAt) {
+        throw new BadRequestException({ success: false, message: 'An active verified account is required', code: 'ACCOUNT_NOT_ACTIVE' });
+      }
+      if (user.roles.includes(role)) return { ok: true };
+      if (role === UserRole.JEWELER && ageStatus(user) !== 'ADULT') {
+        throw new ForbiddenException({ success: false, message: 'A jeweler account is for adults', code: 'JEWELER_MUST_BE_ADULT' });
+      }
+      await tx.user.update({ where: { id }, data: { roles: { push: role } } });
+      await tx.auditLog.create({
+        data: {
+          actorUserId: adminId, action: 'admin.user.grant_role', entityType: 'User', entityId: id,
+          before: { roles: user.roles }, after: { roles: [...user.roles, role] },
+        },
+      });
+      return { ok: true };
+    });
   }
 
   async suspend(adminId: string, id: string, reason: string) {

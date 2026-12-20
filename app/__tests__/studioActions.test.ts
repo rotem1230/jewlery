@@ -14,7 +14,7 @@ import {
   type Outcome,
   type StudioPiece,
 } from '../src/lib/studioActions'
-import { freeAngleDeg, pieceRadiusMm, ringDiameterMm, rowMostStones, stonesOverlapping, viewerParameters, STUDIO_MAX_STONES, type StudioItemType } from '../src/lib/studioParams'
+import { earringDrawnPlace, grabbableStones, grabbableElements, freeAngleDeg, pieceRadiusMm, ringDiameterMm, rowMostStones, stonesOverlapping, viewerParameters, STUDIO_MAX_STONES, type StudioItemType } from '../src/lib/studioParams'
 
 const RING = { size: { standard: 'IL', sizeCode: '52', bandWidthMm: 4 }, metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K' } }
 const CHAIN = { size: { necklaceLengthCm: 42 }, metal: RING.metal }
@@ -112,6 +112,22 @@ describe('delete', () => {
     expect(done(deleteItem('EARRINGS', one, { kind: 'stone', index: 0 })).stones).toEqual([])
   })
 
+  it.each([STUD, DROP])('the first earring item stays where it was dropped and can be dragged again', (base) => {
+    const blank = pieceFromParameters('EARRINGS', base)
+    const stone = done(dropStone('EARRINGS', blank, { stoneCode: 'RUBY' }, at(245, 10)))
+    const element = done(dropElement('EARRINGS', blank, { elementCode: 'HEART' }, at(300, 13)))
+    const s = shown('EARRINGS', base, stone)
+    const e = shown('EARRINGS', base, element)
+    expect(earringDrawnPlace(s, 'STONE', 0)).toEqual(at(245, 10))
+    expect(earringDrawnPlace(e, 'ELEMENT', 0)).toEqual(at(300, 13))
+    expect(grabbableStones('EARRINGS', stone.stones, s)).toEqual([0])
+    expect(grabbableElements('EARRINGS', element.elements, e)).toEqual([0])
+    const above = done(dropStone('EARRINGS', blank, { stoneCode: 'RUBY' }, at(90, 8)))
+    expect(onEarPart('EARRINGS', above, shown('EARRINGS', base, above))).toBe(base === DROP)
+    const overlapping = done(dropStone('EARRINGS', stone, { stoneCode: 'OPAL' }, at(245, 11)))
+    expect(stonesOverlapping('EARRINGS', overlapping.stones, shown('EARRINGS', base, overlapping), 4)).toEqual([0, 1])
+  })
+
   it('an index that is not there changes nothing', () => {
     const piece = pieceFromParameters('RING', RING)
     expect(deleteItem('RING', piece, { kind: 'stone', index: 3 })).toEqual({ piece, selected: null })
@@ -139,6 +155,20 @@ describe('copies: as many as the round has room for (17.12)', () => {
     // More than the six of before, and the round is full unless the most the piece takes came first.
     expect(piece.stones.length).toBeGreaterThan(8)
     if (piece.stones.length < STUDIO_MAX_STONES) expect(freeAngleDeg(type, piece.stones, shown(type, base, piece), radius, 0, 0, 4.5)).toBeNull()
+  })
+
+  it('uses the remaining arc on a long chain even after 40 copies and between whole degrees', () => {
+    const type = 'NECKLACE'
+    const base = { ...CHAIN, size: { necklaceLengthCm: 90 } }
+    let piece = done(dropStone(type, pieceFromParameters(type, base), { stoneCode: 'DIAMOND', headCode: 'BEZEL' }, at(0)))
+    piece.stones[0].sizeMm = 2
+    const radius = 900 / (2 * Math.PI)
+    for (let i = 1; i < 60; i++) {
+      piece = done(copyItem(type, piece, { kind: 'stone', index: i - 1 }, shown(type, base, piece), radius))
+    }
+    expect(piece.stones).toHaveLength(60)
+    expect(piece.stones[1].placement.angleDeg).toBeCloseTo(1.5)
+    expect(stonesOverlapping(type, piece.stones, shown(type, base, piece), radius)).toBeNull()
   })
 
   it('a copy of the centre stone has its setting; a copy of a flush stone lies flush', () => {

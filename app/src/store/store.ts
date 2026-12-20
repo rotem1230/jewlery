@@ -77,6 +77,14 @@ const authSlice = createSlice({
         state.persist = action.payload.persist
       }
     },
+    // An admin may have granted the second role since sign-in. Keep the current mode and tokens.
+    syncGrantedRoles(state, action: PayloadAction<Pick<AuthUser, 'id' | 'roles'>>) {
+      const user = state.user
+      if (!user || user.id !== action.payload.id) return
+      for (const role of action.payload.roles) {
+        if ((role === 'DESIGNER' || role === 'JEWELER') && !user.roles.includes(role)) user.roles.push(role)
+      }
+    },
     setActiveRole(state, action: PayloadAction<UserRole>) {
       if (state.user) {
         state.user.activeRole = action.payload
@@ -128,7 +136,7 @@ const authSlice = createSlice({
   },
 })
 
-export const { setSession, setActiveRole, setAccountAge, setTermsUpdate, clearSession, enterDemo } = authSlice.actions
+export const { setSession, syncGrantedRoles, setActiveRole, setAccountAge, setTermsUpdate, clearSession, enterDemo } = authSlice.actions
 
 const authPersistMiddleware: Middleware = (api) => (next) => (action) => {
   const result = next(action)

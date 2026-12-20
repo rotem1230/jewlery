@@ -5,7 +5,23 @@ import { ScreenTopBar } from '@/src/components/layout/ScreenTopBar'
 import { ErrorState } from '@/src/components/ui/ErrorState'
 import type { RangeKind } from '@/src/lib/admin'
 import { colors } from '@/src/theme/tokens'
-import { useTranslation } from '@/src/i18n'
+import { t as translate, useTranslation } from '@/src/i18n'
+
+export function adminRoleNames(roles: string[]) {
+  return roles.map((role) => {
+    if (role === 'DESIGNER') return translate('admDesigner')
+    if (role === 'JEWELER') return translate('admJeweler')
+    if (role === 'ADMIN') return translate('admRoleAdmin')
+    return role
+  }).join(' · ')
+}
+
+export function adminAgeLabel(status: string) {
+  if (status === 'ADULT') return translate('admAdult')
+  if (status === 'MINOR_APPROVED') return translate('admMinorApproved')
+  if (status === 'MINOR_PENDING') return translate('admMinorPending')
+  return translate('admUnknownAge')
+}
 
 /** An admin screen: title with back, pull to refresh, and the loading / error states of its data. */
 export function AdminScreen({

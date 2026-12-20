@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { StyleSheet, TextInput, View } from 'react-native'
-import { useNavigation } from '@react-navigation/native'
+import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import { listAdminUsers } from '@/src/api/admin'
-import { AdminCard, AdminScreen, AdminText, AdminTitle } from '@/src/components/admin/AdminLayout'
+import { adminAgeLabel, adminRoleNames, AdminCard, AdminScreen, AdminText, AdminTitle } from '@/src/components/admin/AdminLayout'
 import { Button } from '@/src/components/ui/Button'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { useTranslation } from '@/src/i18n'
@@ -23,6 +23,12 @@ export function AdminUsersScreen() {
     },
     { deps: [q, pages] },
   )
+  const opened = useRef(false)
+  const { refresh } = users
+  useFocusEffect(useCallback(() => {
+    if (opened.current) void refresh()
+    opened.current = true
+  }, [refresh]))
   const items = users.data?.items ?? []
   const search = () => {
     setPages(1)
@@ -50,7 +56,7 @@ export function AdminUsersScreen() {
         <AdminCard key={user.id} onPress={() => (navigation as { navigate: (screen: string, params: object) => void }).navigate('AdminUser', { userId: user.id })}>
           <AdminTitle>{user.name ?? user.email}</AdminTitle>
           <AdminText>{user.email}</AdminText>
-          <AdminText muted>{[user.roles.join(' / '), user.status === 'SUSPENDED' ? t('admSuspended') : null, user.ageStatus].filter(Boolean).join(' · ')}</AdminText>
+          <AdminText muted>{[adminRoleNames(user.roles), user.status === 'SUSPENDED' ? t('admSuspended') : null, adminAgeLabel(user.ageStatus)].filter(Boolean).join(' · ')}</AdminText>
         </AdminCard>
       ))}
       {items.length < (users.data?.total ?? 0) ? (

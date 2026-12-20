@@ -38,7 +38,7 @@ describe('AI pictures: what is left, what was made, and reporting one', () => {
     await made(user.id, { status: 'FAILED' });
     await made(user.id, { status: 'SUCCEEDED', daysAgo: 40 });
     const res = await t.http.get(`${API}/ai/quota`).set(user.auth).expect(200);
-    expect(res.body.data).toMatchObject({ limit: 10, used: 2, remaining: 8 });
+    expect(res.body.data).toMatchObject({ limit: 10, used: 2, remaining: 8, freeLimit: 10, planRemaining: 8 });
     await t.http.get(`${API}/ai/quota`).expect(401);
   });
 
@@ -49,7 +49,7 @@ describe('AI pictures: what is left, what was made, and reporting one', () => {
       await t.prisma.aiGenerationJob.create({ data: { requestedById: user.id, prompt: 'today', status: 'SUCCEEDED' } });
       await t.prisma.aiGenerationJob.create({ data: { requestedById: user.id, prompt: 'today', status: 'FAILED' } });
       const res = await t.http.get(`${API}/ai/quota`).set(user.auth).expect(200);
-      expect(res.body.data).toMatchObject({ limit: 10, used: 1, remaining: 0 });
+      expect(res.body.data).toMatchObject({ limit: 10, used: 1, remaining: 0, planRemaining: 9, dailyRemaining: 0 });
     } finally {
       await t.prisma.appConfig.delete({ where: { key: 'ai_limits' } }).catch(() => undefined);
     }

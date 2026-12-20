@@ -94,8 +94,9 @@ jest.mock('../src/lib/pendingAiJobs', () => ({
   takeFinishedAiJob: jest.fn(async () => null),
 }))
 jest.mock('../src/lib/chatAttachments', () => ({ pickChatPhoto: jest.fn(), pickTryOnPhoto: jest.fn(), takeTryOnPhoto: jest.fn() }))
+let mockAgeStatus = 'ADULT'
 jest.mock('../src/store/hooks', () => ({
-  useAppSelector: (select: (state: unknown) => unknown) => select({ auth: { accessToken: 'token-1' } }),
+  useAppSelector: (select: (state: unknown) => unknown) => select({ auth: { accessToken: 'token-1', age: { status: mockAgeStatus } } }),
 }))
 
 // The first run transforms the whole screen tree (over a minute on a cold cache under load).
@@ -261,6 +262,17 @@ describe('the bar and its trays (17.12)', () => {
     mockRouteParams.start = true
     const tree = await renderStudio()
     expect(tree.root.findByType(StudioBar).props.active).toBe('shape')
+  })
+
+  it('saves from the header without leaving the active tray or publishing', async () => {
+    const tree = await renderStudio()
+    await openTab(tree, 'finish')
+    await tap(tree, 'finish-SCRATCHED')
+    await pressId(tree, 'studio-save')
+    expect(savedParameters()).toMatchObject({ finishCode: 'SCRATCHED' })
+    expect(tree.root.findByType(StudioBar).props.active).toBe('finish')
+    expect(mockNavigation.reset).not.toHaveBeenCalled()
+    expect(mockLeave.prevent).toBe(false)
   })
 
   it('every choice shows on the model at once and "✓" saves it, the rest of the design kept', async () => {
@@ -763,6 +775,19 @@ describe('the render tray (17.12)', () => {
     await answer(t('renderConsentAgree'))
     await answer(t('studioAiConfirmCta'))
     expect(deleteUpload).toHaveBeenCalledWith('up-1')
+  })
+
+  it.each(['UNKNOWN', 'MINOR_APPROVED'])('uses manual placement without uploading for %s', async (age) => {
+    mockAgeStatus = age
+    try {
+      const tree = await photographed()
+      await pressId(tree, 'render-make')
+      expect(lastAlert()[1]).toBe(t('studioTryOnPaywall'))
+      expect(uploadChatFile).not.toHaveBeenCalled()
+      expect(createInspiration).not.toHaveBeenCalled()
+    } finally {
+      mockAgeStatus = 'ADULT'
+    }
   })
 
   it('placed by hand instead: nothing goes to the AI, and the plan is asked first', async () => {

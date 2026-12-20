@@ -21,8 +21,9 @@ export type LocalFile = {
  * Returns the READY upload row; pass its id as `imageUploadId` when sending
  * IMAGE / AUDIO messages.
  */
-export async function uploadChatFile(file: LocalFile, signal?: AbortSignal): Promise<UploadRef> {
+export async function uploadChatFile(file: LocalFile, signal?: AbortSignal, purpose?: 'body'): Promise<UploadRef> {
   const form = new FormData()
+  if (purpose) form.append('purpose', purpose)
   form.append('file', {
     uri: file.uri,
     type: file.mimeType,

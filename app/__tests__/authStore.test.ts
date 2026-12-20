@@ -5,7 +5,7 @@ jest.mock('../src/store/authStorage', () => ({
 }))
 
 import { clearAuthSession, saveAuthSession } from '../src/store/authStorage'
-import { clearSession, setActiveRole, setSession, store } from '../src/store/store'
+import { clearSession, setActiveRole, setSession, store, syncGrantedRoles } from '../src/store/store'
 
 const user = { id: 'u1', email: 'a@b.c', roles: ['DESIGNER' as const, 'JEWELER' as const], activeRole: 'DESIGNER' as const }
 const saved = saveAuthSession as jest.Mock
@@ -16,6 +16,19 @@ describe('remembering the session', () => {
     store.dispatch(clearSession())
     saved.mockClear()
     cleared.mockClear()
+  })
+
+  it('accepts grants only for the still signed-in account without switching role or restoring old tokens', () => {
+    store.dispatch(setSession({ user: { ...user, roles: ['DESIGNER'] }, accessToken: 'latest', refreshToken: 'r', persist: false }))
+    store.dispatch(syncGrantedRoles({ id: 'other', roles: ['JEWELER'] }))
+    expect(store.getState().auth.user?.roles).toEqual(['DESIGNER'])
+    store.dispatch(syncGrantedRoles({ id: user.id, roles: ['DESIGNER', 'JEWELER'] }))
+    expect(store.getState().auth.user).toEqual(user)
+    expect(store.getState().auth.accessToken).toBe('latest')
+    expect(saved).not.toHaveBeenCalled()
+    store.dispatch(clearSession())
+    store.dispatch(syncGrantedRoles({ id: user.id, roles: ['JEWELER'] }))
+    expect(store.getState().auth.user).toBeNull()
   })
 
   it('a session the user chose not to remember is not saved when its tokens are refreshed or its role changes', () => {

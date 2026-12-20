@@ -42,6 +42,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LOCAL_BUCKET = 'local-dev';
 /** Bucket of files kept in `upload_blobs` (keys `db/<uuid>.<ext>`, generated ones `db/generated/...`). */
 const DATABASE_BUCKET = 'database';
+/** A dedicated server-generated prefix lets the sweeper find a body photo even
+ * if the device disappeared before it received the upload id. */
+export const BODY_UPLOAD_PREFIXES = ['local/body-', 'db/body-'];
 /** Object keys of server-generated outputs; they are capped by their own job quotas. */
 const GENERATED_PREFIXES = ['local/generated/', 'db/generated/'];
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -255,6 +258,7 @@ export class UploadsService {
   async createLocal(
     ownerUserId: string,
     file: { buffer: Buffer; mimetype: string; size: number; originalname: string },
+    bodyPhoto = false,
   ): Promise<Upload & { contentUrl: string }> {
     const limits = await this.getLimits();
     if (!limits.allowedMimeTypes.includes(file.mimetype)) {
@@ -279,7 +283,7 @@ export class UploadsService {
       });
     }
     // Server-generated name only — never user input (traversal-safe).
-    const filename = `${randomUUID()}.${this.extensionFor(file.mimetype)}`;
+    const filename = (bodyPhoto ? 'body-' : '') + `${randomUUID()}.${this.extensionFor(file.mimetype)}`;
 
     if (this.driver === 'database') {
       // Quota check, row and bytes in one transaction under the user's row lock: simultaneous
@@ -480,6 +484,7 @@ export class UploadsService {
       this.prisma.message.count({ where: { imageUploadId: uploadId } }),
       this.prisma.designAsset.count({ where: { uploadId } }),
       // A picture of the designer wearing a design is theirs to delete, and is deleted after a while.
+      this.prisma.aiGenerationJob.count({ where: { inputUploadId: uploadId, status: { in: ['QUEUED', 'RUNNING'] } } }),
       this.prisma.aiGenerationJob.count({ where: { outputUploadId: uploadId, kind: { not: 'WORN' } } }),
       this.prisma.renderJob.count({ where: { outputUploadId: uploadId } }),
       // A sponsored banner not over yet shows it.

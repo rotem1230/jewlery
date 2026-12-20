@@ -44,6 +44,40 @@ describe('admin: users, suspension, reports, export', () => {
     expect(text).not.toContain('tokenHash');
   });
 
+  it('grants a second role once without changing the active role or issuing a session', async () => {
+    const boss = await admin();
+    const user = await registerVerified(t);
+    await t.prisma.user.update({ where: { id: user.id }, data: { birthDate: new Date('1990-01-01') } });
+    const path = `${API}/admin/users/${user.id}/roles`;
+    await t.http.post(path).set(user.auth).send({ role: 'JEWELER' }).expect(403);
+    await t.http.post(path).set(boss.auth).send({ role: 'ADMIN' }).expect(400);
+    const grant = () => t.http.post(path).set(boss.auth).send({ role: 'JEWELER' }).expect(201);
+    const results = await Promise.all([grant(), grant()]);
+    for (const res of results) expect(res.body.data).toEqual({ ok: true });
+    const stored = await t.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(stored.roles).toEqual(['DESIGNER', 'JEWELER']);
+    expect(stored.activeRole).toBe('DESIGNER');
+    expect(await t.prisma.auditLog.count({ where: { action: 'admin.user.grant_role', entityId: user.id, actorUserId: boss.id } })).toBe(1);
+    await t.http.get(`${API}/auth/me`).set(user.auth).expect(200);
+    const maker = await registerVerified(t, { roles: [UserRole.JEWELER] });
+    await t.http.post(`${API}/admin/users/${maker.id}/roles`).set(boss.auth).send({ role: 'DESIGNER' }).expect(201);
+    expect(await t.prisma.user.findUniqueOrThrow({ where: { id: maker.id } })).toMatchObject({ roles: ['JEWELER', 'DESIGNER'], activeRole: 'JEWELER' });
+  });
+
+  it('requires an adult for a jeweler grant and refuses inactive accounts', async () => {
+    const boss = await admin();
+    const user = await registerVerified(t);
+    const grant = () => t.http.post(`${API}/admin/users/${user.id}/roles`).set(boss.auth).send({ role: 'JEWELER' });
+    await grant().expect(403);
+    const minor = new Date();
+    minor.setUTCFullYear(minor.getUTCFullYear() - 16);
+    await t.prisma.user.update({ where: { id: user.id }, data: { birthDate: minor, guardianScopes: ['USE', 'JEWELERS'] } });
+    expect((await grant().expect(403)).body.code).toBe('JEWELER_MUST_BE_ADULT');
+    await t.prisma.user.update({ where: { id: user.id }, data: { status: 'SUSPENDED', birthDate: new Date('1990-01-01') } });
+    await grant().expect(400);
+    expect((await t.prisma.user.findUniqueOrThrow({ where: { id: user.id } })).roles).toEqual(['DESIGNER']);
+  });
+
   it('suspends with a reason: sessions end, sign-in says why; lifted, it works again; logged', async () => {
     const boss = await admin();
     const user = await registerVerified(t);

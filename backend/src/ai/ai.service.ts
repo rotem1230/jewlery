@@ -21,7 +21,7 @@ import { FeatureFlagsService } from '../feature-flags/feature-flags.service';
 import { OutboxService } from '../common/outbox/outbox.service';
 import { PrismaService } from '../database/prisma.service';
 import { UploadAccessService } from '../uploads/upload-access.service';
-import { UploadsService } from '../uploads/uploads.service';
+import { BODY_UPLOAD_PREFIXES, UploadsService } from '../uploads/uploads.service';
 import { AI_ENGINE_ADAPTER, AiEngineAdapter } from './adapters/ai-engine.adapter';
 import { ConsentContext, ConsentsService } from '../auth/consents.service';
 import { decodePhoto } from '../jewelry/compose';
@@ -113,6 +113,13 @@ export class AiService implements OnModuleDestroy {
     return { ...job, outputUrl: this.access.urlFor(job.outputUploadId) };
   }
 
+  private async freeLimit(db: Tx): Promise<number | null> {
+    const free = await db.planEntitlement.findFirst({
+      where: { plan: { code: FREE_PLAN_CODE }, entitlement: { key: AI_RENDERS } },
+    });
+    return free ? free.limitValue : DEFAULT_FREE_PLAN_RENDERS;
+  }
+
   private async dailyLimit(): Promise<number> {
     const raw = await this.appConfig.get('ai_limits');
     const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>).dailyPerUser : null;
@@ -157,11 +164,8 @@ export class AiService implements OnModuleDestroy {
         };
       }
     }
-    const free = await tx.planEntitlement.findFirst({
-      where: { plan: { code: FREE_PLAN_CODE }, entitlement: { key: AI_RENDERS } },
-    });
     return {
-      limit: free ? free.limitValue : DEFAULT_FREE_PLAN_RENDERS,
+      limit: await this.freeLimit(tx),
       since: new Date(now.getTime() - FREE_PLAN_WINDOW_MS),
       // The free window slides: its alerts are kept to one per calendar month.
       periodKey: `free:${now.toISOString().slice(0, 7)}`,
@@ -253,7 +257,7 @@ export class AiService implements OnModuleDestroy {
       choices = describeChoices(design.parameters, await loadChoiceCatalog(this.prisma));
     }
     if (dto.photoUploadId) {
-      imageUploadId = await this.ownPicture(user.id, dto.photoUploadId);
+      imageUploadId = await this.ownPicture(user.id, dto.photoUploadId, kind === 'WORN');
       if (!imageUploadId) throw new NotFoundException({ success: false, message: 'Picture not found' });
     }
 
@@ -376,13 +380,15 @@ export class AiService implements OnModuleDestroy {
    * of the designer wearing a design (here or in a try-on), nor the photo it was made from: those go out only as WORN, each
    * with its own agreement.
    */
-  private async ownPicture(ownerUserId: string, id: unknown): Promise<string | null> {
+  private async ownPicture(ownerUserId: string, id: unknown, wornInput = false): Promise<string | null> {
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return null;
     const upload = await this.prisma.upload.findFirst({
       where: { id, ownerUserId, deletedAt: null, status: 'READY' },
-      select: { id: true, mimeType: true },
+      select: { id: true, mimeType: true, objectKey: true, createdAt: true },
     });
     if (!upload || !IMAGE_TYPES.has(upload.mimeType)) return null;
+    if (BODY_UPLOAD_PREFIXES.some((prefix) => upload.objectKey.startsWith(prefix)) &&
+        (!wornInput || upload.createdAt.getTime() <= Date.now() - STALE_JOB_MS)) return null;
     const used = { OR: [{ outputUploadId: id }, { inputUploadId: id }] };
     const [worn, triedOn] = await Promise.all([
       this.prisma.aiGenerationJob.count({ where: { kind: 'WORN', ...used } }),
@@ -409,7 +415,12 @@ export class AiService implements OnModuleDestroy {
     if (job.kind === 'EDIT') {
       if (!image) throw new Error('The picture is gone');
       const { answer, providerRef } = await this.engine.describe({ prompt: job.prompt, itemCode, image, schema: proposalSchema(itemCode) });
-      const parameters = designFromProposal(itemCode, answer, work.design?.parameters);
+      // An administrator may disable a metal or a purity while the provider is working.
+      const available = await this.prisma.metal.findMany({
+        where: { isActive: true },
+        select: { code: true, purities: { where: { isActive: true }, select: { code: true } } },
+      });
+      const parameters = designFromProposal(itemCode, answer, work.design?.parameters, available);
       if (!parameters) throw new Error('The answer is no design of the catalogue');
       return { result: { parameters } as Prisma.InputJsonValue, providerRef };
     }
@@ -471,7 +482,7 @@ export class AiService implements OnModuleDestroy {
    * the free plan's) number over its period, less those made (failed ones are not counted). A plan
    * with no cap has no limit (null).
    */
-  async quota(user: User): Promise<{ limit: number | null; used: number; remaining: number | null; since: string }> {
+  async quota(user: User): Promise<{ limit: number | null; used: number; remaining: number | null; dailyRemaining: number; planRemaining: number | null; freeLimit: number | null; since: string }> {
     const quota = await this.prisma.$transaction(async (tx) => {
       await lockUser(tx, user.id);
       const found = await this.planQuota(tx, user.id, new Date());
@@ -479,13 +490,14 @@ export class AiService implements OnModuleDestroy {
       return found;
     });
     const balance = await this.ledger.balance(this.prisma, user.id);
-    const [used, today, daily] = await Promise.all([
+    const [used, today, daily, freeLimit] = await Promise.all([
       this.prisma.aiGenerationJob.count({
         where: { requestedById: user.id, status: { in: COUNTED_STATUSES }, createdAt: { gte: quota.since } },
       }),
       // The day's limit counts every creation started in the last day, as createInspiration does.
       this.prisma.aiGenerationJob.count({ where: { requestedById: user.id, createdAt: { gt: new Date(Date.now() - DAY_MS) } } }),
       this.dailyLimit(),
+      quota.subscriptionId ? this.freeLimit(this.prisma) : quota.limit,
     ]);
     const todayLeft = Math.max(0, daily - today);
     // A plan: its balance (this period's renders, what carried over, gifts). Without a plan: the
@@ -493,7 +505,7 @@ export class AiService implements OnModuleDestroy {
     const planLeft = quota.limit === null ? null : quota.subscriptionId ? Math.max(0, balance) : Math.max(0, quota.limit - used) + Math.max(0, balance);
     // Whichever is nearer: the plan's for its period, or the day's.
     const remaining = planLeft === null ? todayLeft : Math.min(planLeft, todayLeft);
-    return { limit: quota.limit, used, remaining, since: quota.since.toISOString() };
+    return { limit: quota.limit, used, remaining, planRemaining: planLeft, dailyRemaining: todayLeft, freeLimit, since: quota.since.toISOString() };
   }
 
   /**
@@ -562,6 +574,16 @@ export class AiService implements OnModuleDestroy {
       take: 200,
     });
     for (const job of left) await this.releasePhoto(job.id, job.inputUploadId);
+    // Only uploads explicitly tagged for this purpose expire without a job. References
+    // (including any running job) are checked again immediately before discarding bytes.
+    const abandoned = await this.prisma.upload.findMany({
+      where: {
+        OR: BODY_UPLOAD_PREFIXES.map((prefix) => ({ objectKey: { startsWith: prefix } })),
+        deletedAt: null, status: 'READY', createdAt: { lte: new Date(now.getTime() - STALE_JOB_MS) },
+      },
+      select: { id: true }, orderBy: { createdAt: 'asc' }, take: 100,
+    });
+    for (const photo of abandoned) await this.forgetPhoto(photo.id);
     return count;
   }
 

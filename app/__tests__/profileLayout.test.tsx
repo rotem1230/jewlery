@@ -12,7 +12,7 @@ jest.mock('react-native-css-interop', () => ({ createInteropElement: require('re
 jest.mock('lucide-react-native', () => new Proxy({}, { get: (_target, key) => (key === '__esModule' ? false : () => null) }))
 jest.mock('@react-navigation/native', () => {
   const navigation = { navigate: jest.fn(), goBack: jest.fn() }
-  return { useNavigation: () => navigation }
+  return { useNavigation: () => navigation, useFocusEffect: jest.fn() }
 })
 jest.mock('../src/components/home/HomeHeader', () => ({ HomeHeader: () => null }))
 jest.mock('../src/components/auth/PhoneField', () => ({ PhoneField: () => null }))

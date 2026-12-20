@@ -2,7 +2,7 @@ import { Alert, Linking, Share, Text } from 'react-native'
 import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer'
 import { t } from '../src/i18n'
 import { ProfileScreen } from '../src/screens/shared/ProfileScreen'
-import { deleteAccount } from '../src/api/auth'
+import { deleteAccount, getMe } from '../src/api/auth'
 
 // NativeWind's runtime ships untranspiled JSX; plain React renders these screens the same in a test.
 jest.mock('nativewind/jsx-runtime', () => require('react/jsx-runtime'))
@@ -11,7 +11,7 @@ jest.mock('react-native-css-interop', () => ({ createInteropElement: require('re
 // The icon package ships ES modules only; icons draw nothing in these tests.
 jest.mock('lucide-react-native', () => new Proxy({}, { get: (_target, key) => (key === '__esModule' ? false : () => null) }))
 const mockNavigation = { navigate: jest.fn(), goBack: jest.fn(), getParent: () => mockNavigation }
-jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNavigation }))
+jest.mock('@react-navigation/native', () => ({ useNavigation: () => mockNavigation, useFocusEffect: (effect: () => void) => require('react').useEffect(effect, [effect]) }))
 jest.mock('../src/components/home/HomeHeader', () => ({ HomeHeader: () => null }))
 jest.mock('../src/components/auth/PhoneField', () => ({ PhoneField: () => null }))
 jest.mock('../src/components/ui/Field', () => ({ Field: () => null }))
@@ -79,6 +79,12 @@ describe('the settings menu on the profile screen', () => {
     alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
   })
   afterEach(() => alert.mockRestore())
+
+  it('refreshes marketplace roles when entering settings', async () => {
+    ;(getMe as jest.Mock).mockResolvedValueOnce({ id: 'u1', roles: ['DESIGNER', 'JEWELER'] })
+    await render()
+    expect(mockDispatch).toHaveBeenCalledWith({ type: 'auth/syncGrantedRoles', payload: { id: 'u1', roles: ['DESIGNER', 'JEWELER'] } })
+  })
 
   it('shows every item of her list; a screen opens its route; the guide asks first, then starts on the home', async () => {
     const tree = await render()

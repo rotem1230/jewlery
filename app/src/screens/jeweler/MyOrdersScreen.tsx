@@ -11,6 +11,7 @@ import {
 } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
+import { LanguageButton } from '@/src/components/home/LanguageButton'
 import { HomeHeader } from '@/src/components/home/HomeHeader'
 import { FilterChip } from '@/src/components/designs/FilterChip'
 import { BrandButton } from '@/src/components/ui/BrandButton'
@@ -158,7 +159,7 @@ export function MyOrdersScreen() {
 
   return (
     <View style={styles.root}>
-      <HomeHeader backdropColor="#EDF3FA" />
+      <HomeHeader backdropColor="#EDF3FA" start={<LanguageButton />} onHelp={() => navigation.navigate('Faq')} />
       <ScrollView
         style={styles.flex}
         contentContainerStyle={styles.content}

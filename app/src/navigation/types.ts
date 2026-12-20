@@ -105,6 +105,7 @@ export type DesignerTabParamList = {
 
 export type MyOrdersStackParamList = {
   OrdersList: undefined
+  Faq: undefined
   OrderDetails: { orderId: string }
 }
 

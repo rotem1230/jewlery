@@ -1,4 +1,4 @@
-import { stonesOverlapping, type StudioStone } from '../src/lib/studioParams'
+import { freeAngleDeg, stonesOverlapping, type StudioStone } from '../src/lib/studioParams'
 
 /** The client's professional rules (images §2): stones may not go into one another. */
 describe('stones that overlap', () => {
@@ -33,11 +33,28 @@ describe('stones that overlap', () => {
     expect(stonesOverlapping('RING', [stone(null, 5), stone(359, 3), stone(1, 3)], ring, R)).toEqual([1, 2])
   })
 
-  it('on a necklace too; earrings are not checked here; one stone never overlaps', () => {
+  it('uses the oval chain length for clearance and the nearest free position, including across zero', () => {
+    const radius = 450 / (2 * Math.PI)
+    const chain = { size: { necklaceLengthCm: 45 } }
+    // 3.5° covers less than 4.2 mm around the short axis, more near the pendant.
+    expect(stonesOverlapping('NECKLACE', [stone(358, 3), stone(1.5, 3)], chain, radius)).toEqual([0, 1])
+    expect(stonesOverlapping('NECKLACE', [stone(270, 3), stone(273.5, 3)], chain, radius)).toBeNull()
+    for (const from of [0, 90, 179, 270, 359.9]) {
+      const angle = freeAngleDeg('NECKLACE', [stone(from, 3)], chain, radius, from, 0, 4)
+      expect(angle).not.toBeNull()
+      expect(stonesOverlapping('NECKLACE', [stone(from, 3), stone(angle, 3)], chain, radius)).toBeNull()
+      const delta = ((angle! - from + 540) % 360) - 180
+      const closer = (angle! - Math.sign(delta) * 0.1 + 360) % 360
+      expect(stonesOverlapping('NECKLACE', [stone(from, 3), stone(closer, 3)], chain, radius)).toEqual([0, 1])
+    }
+  })
+
+  it('checks the necklace circumference and earring face, with no conflict for a single stone', () => {
     const chainR = 450 / (2 * Math.PI)
     const close = (2 / chainR) * (180 / Math.PI)
     expect(stonesOverlapping('NECKLACE', [stone(null, 6), stone(200, 3), stone(200 + close, 3)], { size: { necklaceLengthCm: 45 } }, chainR)).toEqual([1, 2])
-    expect(stonesOverlapping('EARRINGS', [stone(null, 6), stone(0, 6, 0.1)], {}, 4)).toBeNull()
+    expect(stonesOverlapping('EARRINGS', [stone(null, 6), stone(0, 6, 0.1)], {}, 4)).toEqual([0, 1])
+    expect(stonesOverlapping('EARRINGS', [stone(null, 6), stone(0, 6, 8)], {}, 4)).toBeNull()
     expect(stonesOverlapping('RING', [stone(null, 6)], ring, R)).toBeNull()
   })
 })

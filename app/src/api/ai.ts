@@ -27,7 +27,7 @@ export type AiGenerationJob = {
 }
 
 /** How many AI pictures are left this period (null: no limit). */
-export type AiQuota = { limit: number | null; used: number; remaining: number | null }
+export type AiQuota = { limit: number | null; used: number; remaining: number | null; dailyRemaining?: number; planRemaining?: number | null; freeLimit?: number | null }
 
 export function getAiQuota(signal?: AbortSignal): Promise<AiQuota> {
   return apiGet<AiQuota>('/ai/quota', { signal })

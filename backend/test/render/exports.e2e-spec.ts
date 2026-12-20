@@ -1,3 +1,4 @@
+import { stoneBuildLimit } from '../../src/jewelry/catalog';
 import { decodePng } from '../../src/jewelry/png';
 import { DesignPreviewService } from '../../src/designs/design-preview.service';
 import { JewelryRenderService } from '../../src/jewelry/jewelry-render.service';
@@ -103,13 +104,14 @@ describe('Exports are made from the design itself', () => {
   it('a design cannot carry more stones or elements than a piece is built with', async () => {
     const user = await registerVerified(t);
     const design = await createDraftDesign(t, user);
-    const stones = Array.from({ length: 41 }, () => ({ stoneCode: 'DIAMOND' }));
+    const limit = stoneBuildLimit('RING');
+    const stones = Array.from({ length: limit + 1 }, () => ({ stoneCode: 'DIAMOND' }));
     const res = await t.http
       .patch(`${API}/designs/${design.id}`)
       .set(user.auth)
       .send({ version: 1, parameters: { ...VALID_RING_PARAMETERS, stones } })
       .expect(400);
-    expect(JSON.stringify(res.body.errors)).toContain('at most 40');
+    expect(JSON.stringify(res.body.errors)).toContain('at most ' + limit);
     const elements = Array.from({ length: 13 }, () => ({ elementCode: 'STAR' }));
     await t.http
       .patch(`${API}/designs/${design.id}`)

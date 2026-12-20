@@ -54,6 +54,14 @@ beforeEach(() => {
 })
 
 describe("the settings screens (the client's menu, images §4)", () => {
+  it('distinguishes daily availability, balance with gifts and the free plan', async () => {
+    ;(getAiQuota as jest.Mock).mockResolvedValue({ limit: 150, used: 4, remaining: 6, dailyRemaining: 6, planRemaining: 163, freeLimit: 10 })
+    const lines = texts(await render(<RenderBalanceScreen />))
+    expect(lines).toContain(t('renderUsable').replace('{{n}}', '6'))
+    expect(lines).toContain(t('renderPlanLeft').replace('{{n}}', '163').replace('{{of}}', '150'))
+    expect(lines).toContain(t('renderFree').replace('{{n}}', '10'))
+  })
+
   it('render balance: how many are left of how many, or no limit', async () => {
     ;(getAiQuota as jest.Mock).mockResolvedValue({ limit: 10, used: 3, remaining: 7 })
     expect(texts(await render(<RenderBalanceScreen />))).toContain(t('renderBalanceLeft').replace('{{n}}', '7').replace('{{of}}', '10'))

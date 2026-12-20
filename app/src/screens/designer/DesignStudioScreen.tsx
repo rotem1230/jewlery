@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Animated, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
-import { ChevronLeft, ChevronRight, Redo2, Undo2 } from 'lucide-react-native'
+import { ChevronLeft, ChevronRight, Redo2, Save, Undo2 } from 'lucide-react-native'
 import { useNavigation, usePreventRemove, useRoute, type RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs'
@@ -266,7 +266,7 @@ export function DesignStudioScreen() {
       return false
     }
     const conflict = conflictOf(next)
-    if (conflict && !conflictOf(now)) {
+    if (conflict && conflict !== conflictOf(now)) {
       refuse(conflict)
       return false
     }
@@ -401,8 +401,6 @@ export function DesignStudioScreen() {
 
   const put = (what: Carried, drop: Dropped) => {
     const piece = current.current
-    // An earring's first item is its middle, wherever it was let go.
-    const first = itemType === 'EARRINGS' && (what.kind === 'stone' ? piece.stones.length === 0 : piece.stones.length === 0 && piece.elements.length === 0)
     if (what.kind === 'stone') {
       if (!take(dropStone(itemType, piece, what, drop))) return
       setTray(what.headCode ? { tab: 'heads', step: 'list' } : { tab: 'stones', step: 'color' })
@@ -410,7 +408,6 @@ export function DesignStudioScreen() {
       if (!take(dropElement(itemType, piece, what, drop))) return
       setTray({ tab: 'elements', step: 'size' })
     }
-    if (first) setNotice({ text: t('trayFirstCentre'), refused: false })
   }
   /** The model's answer to a drop: where it landed, or that it missed the piece. */
   const onDrop = (result: StudioDropResult) => {
@@ -906,12 +903,17 @@ export function DesignStudioScreen() {
 
   const onParameters = (proposed: Record<string, unknown>) => {
     const built = pieceFromParameters(itemType, { ...latest.current.parameters, ...proposed })
+    const offered = metalsQuery.data?.find((m) => m.code === built.metal.metalCode)
+    if (metalsQuery.data?.length && !offered?.purities.some((p) => p.code === built.metal.purityCode)) {
+      refuse(t('renderEditMetalUnavailable'))
+      return
+    }
+    // Keep a locked size and enforce the same fabrication rules as manual edits.
+    if (!apply(sizeLocked ? { ...built, size: current.current.size } : built)) return
     drag.current = null
     setCarried(null)
     choose(null)
     setRowChosen(false)
-    // A size an older studio locked stays as it is.
-    change(sizeLocked ? { ...built, size: current.current.size } : built)
     setTray(null)
     setNotice({ text: t('renderEditDone'), refused: false })
   }
@@ -1090,7 +1092,7 @@ export function DesignStudioScreen() {
   return (
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <View ref={rootRef} testID="studio-root" collapsable={false} style={[styles.root, { paddingBottom: Math.max(insets.bottom, 4) }]}>
-        <StudioHeader top={insets.top} onBack={() => navigation.goBack()} onHelp={onHelp} />
+        <StudioHeader top={insets.top} onBack={() => navigation.goBack()} onHelp={onHelp} onSave={design && !readOnly ? () => void save() : undefined} canSave={unsaved && !busy && !render.working} />
         {itemType === 'RING' && design && !readOnly ? <GuideBubble steps={['studioShape', 'studioSize', 'studioMetal', 'studioHead', 'studioStone', 'studioDone']} /> : null}
         {design && tryOnPhoto ? (
           <TryOnPlacement
@@ -1185,15 +1187,22 @@ export function DesignStudioScreen() {
 }
 
 /** One low row, so the model keeps the room: back, the MyJewel mark, and "?". */
-function StudioHeader({ top, onBack, onHelp }: { top: number; onBack: () => void; onHelp: () => void }) {
+function StudioHeader({ top, onBack, onHelp, onSave, canSave }: { top: number; onBack: () => void; onHelp: () => void; onSave?: () => void; canSave: boolean }) {
   const { t } = useTranslation()
   return (
     <View style={[styles.header, { paddingTop: top + 4 }]}>
-      <Pressable testID="studio-back" onPress={onBack} hitSlop={12} style={styles.headerSide} accessibilityRole="button" accessibilityLabel={t('jwBack')}>
-        <ChevronLeft size={26} color={colors.ink} strokeWidth={1.8} />
-      </Pressable>
+      <View style={styles.headerActions}>
+        <Pressable testID="studio-back" onPress={onBack} hitSlop={3} style={styles.headerSide} accessibilityRole="button" accessibilityLabel={t('jwBack')}>
+          <ChevronLeft size={26} color={colors.ink} strokeWidth={1.8} />
+        </Pressable>
+        {onSave ? (
+          <Pressable testID="studio-save" onPress={onSave} disabled={!canSave} style={styles.headerSide} accessibilityRole="button" accessibilityLabel={t('studioUnsavedSave')} accessibilityState={{ disabled: !canSave }}>
+            <Save size={21} color={canSave ? colors.brand : colors.textSecondary} strokeWidth={1.8} />
+          </Pressable>
+        ) : null}
+      </View>
       <BrandLogo size="sm" />
-      <Pressable testID="studio-help" onPress={onHelp} hitSlop={12} style={styles.headerSide} accessibilityRole="button" accessibilityLabel={t('helpOpen')}>
+      <Pressable testID="studio-help" onPress={onHelp} hitSlop={6} style={[styles.headerSide, { marginLeft: 40 }]} accessibilityRole="button" accessibilityLabel={t('helpOpen')}>
         <View style={styles.help}>
           <Text style={styles.helpMark}>?</Text>
         </View>
@@ -1222,6 +1231,7 @@ function HistoryButton({ testID, label, disabled, onPress, children }: { testID:
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#FFFFFF' },
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 12, paddingBottom: 4, backgroundColor: '#F6F2FF' },
+  headerActions: { width: 80, flexDirection: 'row' },
   headerSide: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   help: { width: 30, height: 30, borderRadius: 15, borderWidth: 1.5, borderColor: colors.brand, backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
   helpMark: { fontFamily: 'Heebo', fontSize: 16, fontWeight: '700', color: colors.brand },
