@@ -158,7 +158,7 @@ export interface JewelrySpec {
    * `profile`: the band flat or half round across it (notes of 7.12, note 3).
    */
   ring: { innerDiameterMm: number; bandWidthMm: number; bandThicknessMm: number; shankStyle: ShankStyle; profile: ShankProfile };
-  /** The clasp of a chain or the back of a stud, or null: today's (a spring ring on a chain, no back on a stud). */
+  /** Chain clasp, stud back or drop closure. Null preserves the original design. */
   clasp: string | null;
   /**
    * A necklace's or a bracelet's chain (notes of 7.12, note 11): its style, wire and link width in
@@ -1133,18 +1133,20 @@ function pathFrames(path: Vec3[], closed: boolean): Array<{ t: Vec3; n: Vec3; b:
 }
 
 /** A round wire swept along a path, with flat caps on open ends. */
-function tube(mesh: MeshBuilder, way: Vec3[], radius: number, sides: number, closed: boolean): void {
+function tube(mesh: MeshBuilder, way: Vec3[], radius: number | ((t: number) => number), sides: number, closed: boolean): void {
   if (way.length < 2) return;
   const radial = mesh.coarse ? Math.min(sides, 6) : sides;
   const path = mesh.coarse && way.length > 4 ? way.filter((_, i) => i % 2 === 0 || (!closed && i === way.length - 1)) : way;
   const frames = pathFrames(path, closed);
+  const at = (i: number) => typeof radius === 'number' ? radius : radius(i / (path.length - 1));
   const rings = path.map((p, i) => {
+    const thickness = at(i);
     const { n, b } = frames[i];
     const ring: number[] = [];
     for (let k = 0; k < radial; k++) {
       const a = (k / radial) * Math.PI * 2;
       const dir = add(scale(n, Math.cos(a)), scale(b, Math.sin(a)));
-      ring.push(mesh.vertex(add(p, scale(dir, radius)), dir));
+      ring.push(mesh.vertex(add(p, scale(dir, thickness)), dir));
     }
     return ring;
   });
@@ -1163,7 +1165,7 @@ function tube(mesh: MeshBuilder, way: Vec3[], radius: number, sides: number, clo
       const pts: Vec3[] = [];
       for (let k = 0; k < radial; k++) {
         const a = (k / radial) * Math.PI * 2;
-        pts.push(add(path[i], scale(add(scale(frames[i].n, Math.cos(a)), scale(frames[i].b, Math.sin(a))), radius)));
+        pts.push(add(path[i], scale(add(scale(frames[i].n, Math.cos(a)), scale(frames[i].b, Math.sin(a))), at(i))));
       }
       mesh.flatPolygon(pts, outward);
     });
@@ -4156,6 +4158,72 @@ export function earringItemOffset(
   return place(element.angle, earringOrbitMm(element.offsetMm, reach, elementSize(element, 5)));
 }
 
+/**
+ * Drop closures from the six reference photos, drawn at display scale (no dimensions
+ * were supplied). All share the same lower eye and leave the pendant's origin at y = 0.
+ * The opening runs towards the back of the ear. A slight outward turn shows the two
+ * profiles as a mirrored pair from the front.
+ */
+function dropClaspMesh(metal: MeshBuilder, code: string, base: Vec3, mirror: boolean): void {
+  const out: Vec3 = [mirror ? 0.28 : -0.28, 0, -0.96];
+  const up: Vec3 = [0, 1, 0];
+  // Reflect the coil's winding as well as its axis on the opposite ear.
+  const axle = scale(cross(out, up), mirror ? -1 : 1);
+  const pt = (depth: number, height: number, side = 0): Vec3 =>
+    add(base, add(scale(out, depth), add(scale(up, height), scale(axle, side))));
+  const wire = (path: P2[], radius: number, smooth = true) => {
+    const points = path.map(([d, y]) => pt(d, y));
+    tube(metal, smooth ? smoothPath(points, 6) : points, radius, 12, false);
+  };
+  const hinge = (depth: number, height: number, r: number) => {
+    tube(metal, [pt(depth, height, -r), pt(depth, height, r)], r, 14, false);
+    for (const side of [-1, 1]) sphere(metal, pt(depth, height, side * r), r * 0.46, 12);
+  };
+  if (code === 'FISH_HOOK') {
+    wire([[0, 2.4], [0, 6.4], [-0.9, 8.5], [-2.9, 11.8], [-1.2, 15.2], [2.6, 16], [5.5, 13.8], [8.3, 8.8], [11, 5.7]], 0.36);
+    sphere(metal, pt(0, 3.5), 1.18, 18);
+    const coil: Vec3[] = [];
+    for (let i = 0; i <= 80; i++) {
+      const angle = (i / 16) * 2 * Math.PI;
+      coil.push(pt(0.49 * Math.cos(angle), 4.65 + i * 0.026, 0.49 * Math.sin(angle)));
+    }
+    tube(metal, coil, 0.21, 8, false);
+  } else if (code === 'KIDNEY_WIRE') {
+    wire([[0, 2.35], [-0.9, 6.8], [-1.45, 12], [0.1, 15.65], [3.1, 16.1], [5.25, 13.9], [5.8, 10.4], [4.55, 3.3], [5.3, 0.8]], 0.32);
+    wire([[1.18, 1.25], [2.1, 3.1], [3.3, 3.4], [4.55, 3.4]], 0.36);
+    torus(metal, pt(4.55, 3.4), out, axle, 0.6, 0.24, 20);
+  } else if (code === 'HINGED_HOOP') {
+    const arc = (from: number, to: number, r: number) => {
+      const path: Vec3[] = [];
+      for (let i = 0; i <= 32; i++) {
+        const a = (from + (to - from) * i / 32) * Math.PI / 180;
+        path.push(pt(5.35 * Math.sin(a), 8.45 + 5.35 * Math.cos(a)));
+      }
+      tube(metal, path, r, 14, false);
+    };
+    arc(22, 175, 0.91);
+    arc(185, 338, 0.91);
+    arc(-23, 23, 0.36);
+    hinge(0, 3.1, 0.97);
+  } else if (code === 'ENGLISH_LOCK') {
+    wire([[0, 2.35], [-2, 3.3], [-2.8, 6.2], [-2.85, 12.75]], 0.84);
+    wire([[0, 2.5], [2.6, 3.2], [3.8, 5.4], [3.85, 13.9]], 0.59);
+    wire([[-2.85, 12.25], [5.4, 12.25]], 0.38, false);
+    sphere(metal, pt(-2.85, 12.75), 0.84, 16);
+    hinge(2.25, 3.1, 0.87);
+  } else {
+    const french = code === 'FRENCH_CLIP';
+    const pivot: P2 = french ? [1.85, 3.65] : [3.6, 3.7];
+    const lock: P2 = french ? [6.7, 11.3] : [7.35, 11.8];
+    wire([[0, 2.35], [-0.25, 5.1], french ? [-2.2, 9.5] : [-1.5, 10.8], [-0.7, 14], [2.5, 15.55], [5.5, 14.6], lock, [lock[0] + 0.24, lock[1] - 1.0]], 0.43);
+    wire([[0, 2.4], pivot], 0.77, false);
+    // The two hinged catches differ in the depth of the bowl and the angle of its arm.
+    const arm = smoothPath([pivot, french ? [6.3, 5.4] : [7, 5.9], french ? [7.1, 7.35] : [8, 8.55], lock].map(([d, y]) => pt(d, y)), 8);
+    tube(metal, arm, (t) => (french ? 0.87 : 1.15) * (1 - t) + 0.38, 14, false);
+    hinge(pivot[0], pivot[1], french ? 0.92 : 1.12);
+  }
+}
+
 /** One earring of the pair, at `offsetX`; `mirror`: the right one, the left one's mirror image (the client's notes of 17.12). */
 function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: boolean): void {
   const [main, second, ...extraStones] = spec.stones;
@@ -4280,11 +4348,16 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: 
   }
 
   // Drop: ear wire, jump ring, then the stone and / or element hanging below.
-  const hook: Vec3[] = smoothPath(
-    [add(base, [0, 2.5, 0]), add(base, [0, 9, 1]), add(base, [0, 14, -3]), add(base, [0, 11, -9]), add(base, [0, 4, -11])],
-    8,
-  );
-  tube(set.metal, hook, 0.42, 8, false);
+  if (spec.clasp) {
+    dropClaspMesh(set.metal, spec.clasp, base, mirror);
+  } else {
+    // The classic wire stays unchanged on designs without an explicit clasp.
+    const hook: Vec3[] = smoothPath(
+      [add(base, [0, 2.5, 0]), add(base, [0, 9, 1]), add(base, [0, 14, -3]), add(base, [0, 11, -9]), add(base, [0, 4, -11])],
+      8,
+    );
+    tube(set.metal, hook, 0.42, 8, false);
+  }
   torus(set.metal, add(base, [0, 1.3, 0]), [0, 1, 0], [0, 0, 1], 1.3, 0.4, 20);
   let y = 0;
   // The stone in its head, or the head chosen before its stone (the client's notes of 7.12).

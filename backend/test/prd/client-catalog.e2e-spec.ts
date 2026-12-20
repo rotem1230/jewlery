@@ -1,5 +1,5 @@
 import { API, createTestApp, TestApp } from '../utils/test-app';
-import { VALID_RING_PARAMETERS, createDraftDesign, registerVerified } from '../utils/factories';
+import { VALID_RING_PARAMETERS, createDraftDesign, itemTypeId, registerVerified } from '../utils/factories';
 
 /**
  * The client's catalogue (her Drive folder) end to end: what the studio is offered, what a design
@@ -14,6 +14,27 @@ describe('the client catalogue', () => {
 
   afterAll(async () => {
     await t.close();
+  });
+
+  it('lists the three distinct sets of clasps and saves and reopens both types of earrings', async () => {
+    const user = await registerVerified(t);
+    const earrings = await itemTypeId(t, 'EARRINGS');
+    const create = (earringStyleCode: string, claspCode: string) =>
+      t.http.post(`${API}/designs`).set(user.auth).send({
+        itemTypeId: earrings, title: 'Earring clasp',
+        parameters: { size: { earringStyleCode }, metal: { ...VALID_RING_PARAMETERS.metal, claspCode }, finishCode: 'SCRATCHED' },
+      });
+    for (const [style, code] of [['drop', 'KIDNEY_WIRE'], ['stud', 'OMEGA_BACK']]) {
+      const draft = (await create(style, code).expect(201)).body.data;
+      const read = (await t.http.get(`${API}/designs/${draft.id}`).set(user.auth).expect(200)).body.data;
+      expect(read.parameters).toMatchObject({ size: { earringStyleCode: style }, metal: { claspCode: code }, finishCode: 'SCRATCHED' });
+    }
+    await create('stud', 'LEVERBACK').expect(400);
+    await create('drop', 'BUTTERFLY').expect(400);
+    const clasps = (await t.http.get(`${API}/master-data/clasps`).expect(200)).body.data as { code: string; earringStyle?: string }[];
+    expect(clasps.filter((c) => !c.earringStyle)).toHaveLength(6);
+    expect(clasps.filter((c) => c.earringStyle === 'stud')).toHaveLength(8);
+    expect(clasps.filter((c) => c.earringStyle === 'drop')).toHaveLength(6);
   });
 
   it('offers her 25 stones (with their cuts), 14 heads, 11 band styles on rings, and 23 elements', async () => {

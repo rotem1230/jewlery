@@ -22,6 +22,7 @@ export type TrayItem = {
   label: string
   picture?: ImageSourcePropType | null
   settingCode?: string
+  referenceCode?: string
   /** Something drawn in place of a picture (a personal element's shape, a sign). */
   drawing?: ReactNode
   /** A colour in place of a picture (a metal, a stone's colour). */
@@ -60,7 +61,7 @@ function Tile({ item }: { item: TrayItem }) {
     <View style={styles.tile}>
       <View style={[styles.frame, item.selected && styles.frameOn]}>
         {item.picture ? (
-          <TrayPicture source={item.picture} settingCode={item.settingCode} />
+          <TrayPicture source={item.picture} settingCode={item.referenceCode ?? item.settingCode} />
         ) : item.swatch ? (
           <View style={[styles.swatch, { backgroundColor: item.swatch }]} />
         ) : (

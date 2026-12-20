@@ -32,6 +32,7 @@ import {
   SHANK_STYLES,
   STONES,
   allowedColors,
+  bandMetalThicknessMm,
   chainStyleDef,
   claspsFor,
   elementDef,
@@ -106,14 +107,17 @@ export function ShapeTray({ size, metal, onSize, onMetal }: { size: StudioSize; 
 const mm = (value: number, unit: string) => `${value.toFixed(1)} ${unit}`
 
 /** A ring's thickness and width; a chain's thickness and width, within the client's table. */
-export function SizeTray({ itemType, size, metal, onSize, onMetal }: { itemType: StudioItemType; size: StudioSize; metal: StudioMetal; onSize: (next: StudioSize) => void; onMetal: (next: StudioMetal) => void }) {
+export function SizeTray({ itemType, size, metal, band, onSize, onMetal }: { itemType: StudioItemType; size: StudioSize; band?: StudioBand | null; metal: StudioMetal; onSize: (next: StudioSize) => void; onMetal: (next: StudioMetal) => void }) {
   const { t } = useTranslation()
   const unit = t('studioMm')
   if (itemType === 'RING') {
-    const thickness = bandThicknessOf(size)
+    const thickness = bandThicknessOf(size, band)
+    // The last table entry needs 4.2 mm. The model adds this automatically even
+    // though the manual thickness control only goes up to 4 mm.
+    const minimum = band ? bandMetalThicknessMm(band.stoneSizeMm) : BAND_THICKNESS_MIN_MM
     return (
       <View style={styles.sliders}>
-        <StudioSlider label={t('trayThickness')} valueLabel={mm(thickness, unit)} value={thickness} min={BAND_THICKNESS_MIN_MM} max={BAND_THICKNESS_MAX_MM} step={0.1} onChange={(bandThicknessMm) => onSize({ ...size, bandThicknessMm })} />
+        <StudioSlider label={t('trayThickness')} valueLabel={mm(thickness, unit)} value={thickness} min={minimum} max={Math.max(minimum, BAND_THICKNESS_MAX_MM)} disabled={minimum >= BAND_THICKNESS_MAX_MM} step={0.1} onChange={(bandThicknessMm) => onSize({ ...size, bandThicknessMm })} />
         <StudioSlider label={t('trayWidth')} valueLabel={mm(size.bandWidthMm, unit)} value={size.bandWidthMm} min={BAND_WIDTH_MIN_MM} max={BAND_WIDTH_MAX_MM} step={0.1} onChange={(bandWidthMm) => onSize({ ...size, bandWidthMm })} />
       </View>
     )
@@ -168,13 +172,14 @@ export function MetalTray({ metals, value, onChange }: { metals: Metal[]; value:
   )
 }
 
-export function FinishTray({ value, onChange }: { value: FinishCode; onChange: (next: FinishCode) => void }) {
+export function FinishTray({ value, metalCode, onChange }: { value: FinishCode; metalCode?: string; onChange: (next: FinishCode) => void }) {
   const named = useNamed()
   return (
     <TrayStrip
       items={FINISHES.map((finish) => ({
         id: `finish-${finish.code}`,
         label: named(finish),
+        referenceCode: metalCode?.toUpperCase().includes('GOLD') ? finish.code : undefined,
         picture: tileSource(`finish_${low(finish.code)}`),
         selected: finish.code === value,
         onPress: () => onChange(finish.code),
@@ -184,16 +189,16 @@ export function FinishTray({ value, onChange }: { value: FinishCode; onChange: (
 }
 
 export function ClaspTray({ itemType, earringStyle, value, onChange }: { itemType: StudioItemType; earringStyle?: string | null; value: StudioMetal; onChange: (next: StudioMetal) => void }) {
-  const { t } = useTranslation()
   const named = useNamed()
   const offered = claspsFor(itemType, earringStyle ?? undefined)
   const chosen = value.claspCode ?? (itemType === 'EARRINGS' ? null : 'SPRING_RING')
-  if (offered.length === 0) return <Text style={styles.hint}>{t('trayClaspHook')}</Text>
+  if (offered.length === 0) return null
   return (
     <TrayStrip
       items={CLASPS.filter((clasp) => offered.includes(clasp.code)).map((clasp) => ({
         id: `clasp-${clasp.code}`,
         label: named(clasp),
+        referenceCode: clasp.earringStyle === 'drop' ? clasp.code : undefined,
         picture: tileSource(`clasp_${low(clasp.code)}`),
         selected: clasp.code === chosen,
         onPress: () => onChange({ ...value, claspCode: clasp.code }),

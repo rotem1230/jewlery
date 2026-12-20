@@ -123,6 +123,9 @@ describe('design specification with the client catalogue', () => {
     expect(rows({ metal: { claspCode: 'BUTTERFLY' } })['סוגר']).toBe('סוגר פרפר — רכיב מוכן')
     // A stud's back left from before the earrings became drops is not drawn, nor listed.
     expect(rows({ size: { earringStyleCode: 'drop' }, metal: { claspCode: 'BUTTERFLY' } })['סוגר']).toBeUndefined()
+    expect(rows({ size: { earringStyleCode: 'drop' }, metal: { claspCode: 'HINGED_HOOP' } })['סוגר']).toBe('סוגר חישוק — רכיב מוכן')
+    expect(rows({ size: { earringStyleCode: 'stud' }, metal: { claspCode: 'HINGED_HOOP' } })['סוגר']).toBeUndefined()
+    expect(rows({ size: { bandThicknessMm: 1.4 }, setting: { band: { settingCode: 'PAVE', stoneSizeMm: 2 } } })['עובי הטבעת']).toBe('2.2 מ״מ')
     expect(rows({ metal: { chain: { styleCode: 'ROPE' } } })['שרשרת']).toBe('חבל')
     // An older design (none saved) and codes the catalogue does not know: no rows.
     for (const metal of [{ metalCode: 'YELLOW_GOLD' }, { shankProfile: 'OVAL', claspCode: 'MAGNET', chain: { styleCode: 'CHAIN_MAIL', widthMm: 1 } }, { chain: 'CURB' }]) {

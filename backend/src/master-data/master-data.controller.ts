@@ -1,6 +1,7 @@
 import { Controller, Get, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Public } from '../authorization/decorators/public.decorator';
+import { CLASPS } from '../jewelry/catalog';
 import { MasterDataService } from './master-data.service';
 
 @ApiTags('MasterData')
@@ -27,6 +28,11 @@ export class MasterDataController {
   @Get('stones')
   stones() {
     return this.masterData.stones();
+  }
+
+  @Get('clasps')
+  clasps() {
+    return CLASPS;
   }
 
   @Get('finish-types')

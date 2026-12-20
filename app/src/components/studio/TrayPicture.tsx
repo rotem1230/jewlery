@@ -1,5 +1,7 @@
 import { Image, StyleSheet, View, type ImageSourcePropType } from 'react-native'
 import reference from '../../../assets/images/studio/settings-reference.jpg'
+import gold from '../../../assets/images/studio/finish-gold.jpg'
+import dropSheet from '../../../assets/images/studio/drop-clasps.jpg'
 
 // Pixel bounds in the client's 823 × 1650 silver setting sheet, excluding the English captions.
 // Both the curved and the straight view fit in the window. Other styles keep their own pictures.
@@ -18,22 +20,46 @@ const views: Readonly<Record<string, Bounds>> = {
   BAND_GYPSY_FLUSH: [666, 1482, 823, 1603],
 }
 
-export function TrayPicture({ source, settingCode }: { source: ImageSourcePropType; settingCode?: string }) {
+const dropViews: Readonly<Record<string, Bounds>> = {
+  FISH_HOOK: [22, 59, 392, 468],
+  KIDNEY_WIRE: [451, 36, 808, 468],
+  LEVERBACK: [867, 40, 1210, 477],
+  FRENCH_CLIP: [41, 649, 398, 1060],
+  HINGED_HOOP: [449, 661, 805, 1059],
+  ENGLISH_LOCK: [865, 645, 1201, 1064],
+}
+const goldViews: Readonly<Record<string, Bounds>> = {
+  POLISHED: [2, 60, 357, 415],
+  MATTE: [363, 60, 717, 414],
+  SCRATCHED: [722, 60, 1078, 416],
+}
+
+export function TrayPicture({ source, settingCode, size = 52 }: { source: ImageSourcePropType; settingCode?: string; size?: number }) {
+  if (settingCode && Object.prototype.hasOwnProperty.call(dropViews, settingCode)) {
+    return <Detail code={settingCode} source={dropSheet} width={1254} height={1254} bounds={dropViews[settingCode]} size={size} />
+  }
+  if (settingCode && Object.prototype.hasOwnProperty.call(goldViews, settingCode)) {
+    return <Detail code={settingCode} source={gold} width={1080} height={537} bounds={goldViews[settingCode]} size={size} />
+  }
   const bounds = settingCode && Object.prototype.hasOwnProperty.call(views, settingCode) ? views[settingCode] : null
-  if (!bounds) return <Image source={source} style={styles.picture} resizeMode="contain" accessibilityIgnoresInvertColors />
+  if (!bounds) return <Image source={source} style={{ width: size, height: size }} resizeMode="contain" accessibilityIgnoresInvertColors />
+  return <Detail code={settingCode!} source={reference} width={823} height={1650} bounds={bounds} size={size} />
+}
+
+function Detail({ code, source, width, height, bounds, size }: { code: string; source: ImageSourcePropType; width: number; height: number; bounds: Bounds; size: number }) {
   const [left, top, right, bottom] = bounds
-  const scale = 52 / Math.max(right - left, bottom - top)
+  const scale = size / Math.max(right - left, bottom - top)
   // Centre the sheet, then move the selected detail to the centre. This also works in RTL.
   return (
-    <View testID={`reference-${settingCode}`} style={[styles.window, { width: (right - left) * scale, height: (bottom - top) * scale }]}>
+    <View testID={`reference-${code}`} style={[styles.window, { width: (right - left) * scale, height: (bottom - top) * scale }]}>
       <Image
-        source={reference}
+        source={source}
         accessibilityIgnoresInvertColors
         resizeMode="stretch"
         style={{
-          width: 823 * scale,
-          height: 1650 * scale,
-          transform: [{ translateX: (823 - left - right) * scale / 2 }, { translateY: (1650 - top - bottom) * scale / 2 }],
+          width: width * scale,
+          height: height * scale,
+          transform: [{ translateX: (width - left - right) * scale / 2 }, { translateY: (height - top - bottom) * scale / 2 }],
         }}
       />
     </View>
@@ -41,6 +67,5 @@ export function TrayPicture({ source, settingCode }: { source: ImageSourcePropTy
 }
 
 const styles = StyleSheet.create({
-  picture: { width: 52, height: 52 },
   window: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
 })

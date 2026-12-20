@@ -31,6 +31,7 @@ const PICTURE: Partial<Record<StudioTabId, string>> = {
 
 type StudioBarProps = {
   itemType: StudioItemType
+  claspPicture?: string
   active: StudioTabId | null
   onSelect: (id: StudioTabId) => void
   /** "✓": the tray is done; with no tray open, the design is. */
@@ -39,7 +40,7 @@ type StudioBarProps = {
 }
 
 /** The studio's bar (the client's drawings of 17.12): at most ten buttons, pictures with their name under them, the last one "✓". */
-export function StudioBar({ itemType, active, onSelect, onConfirm, busy }: StudioBarProps) {
+export function StudioBar({ itemType, claspPicture, active, onSelect, onConfirm, busy }: StudioBarProps) {
   const { t } = useTranslation()
   return (
     <View style={styles.row}>
@@ -58,7 +59,7 @@ export function StudioBar({ itemType, active, onSelect, onConfirm, busy }: Studi
             accessibilityState={{ selected: on }}
           >
             <View style={[styles.icon, on && styles.iconOn]}>
-              {picture ? <StudioTile name={id === 'clasp' && itemType === 'EARRINGS' ? 'clasp_butterfly' : picture} size={26} /> : <Icon size={18} color={colors.brand} strokeWidth={2} />}
+              {picture ? <StudioTile name={id === 'clasp' && itemType === 'EARRINGS' ? (claspPicture ?? 'clasp_butterfly') : picture} size={26} /> : <Icon size={18} color={colors.brand} strokeWidth={2} />}
             </View>
             <Text style={[styles.label, on && styles.labelOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>
               {t(TAB_LABEL[id])}

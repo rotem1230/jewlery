@@ -211,6 +211,12 @@ describe('catalogErrors: the new choices in "gold"', () => {
     expect(check('NECKLACE', { claspCode: 'BUTTERFLY' })).toEqual(wrong);
     expect(check('EARRINGS', { claspCode: 'LOBSTER' })).toEqual(wrong);
     expect(check('EARRINGS', { claspCode: 'BUTTERFLY' }, { earringStyleCode: 'drop' })).toEqual(wrong);
+    for (const claspCode of ['FISH_HOOK', 'KIDNEY_WIRE', 'LEVERBACK', 'FRENCH_CLIP', 'HINGED_HOOP', 'ENGLISH_LOCK']) {
+      expect(check('EARRINGS', { claspCode }, { earringStyleCode: 'drop' })).toEqual([]);
+      expect(check('EARRINGS', { claspCode }, { earringStyleCode: 'stud' })).toEqual(wrong);
+      expect(check('BRACELET', { claspCode })).toEqual(wrong);
+    }
+    expect(check('EARRINGS', { claspCode: 'FISHHOOK' }, { earringStyleCode: 'drop' })).toEqual(wrong);
     expect(check('RING', { claspCode: 'LOBSTER' })).toEqual(wrong);
     expect(check('BRACELET', { claspCode: 'MAGNET' })).toEqual(wrong);
   });

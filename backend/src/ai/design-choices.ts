@@ -100,9 +100,9 @@ export function describeChoices(parameters: unknown, catalog: ChoiceCatalog): De
   // The client's notes of 7.12 (notes 3, 6, 11), in the catalogue's English names; a code it does
   // not know is not said (the piece is not drawn with it either).
   if (code(metal?.shankProfile)?.toUpperCase() === 'HALF_ROUND') choices.profile = 'half-round band';
-  // A stud's back left from before the earrings became drops is not drawn: not said either.
+  // Ignore a stale clasp if the earring style changed.
   const drop = code(record(params.size)?.earringStyleCode)?.toUpperCase() === 'DROP';
-  const clasp = CLASPS.find((c) => c.code === code(metal?.claspCode)?.toUpperCase() && !(drop && c.earringStyle === 'stud'));
+  const clasp = CLASPS.find((c) => c.code === code(metal?.claspCode)?.toUpperCase() && (!c.earringStyle || c.earringStyle === (drop ? 'drop' : 'stud')));
   // A stud's back is named so ("screw back"); a chain's clasp is a clasp.
   if (clasp) choices.clasp = `${clasp.labelEn.toLowerCase()}${clasp.earringStyle ? '' : ' clasp'}`;
   const chain = record(metal?.chain);

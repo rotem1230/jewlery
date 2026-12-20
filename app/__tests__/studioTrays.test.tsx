@@ -180,12 +180,31 @@ describe('what the trays change', () => {
     expect(onChange).toHaveBeenLastCalledWith({ ...value, metalCode: 'SILVER', purityCode: '925' })
   })
 
-  it('only the clasps of the piece; a drop earring has a hook', async () => {
+  it('only the right photos and options appear for studs, drops and gold finishes', async () => {
     const stud = items(await render(<ClaspTray itemType="EARRINGS" earringStyle="stud" value={metal} onChange={none} />))
     expect(stud.map((i) => i.id)).toEqual(claspsFor('EARRINGS', 'stud').map((c) => `clasp-${c}`))
-    const drop = await render(<ClaspTray itemType="EARRINGS" earringStyle="drop" value={metal} onChange={none} />)
-    expect(items(drop)).toEqual([])
-    expect(drop.root.findAllByType(Text)[0].props.children).toContain('וו לאוזן')
+    const onChange = jest.fn()
+    const drop = await render(<ClaspTray itemType="EARRINGS" earringStyle="drop" value={{ ...metal, claspCode: 'KIDNEY_WIRE' }} onChange={onChange} />)
+    expect(items(drop).map(i => i.label)).toEqual(['וו פתוח', 'וו סגור', 'סוגר מנוף', 'סוגר צרפתי', 'סוגר חישוק', 'סוגר אנגלי'])
+    expect(item(drop, 'clasp-KIDNEY_WIRE').selected).toBe(true)
+    for (const code of claspsFor('EARRINGS', 'drop')) {
+      expect(drop.root.findAllByProps({ testID: 'reference-' + code }).length).toBeGreaterThan(0)
+      item(drop, 'clasp-' + code).onPress!()
+      expect(onChange).toHaveBeenLastCalledWith({ ...metal, claspCode: code })
+    }
+    const finishes = await render(<FinishTray value="MATTE" metalCode="YELLOW_GOLD" onChange={none} />)
+    expect(items(finishes).map(i => i.label)).toEqual(['מבריק', 'מט', 'שריטות'])
+    for (const code of ['MATTE','POLISHED','SCRATCHED']) expect(finishes.root.findAllByProps({ testID: 'reference-' + code }).length).toBeGreaterThan(0)
+    const silver = await render(<FinishTray value="POLISHED" metalCode="SILVER" onChange={none} />)
+    expect(silver.root.findAllByProps({ testID: 'reference-POLISHED' })).toHaveLength(0)
+  })
+
+  it('the thickness control shows the effective table height even at the largest stone size', async () => {
+    for (const [stoneSizeMm, height] of [[1.5,1.7], [2,2.2], [4,4.2]]) {
+      const tree = await render(<SizeTray itemType="RING" size={{ ...size, bandThicknessMm: 1.3, bandWidthMm: 12 }} band={{ ...newBand('PAVE'), stoneSizeMm }} metal={metal} onSize={none} onMetal={none} />)
+      expect(slider(tree, 'עובי').props).toMatchObject({ min: height, value: height })
+      expect(slider(tree, 'עובי').props.max).toBeGreaterThanOrEqual(height)
+    }
   })
 
   it('only a chain of balls goes on to what its balls are, and how far apart', async () => {

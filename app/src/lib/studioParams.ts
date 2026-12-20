@@ -20,6 +20,7 @@ import {
   allowedCuts,
   bandWallMm,
   bandWidthForStonesMm,
+  bandMetalThicknessMm,
   caratEstimate,
   chainStyleDef,
   elementDef,
@@ -99,8 +100,9 @@ export function clampBandWidthMm(value: number): number {
 }
 
 /** The band's thickness as the model is drawn: the one chosen, else by its width (the geometry's rule). */
-export function bandThicknessOf(size: Pick<StudioSize, 'bandWidthMm' | 'bandThicknessMm'>): number {
-  return size.bandThicknessMm ?? round1(clampNumber(1.4 + 0.12 * size.bandWidthMm, 1.5, 2.6))
+export function bandThicknessOf(size: Pick<StudioSize, 'bandWidthMm' | 'bandThicknessMm'>, band?: Pick<StudioBand, 'stoneSizeMm'> | null): number {
+  const thickness = size.bandThicknessMm ?? round1(clampNumber(1.4 + 0.12 * size.bandWidthMm, 1.5, 2.6))
+  return band ? Math.max(thickness, bandMetalThicknessMm(band.stoneSizeMm)) : thickness
 }
 
 export function sizeFromParameters(parameters: Record<string, unknown> | undefined): StudioSize {

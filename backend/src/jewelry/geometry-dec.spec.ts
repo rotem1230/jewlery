@@ -676,6 +676,21 @@ describe('chains, clasps and stud backs (notes 6, 11)', () => {
     expect([above.length > 0, above.every((p) => Math.abs(p[0]) < 8)]).toEqual([true, true]);
   });
 
+  it('all six drop clasps differ, share the same hanging point and mirror on the second ear', () => {
+    const models = ['FISH_HOOK', 'KIDNEY_WIRE', 'LEVERBACK', 'FRENCH_CLIP', 'HINGED_HOOP', 'ENGLISH_LOCK'].map((claspCode) =>
+      build('EARRINGS', { size: { earringStyleCode: 'drop' }, metal: { claspCode }, stones: [{ stoneCode: 'DIAMOND' }] }));
+    expect(new Set(models.map(meshHash)).size).toBe(6);
+    for (const model of models) {
+      expect(minY(model)).toBeCloseTo(minY(models[0]), 5);
+      const points = metalPoints(model).filter((p) => p[1] > 3);
+      expect(points.every(p => p.every(Number.isFinite))).toBe(true);
+      const key = ([x,y,z]: Vec3) => [Math.abs(x), y, z].map(n => Math.round(n * 1000)).join(',');
+      const right = new Set(points.filter(p => p[0] > 0).map(key));
+      expect(right.size).toBeGreaterThan(30);
+      expect(points.filter(p => p[0] < 0 && right.has(key(p))).length).toBeGreaterThan(points.length * 0.48);
+    }
+  });
+
   it('a stud back sits on the post 7–10 mm behind the face, on both earrings; none chosen, none drawn', () => {
     // Metal behind the face, off the post (0.45 mm round the axis of each earring, x = ±11).
     const behind = (model: JewelryModel) => metalPoints(model).filter((p) => p[2] < -4 && Math.hypot(Math.abs(p[0]) - 11, p[1]) > 0.46);
@@ -685,6 +700,7 @@ describe('chains, clasps and stud backs (notes 6, 11)', () => {
       const hashes = new Set<string>();
       const backs = CLASPS.filter((c) => c.earringStyle === 'stud');
       for (const { code: claspCode, sizeMm } of backs) {
+        if (!sizeMm) throw new Error('Stud back has no size range');
         const back = behind(stud(claspCode));
         expect([claspCode, back.some((p) => p[0] < 0), back.some((p) => p[0] > 0)]).toEqual([claspCode, true, true]);
         // Round the post, no wider than the table's size for the back.

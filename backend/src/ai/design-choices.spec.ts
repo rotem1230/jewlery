@@ -67,7 +67,9 @@ describe('describeChoices', () => {
     expect(describeChoices({ metal: { chain: { styleCode: 'paperclip', widthMm: 3, thicknessMm: 0.9 } } }, catalog).chain).toBe('paperclip chain (3 mm wide, 0.9 mm thick)');
     expect(describeChoices({ metal: { claspCode: 'SCREW_BACK' } }, catalog).clasp).toBe('screw back');
     // A stud's back left from before the earrings became drops is not drawn, nor said.
-    expect(describeChoices({ size: { earringStyleCode: 'drop' }, metal: { claspCode: 'SCREW_BACK' } }, catalog).clasp).toBeUndefined();
+    expect(describeChoices({ size: { earringStyleCode: 'drop' }, metal: { claspCode: 'SCREW_BACK' } }, catalog).clasp).toBeUndefined()
+    expect(describeChoices({ size: { earringStyleCode: 'drop' }, metal: { claspCode: 'LEVERBACK' } }, catalog).clasp).toBe('leverback')
+    expect(describeChoices({ size: { earringStyleCode: 'stud' }, metal: { claspCode: 'LEVERBACK' } }, catalog).clasp).toBeUndefined();
     expect(describeChoices({ metal: { chain: { styleCode: 'ROPE' } } }, catalog).chain).toBe('rope chain');
     // A flat band is the usual ring; codes the catalogue does not know are not said.
     const none = describeChoices({ metal: { shankProfile: 'FLAT', claspCode: 'MAGNET', chain: { styleCode: 'CHAIN_MAIL', widthMm: 1 } } }, catalog);

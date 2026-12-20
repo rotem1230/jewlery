@@ -1,7 +1,7 @@
 import type { DesignDetail } from '@/src/types/api'
 import { colorName, elementName, finishName, metalName, settingName, shankName, shapeName, stoneName, variantName } from '@/src/lib/catalogLabels'
 import { CLASPS, DEFAULT_PRONGS, SHANK_PROFILES, caratEstimate, chainStyleDef, headHasProngs, settingDef, type CutCode } from '@/src/lib/jewelryCatalog.generated'
-import { hasCentreHead, settingFromParameters, shownHeadCode } from '@/src/lib/studioParams'
+import { bandThicknessOf, hasCentreHead, settingFromParameters, shownHeadCode, sizeFromParameters } from '@/src/lib/studioParams'
 
 export type SpecRow = { label: string; value: string; fullWidth?: boolean }
 
@@ -33,7 +33,8 @@ export function specsFromParameters(
     if (code) rows.push({ label: 'מידה', value: standard ? `${code} (${standard})` : code })
     const width = str(size.bandWidthMm)
     if (width) rows.push({ label: 'רוחב הטבעת', value: `${width} מ״מ` })
-    const thick = str(size.bandThicknessMm)
+    const row = settingFromParameters('RING', params).band
+    const thick = row ? str(bandThicknessOf(sizeFromParameters(params), row)) : str(size.bandThicknessMm)
     if (thick) rows.push({ label: 'עובי הטבעת', value: `${thick} מ״מ` })
     // A split / double / triple shank (a single one is the plain ring).
     const shank = str(size.shankStyle)
@@ -150,9 +151,9 @@ function metalPartRows(params: Record<string, unknown>): SpecRow[] {
   const code = (value: unknown) => (typeof value === 'string' ? value.trim().toUpperCase() : null)
   const profile = SHANK_PROFILES.find((p) => p.code === code(metal.shankProfile))
   if (profile) rows.push({ label: 'פרופיל', value: profile.labelHe })
-  // A stud's back left from before the earrings became drops is not drawn: not listed either.
+  // Ignore a stale clasp if the earring style changed.
   const drop = code(asRecord(params.size)?.earringStyleCode) === 'DROP'
-  const clasp = CLASPS.find((c) => c.code === code(metal.claspCode) && !(drop && c.earringStyle === 'stud'))
+  const clasp = CLASPS.find((c) => c.code === code(metal.claspCode) && (!c.earringStyle || c.earringStyle === (drop ? 'drop' : 'stud')))
   if (clasp) rows.push({ label: 'סוגר', value: `${clasp.labelHe} — רכיב מוכן` })
   const chain = asRecord(metal.chain)
   const style = chain ? chainStyleDef(chain.styleCode) : null

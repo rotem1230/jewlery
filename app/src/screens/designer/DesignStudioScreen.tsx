@@ -113,7 +113,7 @@ import {
   type StudioElement,
   type StudioItemType,
 } from '@/src/lib/studioParams'
-import { BEADED_CHAINS, chainAdvice, elementDef, settingDef, stoneDef } from '@/src/lib/jewelryCatalog.generated'
+import { BEADED_CHAINS, chainAdvice, claspsFor, elementDef, settingDef, stoneDef } from '@/src/lib/jewelryCatalog.generated'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { useAppSelector } from '@/src/store/hooks'
 import { useTranslation } from '@/src/i18n'
@@ -326,6 +326,10 @@ export function DesignStudioScreen() {
   const chosenStone = shownSelected?.kind === 'stone' ? piece.stones[shownSelected.index] : null
   const chosenElement = shownSelected?.kind === 'element' ? piece.elements[shownSelected.index] : null
   const band = itemType === 'RING' ? piece.setting.band : null
+  const availableClasps = itemType === 'EARRINGS' ? claspsFor(itemType, piece.size.earringStyleCode) : []
+  const claspPicture = availableClasps.length
+    ? 'clasp_' + (availableClasps.find(code => code === piece.metal.claspCode) ?? availableClasps[0]).toLowerCase()
+    : undefined
 
   // ---------------------------------------------------------------------------------------------
   // Carrying a tile from a tray onto the model
@@ -969,7 +973,7 @@ export function DesignStudioScreen() {
       ? bead.stoneCode ?? 'DIAMOND'
       : undefined
   const stoneStrip = stoneViews(previewStoneCode)
-  const outerRadiusMm = (chartDiameter ?? 17.35) / 2 + bandThicknessOf(piece.size)
+  const outerRadiusMm = (chartDiameter ?? 17.35) / 2 + bandThicknessOf(piece.size, band)
 
   const trayBody = () => {
     if (!tray) return null
@@ -977,11 +981,11 @@ export function DesignStudioScreen() {
       case 'shape':
         return <ShapeTray size={piece.size} metal={piece.metal} onSize={(size) => void apply({ ...piece, size })} onMetal={(metal) => void apply({ ...piece, metal })} />
       case 'size':
-        return <SizeTray itemType={itemType} size={piece.size} metal={piece.metal} onSize={(size) => void apply({ ...piece, size })} onMetal={(metal) => void apply({ ...piece, metal })} />
+        return <SizeTray itemType={itemType} size={piece.size} band={band} metal={piece.metal} onSize={(size) => void apply({ ...piece, size })} onMetal={(metal) => void apply({ ...piece, metal })} />
       case 'metal':
         return <MetalTray metals={metals} value={piece.metal} onChange={(metal) => void apply({ ...piece, metal })} />
       case 'finish':
-        return <FinishTray value={piece.finish} onChange={(finish) => void apply({ ...piece, finish })} />
+        return <FinishTray value={piece.finish} metalCode={piece.metal.metalCode} onChange={(finish) => void apply({ ...piece, finish })} />
       case 'clasp':
         return <ClaspTray itemType={itemType} earringStyle={piece.size.earringStyleCode} value={piece.metal} onChange={(metal) => void apply({ ...piece, metal })} />
       case 'chain':
@@ -1188,7 +1192,7 @@ export function DesignStudioScreen() {
             {readOnly ? (
               <Text style={styles.readOnly}>{t('dzStudioReadOnly')}</Text>
             ) : design ? (
-              <StudioBar itemType={itemType} active={tab} onSelect={selectTab} onConfirm={() => void onConfirm()} busy={busy} />
+              <StudioBar itemType={itemType} claspPicture={claspPicture} active={tab} onSelect={selectTab} onConfirm={() => void onConfirm()} busy={busy} />
             ) : null}
           </>
         )}

@@ -1,4 +1,6 @@
-import { Image } from 'react-native'
+import { TrayPicture } from './TrayPicture'
+import dropSheet from '../../../assets/images/studio/drop-clasps.jpg'
+import { claspsFor } from '@/src/lib/jewelryCatalog.generated'
 import type { ImageSourcePropType } from 'react-native'
 import chain_ball from '../../../assets/images/studio/tiles/chain_ball.jpg'
 import chain_box from '../../../assets/images/studio/tiles/chain_box.jpg'
@@ -235,12 +237,16 @@ const TILES: Readonly<Record<string, ImageSourcePropType>> = {
   stone_tsavorite,
 }
 
+const dropCodes = new Set(claspsFor('EARRINGS', 'drop'))
+const isDropClasp = (code: string) => dropCodes.has(code)
+
 export function tileSource(name: string): ImageSourcePropType | null {
-  return TILES[name] ?? null
+  return TILES[name] ?? (name.startsWith('clasp_') && isDropClasp(name.slice(6).toUpperCase()) ? dropSheet : null)
 }
 
 /** One of the studio's pictures by its name (`head_basket`, `chain_rope`…); nothing when there is none. */
 export function StudioTile({ name, size }: { name: string; size: number }) {
   const source = tileSource(name)
-  return source ? <Image source={source} style={{ width: size, height: size }} resizeMode="contain" accessibilityIgnoresInvertColors /> : null
+  const code = name.startsWith('clasp_') ? name.slice(6).toUpperCase() : undefined
+  return source ? <TrayPicture source={source} settingCode={code} size={size} /> : null
 }

@@ -757,7 +757,7 @@ export function offeredCuts(stoneCode: unknown): CutCode[] {
 export type FinishCode = 'POLISHED' | 'MATTE' | 'SCRATCHED';
 export const FINISHES: ReadonlyArray<{ code: FinishCode; labelHe: string; labelEn: string }> = [
   { code: 'POLISHED', labelHe: 'מבריק', labelEn: 'Polished' },
-  { code: 'MATTE', labelHe: 'מאט', labelEn: 'Matte' },
+  { code: 'MATTE', labelHe: 'מט', labelEn: 'Matte' },
   { code: 'SCRATCHED', labelHe: 'שריטות', labelEn: 'Scratched' },
 ];
 
@@ -1081,17 +1081,20 @@ export function shankProfileOf(value: unknown): ShankProfile {
   return SHANK_PROFILES.some((p) => p.code === code) ? (code as ShankProfile) : 'FLAT';
 }
 
-export interface ClaspDef {
+interface ClaspLabels {
   code: string;
   labelHe: string;
   labelEn: string;
   /** What it suits, in the words of the client's table. */
   useHe: string;
-  /** Its estimated size, in mm. */
-  sizeMm: { min: number; max: number };
   itemTypes: readonly string[];
-  earringStyle?: 'stud';
 }
+
+// Only the chain and stud tables specify size ranges. The drop sheet specifies shapes.
+export type ClaspDef = ClaspLabels & (
+  | { earringStyle?: 'stud'; sizeMm: { min: number; max: number } }
+  | { earringStyle: 'drop'; sizeMm: null }
+);
 
 const CHAINED = ['NECKLACE', 'BRACELET'] as const;
 const claspOfChain = (code: string, labelHe: string, labelEn: string, useHe: string, min: number, max: number): ClaspDef => ({
@@ -1101,10 +1104,11 @@ const backOfStud = (code: string, labelHe: string, labelEn: string, useHe: strin
   code, labelHe, labelEn, useHe, sizeMm: { min, max }, itemTypes: ['EARRINGS'], earringStyle: 'stud',
 });
 
-/**
- * A chain's clasps and a stud's backs, the client's tables (11.12.2026) in their order: what each
- * suits and its estimated size. A drop earring hangs on its hook and a ring has none.
- */
+const dropClasp = (code: string, labelHe: string, labelEn: string): ClaspDef => ({
+  code, labelHe, labelEn, useHe: 'עגילים תלויים', sizeMm: null, itemTypes: ['EARRINGS'], earringStyle: 'drop',
+});
+
+/** The three client sheets, each in its original order. */
 export const CLASPS: readonly ClaspDef[] = [
   claspOfChain('LOBSTER', 'קרבינה', 'Lobster', 'שרשראות וצמידים', 6, 20),
   claspOfChain('SPRING_RING', 'סוגר קפיצי עגול', 'Spring ring', 'שרשראות וצמידים עדינים', 4, 10),
@@ -1120,6 +1124,13 @@ export const CLASPS: readonly ClaspDef[] = [
   backOfStud('SILICONE_GOLD', 'סוגר זהב משולב סיליקון', 'Silicone gold back', 'עגילים קלים ובינוניים, לענידה נוחה', 4, 7),
   backOfStud('OMEGA_BACK', 'סוגר אומגה', 'Omega back', 'עגילים צמודים גדולים וכבדים, בעלי שטח פנים רחב', 10, 20),
   backOfStud('BULLET_CLUTCH', 'סוגר חבית', 'Bullet clutch back', 'עגילים צמודים קלים ובינוניים', 4, 7),
+  // FISHHOOK without the underscore is the existing pearl necklace clasp.
+  dropClasp('FISH_HOOK', 'וו פתוח', 'Fish Hook'),
+  dropClasp('KIDNEY_WIRE', 'וו סגור', 'Kidney Wire'),
+  dropClasp('LEVERBACK', 'סוגר מנוף', 'Leverback'),
+  dropClasp('FRENCH_CLIP', 'סוגר צרפתי', 'French Clip'),
+  dropClasp('HINGED_HOOP', 'סוגר חישוק', 'Hinged Hoop'),
+  dropClasp('ENGLISH_LOCK', 'סוגר אנגלי', 'English Lock'),
 ];
 
 /** The clasps a piece can take; earrings with no style saved are studs (as the geometry draws them). */

@@ -154,7 +154,7 @@ describe('a ring shank flat or half round (note 3)', () => {
 
 describe("clasps and earring backs: the client's tables (11.12)", () => {
   it("a chain's six clasps and a stud's eight backs, in the tables' order, with their use and size", () => {
-    expect(CLASPS.map((c) => [c.code, c.labelHe, c.labelEn, c.useHe, c.sizeMm.min, c.sizeMm.max])).toEqual([
+    expect(CLASPS.filter((c) => c.earringStyle !== 'drop').map((c) => [c.code, c.labelHe, c.labelEn, c.useHe, c.sizeMm.min, c.sizeMm.max])).toEqual([
       ['LOBSTER', 'קרבינה', 'Lobster', 'שרשראות וצמידים', 6, 20],
       ['SPRING_RING', 'סוגר קפיצי עגול', 'Spring ring', 'שרשראות וצמידים עדינים', 4, 10],
       ['OVAL_TRIGGER', 'קרבינה אובלית', 'Oval trigger', 'שרשראות וצמידים', 8, 20],
@@ -177,7 +177,8 @@ describe("clasps and earring backs: the client's tables (11.12)", () => {
     expect(claspsFor('EARRINGS', 'stud')).toEqual(studBacks);
     // No style saved is a stud (as the geometry draws it).
     expect(claspsFor('EARRINGS')).toEqual(studBacks);
-    expect(claspsFor('EARRINGS', 'drop')).toEqual([]);
+    expect(claspsFor('EARRINGS', 'drop')).toEqual(['FISH_HOOK', 'KIDNEY_WIRE', 'LEVERBACK', 'FRENCH_CLIP', 'HINGED_HOOP', 'ENGLISH_LOCK']);
+    expect(CLASPS.filter((c) => c.earringStyle === 'drop').map((c) => c.labelHe)).toEqual(['וו פתוח', 'וו סגור', 'סוגר מנוף', 'סוגר צרפתי', 'סוגר חישוק', 'סוגר אנגלי']);
     expect(claspsFor('RING')).toEqual([]);
   });
 });
