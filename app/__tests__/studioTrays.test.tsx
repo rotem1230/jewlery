@@ -100,6 +100,18 @@ describe('every button is a picture with its name under it (17.12)', () => {
     expect(codes.filter((code) => !tileSource(code.toLowerCase()))).toEqual([])
   })
 
+  it('the next tray illustrates the selected row and uses the same style when applied', async () => {
+    for (const [headCode, row] of [['BEZEL', 'BAND_BEZEL'], ['BRIGHT_CUT', 'BAND_BEAD_BRIGHT_CUT']]) {
+      const onRow = jest.fn()
+      const tree = await render(<HeadPlaceTray headCode={headCode} canRow onCentre={none} sideDrag={noDrag()} onSideHint={none} onSideAuto={none} onRow={onRow} />)
+      const choice = item(tree, 'place-row')
+      expect(choice.settingCode).toBe(row)
+      expect(tree.root.findByProps({ testID: 'reference-' + row })).toBeTruthy()
+      act(() => choice.onPress!())
+      expect(onRow).toHaveBeenCalledWith(row)
+    }
+  })
+
   it('the trays scroll sideways only', async () => {
     const tree = await render(<StonesTray existing={[]} offered={[]} onPick={none} dragFor={noDrag} />)
     const scrolls = tree.root.findAllByType(ScrollView)

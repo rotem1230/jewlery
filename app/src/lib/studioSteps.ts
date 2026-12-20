@@ -55,7 +55,7 @@ export type TrayState =
   | { tab: 'heads'; step: 'list' }
   | { tab: 'heads'; step: 'where'; headCode: string }
   | { tab: 'heads'; step: 'row' }
-  | { tab: 'stones'; step: 'list' | 'color' | 'cut' | 'size' }
+  | { tab: 'stones'; step: 'list' | 'color' | 'cut' | 'size'; previewCode?: string }
   | { tab: 'elements'; step: 'list' | 'size' | 'ai' }
   | { tab: 'render'; step: 'source' | 'prompt' }
 
@@ -67,14 +67,14 @@ export function firstStep(tab: StudioTabId): TrayState {
 }
 
 /** The tray before this one, or null: it is a button's own first tray. */
-export function previousStep(tray: TrayState): TrayState | null {
+export function previousStep(tray: TrayState, rowChosen = false): TrayState | null {
   switch (tray.tab) {
     case 'chain':
       return tray.step === 'beads' ? { tab: 'chain', step: 'styles' } : null
     case 'heads':
       return tray.step === 'list' ? null : { tab: 'heads', step: 'list' }
     case 'stones':
-      if (tray.step === 'size') return { tab: 'stones', step: 'cut' }
+      if (tray.step === 'size') return { tab: 'stones', step: rowChosen ? 'color' : 'cut' }
       if (tray.step === 'cut') return { tab: 'stones', step: 'color' }
       return tray.step === 'color' ? { tab: 'stones', step: 'list' } : null
     case 'elements':

@@ -1,5 +1,6 @@
 import { useRef, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Text, View, type ImageSourcePropType, Image } from 'react-native'
+import { Pressable, StyleSheet, Text, View, type ImageSourcePropType } from 'react-native'
+import { TrayPicture } from './TrayPicture'
 import { GestureDetector, ScrollView, useExclusiveGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler'
 import { X } from 'lucide-react-native'
 import { colors } from '@/src/theme/tokens'
@@ -20,6 +21,7 @@ export type TrayItem = {
   id: string
   label: string
   picture?: ImageSourcePropType | null
+  settingCode?: string
   /** Something drawn in place of a picture (a personal element's shape, a sign). */
   drawing?: ReactNode
   /** A colour in place of a picture (a metal, a stone's colour). */
@@ -58,7 +60,7 @@ function Tile({ item }: { item: TrayItem }) {
     <View style={styles.tile}>
       <View style={[styles.frame, item.selected && styles.frameOn]}>
         {item.picture ? (
-          <Image source={item.picture} style={styles.picture} resizeMode="contain" accessibilityIgnoresInvertColors />
+          <TrayPicture source={item.picture} settingCode={item.settingCode} />
         ) : item.swatch ? (
           <View style={[styles.swatch, { backgroundColor: item.swatch }]} />
         ) : (
@@ -145,7 +147,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   frameOn: { borderColor: colors.brand, borderWidth: 2.5 },
-  picture: { width: 52, height: 52 },
   swatch: { width: 38, height: 38, borderRadius: 19, borderWidth: 1, borderColor: colors.borderSubtle },
   label: { fontFamily: 'Heebo', fontSize: 11, lineHeight: 13, color: colors.ink, textAlign: 'center', writingDirection: 'rtl' },
   labelOn: { color: colors.brand, fontWeight: '600' },

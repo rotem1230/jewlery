@@ -1,9 +1,19 @@
 import { STONES } from '../src/lib/jewelryCatalog.generated'
-import { STONE_PHOTOS, stonePhoto } from '../src/lib/stonePhotos'
+import { STONE_PHOTOS, stonePhoto, stoneViews } from '../src/lib/stonePhotos'
 
 
 /** The client's stone pictures (11.12): three views of each stone, shown where a stone is chosen. */
 describe('stone photos', () => {
+  it('has three views for every stone and prefers the client photos to rendered examples', () => {
+    for (const { code } of STONES) {
+      expect(stoneViews(code)).toBeTruthy()
+      if (stonePhoto(code)) expect(stoneViews(code)).toBe(stonePhoto(code)!.strip)
+    }
+    expect(stoneViews(' lapis_lazuli ')).toBe(stoneViews('LAPIS_LAZULI'))
+    expect(stoneViews('constructor')).toBeNull()
+    expect(stoneViews(undefined)).toBeNull()
+  })
+
   it('every photo is of a stone of the catalogue, with a strip of three views and a thumbnail', () => {
     const codes = STONES.map((s) => s.code)
     for (const [code, photo] of Object.entries(STONE_PHOTOS)) {

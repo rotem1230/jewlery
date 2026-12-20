@@ -43,6 +43,7 @@ import type { TileDrag } from '@/src/components/studio/TrayStrip'
 import { TryOnPlacement } from '@/src/components/studio/TryOnPlacement'
 import { useStudioRender } from '@/src/components/studio/useStudioRender'
 import { ErrorState } from '@/src/components/ui/ErrorState'
+import { stoneViews } from '@/src/lib/stonePhotos'
 import { ChatImageViewer } from '@/src/components/chats/ChatImageViewer'
 import { finishDesign, getDesign, unlockDesign, updateDesign } from '@/src/api/designs'
 import { listAiJobs, reportAiJob, type AiGenerationJob } from '@/src/api/ai'
@@ -77,7 +78,7 @@ import {
   type Outcome,
   type StudioPiece,
 } from '@/src/lib/studioActions'
-import { TAB_HELP, TAB_LABEL, firstStep, previousStep, rowForHead, studioTabs, type StudioTabId, type TrayState } from '@/src/lib/studioSteps'
+import { TAB_HELP, TAB_LABEL, firstStep, previousStep, studioTabs, type StudioTabId, type TrayState } from '@/src/lib/studioSteps'
 import {
   AUTO_PLACEMENT,
   FALLBACK_METALS,
@@ -692,6 +693,7 @@ export function DesignStudioScreen() {
             id,
             label: `${t('trayRow')} · ${named(settingDef(band.settingCode))}`,
             picture: tileSource(`row_${band.settingCode.toLowerCase()}`),
+            settingCode: band.settingCode,
             selected: rowChosen,
             onSelect: () => chooseRow(after),
             onRemove: () => {
@@ -708,6 +710,7 @@ export function DesignStudioScreen() {
             id: 'has-centre',
             label: `${t('trayCentre')} · ${named(settingDef(centreCode))}`,
             picture: headPicture(centreCode),
+            settingCode: centreCode,
             selected: shownSelected?.kind === 'stone' && shownSelected.index === 0,
             onSelect: () => onSelect(piece.stones.length ? { kind: 'stone', index: 0 } : null),
             onRemove: () => void take(withoutCentreHead(itemType, piece)),
@@ -721,6 +724,7 @@ export function DesignStudioScreen() {
               id: `has-head-${index}`,
               label: named(settingDef(stone.headCode)),
               picture: headPicture(stone.headCode),
+              settingCode: stone.headCode,
               selected: shownSelected?.kind === 'stone' && shownSelected.index === index,
               onSelect: () => onSelect({ kind: 'stone' as const, index }),
               onRemove: () => void take(deleteItem(itemType, piece, { kind: 'stone', index })),
@@ -757,6 +761,7 @@ export function DesignStudioScreen() {
       if (take(fillCentre(itemType, piece, stoneCode))) setTray({ tab: 'stones', step: 'color' })
       return
     }
+    setTray({ tab: 'stones', step: 'list', previewCode: stoneCode })
     dragHint()
   }
 
@@ -955,7 +960,15 @@ export function DesignStudioScreen() {
     }
   }
 
-  const back = tray ? previousStep(tray) : null
+  const back = tray ? previousStep(tray, rowChosen && !!band) : null
+  // A tap before placement previews the stone without creating, moving or saving it.
+  const bead = piece.metal.chain?.bead
+  const previewStoneCode = tray?.tab === 'stones'
+    ? (rowChosen ? band?.stoneCode : chosenStone?.stoneCode) ?? tray.previewCode
+    : tray?.tab === 'chain' && tray.step === 'beads' && bead?.headCode
+      ? bead.stoneCode ?? 'DIAMOND'
+      : undefined
+  const stoneStrip = stoneViews(previewStoneCode)
   const outerRadiusMm = (chartDiameter ?? 17.35) / 2 + bandThicknessOf(piece.size)
 
   const trayBody = () => {
@@ -986,8 +999,7 @@ export function DesignStudioScreen() {
               sideDrag={dragOf(what)}
               onSideHint={dragHint}
               onSideAuto={() => putUsual(what)}
-              onRow={() => {
-                const settingCode = rowForHead(tray.headCode)
+              onRow={(settingCode) => {
                 if (setBand(band ? { ...band, settingCode } : newBand(settingCode))) chooseRow({ tab: 'heads', step: 'row' })
               }}
             />
@@ -1152,6 +1164,16 @@ export function DesignStudioScreen() {
               <View style={styles.tray} testID="studio-tray">
                 <View style={styles.trayHead}>
                   <Text style={styles.trayTitle}>{t(TAB_LABEL[tray.tab])}</Text>
+                  {stoneStrip ? (
+                    <Pressable
+                      testID="enlarge-stone"
+                      onPress={() => setPreviewUri(Image.resolveAssetSource(stoneStrip).uri)}
+                      accessibilityRole="button"
+                      accessibilityLabel={t('trayStoneViews')}
+                      style={styles.stonePreview}>
+                      <Image testID="stone-views" source={stoneStrip} style={styles.stoneViews} resizeMode="contain" accessibilityIgnoresInvertColors />
+                    </Pressable>
+                  ) : null}
                   {back ? (
                     <Pressable testID="tray-back" onPress={() => setTray(back)} hitSlop={12} style={styles.trayBack} accessibilityRole="button" accessibilityLabel={t('trayBack')}>
                       <Text style={styles.trayBackText}>{t('trayBack')}</Text>
@@ -1275,7 +1297,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   trayHead: { flexDirection: 'row-reverse', alignItems: 'center', justifyContent: 'space-between', minHeight: 22 },
-  trayTitle: { fontFamily: 'Heebo', fontSize: 15, fontWeight: '600', color: colors.ink, writingDirection: 'rtl' },
+  stonePreview: { width: 148, maxWidth: '46%', height: 52, borderRadius: 8, overflow: 'hidden', backgroundColor: '#FFFFFF' },
+  stoneViews: { width: '100%', height: '100%' },
+  trayTitle: { flexShrink: 1, fontFamily: 'Heebo', fontSize: 15, fontWeight: '600', color: colors.ink, writingDirection: 'rtl' },
   trayBack: { flexDirection: 'row-reverse', alignItems: 'center', gap: 2 },
   trayBackText: { fontFamily: 'Heebo', fontSize: 13, fontWeight: '600', color: colors.brand },
   flip: { transform: [{ scaleX: -1 }] },

@@ -8,6 +8,7 @@ import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-nativ
 import { Camera, Images, Sparkles } from 'lucide-react-native'
 import { OutlineShape } from '@/src/components/studio/OutlineShape'
 import type { Metal } from '@/src/types/api'
+import { rowForHead } from '@/src/lib/studioSteps'
 import { StudioSlider } from '@/src/components/studio/StudioSlider'
 import { tileSource } from '@/src/components/studio/StudioTile'
 import { TrayStrip, type TileDrag, type TrayItem } from '@/src/components/studio/TrayStrip'
@@ -229,6 +230,7 @@ export function ChainTray({ step, value, advice, onChange, onBeads }: { step: 's
             },
             ...SETTINGS.filter((s) => s.kind === 'HEAD').map((s) => ({
               id: `bead-${s.code}`,
+              settingCode: s.code,
               label: named(s),
               picture: tileSource(`head_${low(s.code)}`),
               selected: bead?.headCode === s.code,
@@ -297,7 +299,7 @@ function StoneKinds({ value, offered = [], onPick, dragFor, onAuto, title }: { v
 }
 
 /** What is already on the piece, each with its ✕ (the client's drawing: "existing"). */
-export type ExistingItem = { id: string; label: string; picture: TrayItem['picture']; selected: boolean; onSelect: () => void; onRemove: () => void }
+export type ExistingItem = { id: string; settingCode?: string; label: string; picture: TrayItem['picture']; selected: boolean; onSelect: () => void; onRemove: () => void }
 
 function Existing({ items }: { items: readonly ExistingItem[] }) {
   const { t } = useTranslation()
@@ -308,6 +310,7 @@ function Existing({ items }: { items: readonly ExistingItem[] }) {
         id: item.id,
         label: item.label,
         picture: item.picture,
+        settingCode: item.settingCode,
         selected: item.selected,
         onPress: item.onSelect,
         onRemove: item.onRemove,
@@ -327,6 +330,7 @@ export function HeadsTray({ existing, offered, onPick }: { existing: readonly Ex
         title={t('trayAdd')}
         items={SETTINGS.filter((s) => s.kind === 'HEAD' && (offered.length === 0 || offered.includes(s.code))).map((s) => ({
           id: `head-${s.code}`,
+          settingCode: s.code,
           label: named(s),
           picture: tileSource(`head_${low(s.code)}`),
           onPress: () => onPick(s.code),
@@ -337,16 +341,17 @@ export function HeadsTray({ existing, offered, onPick }: { existing: readonly Ex
 }
 
 /** Where the setting goes: the centre, on the side by the finger, or a row along the ring. */
-export function HeadPlaceTray({ headCode, canRow, onCentre, sideDrag, onSideHint, onSideAuto, onRow }: { headCode: string; canRow: boolean; onCentre: () => void; sideDrag: TileDrag; onSideHint: () => void; onSideAuto: () => void; onRow: () => void }) {
+export function HeadPlaceTray({ headCode, canRow, onCentre, sideDrag, onSideHint, onSideAuto, onRow }: { headCode: string; canRow: boolean; onCentre: () => void; sideDrag: TileDrag; onSideHint: () => void; onSideAuto: () => void; onRow: (settingCode: string) => void }) {
   const { t } = useTranslation()
   const picture = tileSource(`head_${low(headCode)}`)
+  const row = rowForHead(headCode)
   return (
     <>
       <TrayStrip
         items={[
-          { id: 'place-centre', label: t('trayCentre'), picture, onPress: onCentre },
-          { id: 'place-side', label: t('traySide'), picture, drag: sideDrag, onPress: onSideHint, onActivate: onSideAuto },
-          ...(canRow ? [{ id: 'place-row', label: t('trayRow'), picture: tileSource('row_band_shared_prong'), onPress: onRow }] : []),
+          { id: 'place-centre', label: t('trayCentre'), picture, settingCode: headCode, onPress: onCentre },
+          { id: 'place-side', label: t('traySide'), picture, settingCode: headCode, drag: sideDrag, onPress: onSideHint, onActivate: onSideAuto },
+          ...(canRow ? [{ id: 'place-row', label: t('trayRow'), picture: tileSource(`row_${low(row)}`), settingCode: row, onPress: () => onRow(row) }] : []),
         ]}
       />
       <Text style={styles.hint}>{t('trayDragHint')}</Text>
@@ -367,6 +372,7 @@ export function RowTray({ band, most, offered, onChange }: { band: StudioBand; m
       <TrayStrip
         items={SETTINGS.filter((s) => s.kind === 'BAND' && (offered.length === 0 || offered.includes(s.code))).map((s) => ({
           id: `row-${s.code}`,
+          settingCode: s.code,
           label: named(s),
           picture: tileSource(`row_${low(s.code)}`),
           selected: s.code === band.settingCode,

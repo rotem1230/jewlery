@@ -36,12 +36,20 @@ import tourmalineThumb from '../../assets/images/stones/tourmaline-thumb.jpg'
 import turquoiseStrip from '../../assets/images/stones/turquoise.jpg'
 import turquoiseThumb from '../../assets/images/stones/turquoise-thumb.jpg'
 
+import chalcedonyViews from '../../assets/images/stones/rendered/chalcedony.jpg'
+import clearQuartzViews from '../../assets/images/stones/rendered/clear_quartz.jpg'
+import garnetViews from '../../assets/images/stones/rendered/garnet.jpg'
+import lapisLazuliViews from '../../assets/images/stones/rendered/lapis_lazuli.jpg'
+import moissaniteViews from '../../assets/images/stones/rendered/moissanite.jpg'
+import prasioliteViews from '../../assets/images/stones/rendered/prasiolite.jpg'
+import tsavoriteViews from '../../assets/images/stones/rendered/tsavorite.jpg'
+
 /** A stone's pictures: three views of it (from above, the side and at an angle), and the first alone. */
 export type StonePhoto = { strip: ImageSourcePropType; thumb: ImageSourcePropType }
 
 /**
  * The client's stone pictures (11.12.2026), by the catalogue's stone code. A stone she sent no
- * picture of has none (it is shown by its colour, as before).
+ * picture of uses a separate rendered example below.
  */
 export const STONE_PHOTOS: Readonly<Record<string, StonePhoto>> = {
   AMETHYST: { strip: amethystStrip, thumb: amethystThumb },
@@ -68,4 +76,20 @@ export const STONE_PHOTOS: Readonly<Record<string, StonePhoto>> = {
 export function stonePhoto(code: unknown): StonePhoto | null {
   const key = typeof code === 'string' ? code.trim().toUpperCase() : ''
   return Object.prototype.hasOwnProperty.call(STONE_PHOTOS, key) ? STONE_PHOTOS[key] : null
+}
+
+const RENDERED_VIEWS: Readonly<Record<string, ImageSourcePropType>> = {
+  CHALCEDONY: chalcedonyViews,
+  CLEAR_QUARTZ: clearQuartzViews,
+  GARNET: garnetViews,
+  LAPIS_LAZULI: lapisLazuliViews,
+  MOISSANITE: moissaniteViews,
+  PRASIOLITE: prasioliteViews,
+  TSAVORITE: tsavoriteViews,
+}
+
+/** Face, profile and angled views for the picker. The active cut and colour are shown on the piece. */
+export function stoneViews(code: unknown): ImageSourcePropType | null {
+  const key = typeof code === 'string' ? code.trim().toUpperCase() : ''
+  return stonePhoto(key)?.strip ?? (Object.prototype.hasOwnProperty.call(RENDERED_VIEWS, key) ? RENDERED_VIEWS[key] : null)
 }

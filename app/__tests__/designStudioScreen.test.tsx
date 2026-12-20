@@ -1,4 +1,4 @@
-import { Alert, Text, type AlertButton } from 'react-native'
+import { Alert, Image, Text, type AlertButton } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import AsyncStorage from '@react-native-async-storage/async-storage'
@@ -8,6 +8,8 @@ import { createVisualizationJob, getFeatureFlags } from '../src/api/visualizatio
 import { getMyEntitlements } from '../src/api/subscriptions'
 import { deleteUpload, uploadChatFile } from '../src/api/uploads'
 import { StudioAiHistory } from '../src/components/studio/StudioAiHistory'
+import { ChatImageViewer } from '../src/components/chats/ChatImageViewer'
+import { stoneViews } from '../src/lib/stonePhotos'
 import { StudioBar } from '../src/components/studio/StudioBar'
 import { StudioSlider } from '../src/components/studio/StudioSlider'
 import { TrayStrip, type TrayItem } from '../src/components/studio/TrayStrip'
@@ -355,6 +357,7 @@ describe('settings, stones and elements are put on by the finger only', () => {
     await openTab(tree, 'stones')
     await tap(tree, 'stone-RUBY')
     expect(onModel().stones).toMatchObject([{ stoneCode: 'RUBY' }])
+    expect(tree.root.findByProps({ testID: 'stone-views' }).props.source).toBe(stoneViews('RUBY'))
     // Colour, cut, size, one after the other.
     await tap(tree, tiles(tree)[0].id)
     expect(tiles(tree)[0].id).toMatch(/^cut-/)
@@ -362,6 +365,30 @@ describe('settings, stones and elements are put on by the finger only', () => {
     await slide(tree, 'גודל האבן', 4)
     await confirm(tree)
     expect(savedParameters()).toMatchObject({ setting: { headCode: 'BEZEL' }, stones: [{ stoneCode: 'RUBY', cutCode: 'OVAL', sizeMm: 4 }] })
+  })
+
+  it('shows three views before placement without adding a stone and clears the preview on exit', async () => {
+    const tree = await renderStudio()
+    await openTab(tree, 'stones')
+    await tap(tree, 'stone-RUBY')
+    const image = () => tree.root.findByProps({ testID: 'stone-views' })
+    expect(image().props.source).toBe(stoneViews('RUBY'))
+    await tap(tree, 'stone-MOISSANITE')
+    expect(image().props.source).toBe(stoneViews('MOISSANITE'))
+    const resolve = jest.spyOn(Image, 'resolveAssetSource').mockReturnValue({ uri: 'file:///stone.jpg', width: 768, height: 256, scale: 1 })
+    try {
+      await pressId(tree, 'enlarge-stone')
+      expect(resolve).toHaveBeenCalledWith(stoneViews('MOISSANITE'))
+      const viewer = () => tree.root.findByType(ChatImageViewer).props
+      expect(viewer().imageUri).toBe('file:///stone.jpg')
+      await act(async () => viewer().onClose())
+      expect(viewer().imageUri).toBeNull()
+    } finally {
+      resolve.mockRestore()
+    }
+    expect(onModel().stones).toEqual([])
+    await openTab(tree, 'elements')
+    expect(tree.root.findAllByProps({ testID: 'stone-views' })).toHaveLength(0)
   })
 
   it('a tap with nowhere to go puts nothing on: it says to drag', async () => {
@@ -419,6 +446,7 @@ describe('settings, stones and elements are put on by the finger only', () => {
     await lands({ angleDeg: 130, offsetMm: 0 })
     expect(onModel().stones).toMatchObject([{ headCode: 'BEZEL', placement: { angleDeg: 130 } }])
     await tap(tree, 'head-CHANNEL')
+    expect(tile(tree, 'place-row').settingCode).toBe('BAND_CHANNEL')
     await tap(tree, 'place-row')
     expect(onModel().setting.band).toMatchObject({ settingCode: 'BAND_CHANNEL' })
     await slide(tree, 'אבנים בשורה', 9)
@@ -441,6 +469,10 @@ describe('settings, stones and elements are put on by the finger only', () => {
     await pressId(tree, 'tray-back')
     await tap(tree, 'stone-SAPPHIRE')
     expect(onModel().setting.band).toMatchObject({ stoneCode: 'SAPPHIRE' })
+    expect(tree.root.findByProps({ testID: 'stone-views' }).props.source).toBe(stoneViews('SAPPHIRE'))
+    await tap(tree, tiles(tree)[0].id)
+    await pressId(tree, 'tray-back')
+    expect(tiles(tree).some((i) => i.id.startsWith('color-'))).toBe(true)
   })
 })
 
