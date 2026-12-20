@@ -326,7 +326,7 @@ async function main() {
       try {
         await api('POST', `/designs/${designId}/transition`, {
           token: designerToken,
-          body: { toStatus: 'PUBLISHED' },
+          body: { toStatus: 'PUBLISHED', acceptGalleryLicense: true },
         });
         ok('designs publish');
       } catch (e) {
@@ -468,6 +468,7 @@ async function main() {
             designId,
             mode: 'TARGETED',
             targetJewelerProfileIds: [jewelerProfileId],
+            handoffConsent: true,
             message: 'Please quote',
           },
         });
