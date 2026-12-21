@@ -1,5 +1,5 @@
-import { useRef } from 'react'
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
+import { useState } from 'react'
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native'
 import { ScreenTopBar } from '@/src/components/layout/ScreenTopBar'
 import { colors } from '@/src/theme/tokens'
@@ -9,21 +9,13 @@ import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { legalBlocks, type LegalBlock } from '@/src/lib/legal'
 import type { TermsParams } from '@/src/navigation/types'
 
-/**
- * Figma תקנון — the terms of use and privacy policy as published in the CMS (page "tos"), block by
- * block; the built-in summary only when none is published. Opened from the sign-up link "מדיניות
- * הפרטיות", it scrolls to the privacy part.
- */
+/** Open the requested section directly, without relying on offscreen text layout. */
 export function TermsScreen() {
   const { t, locale } = useTranslation()
   const navigation = useNavigation()
   const route = useRoute<RouteProp<{ Terms: TermsParams }, 'Terms'>>()
-  const target = route.params?.section
+  const [full, setFull] = useState(false)
   const cms = useAsyncData((signal) => getContentPage('tos', locale, signal), { deps: [locale] })
-
-  const scroll = useRef<ScrollView>(null)
-  const columnY = useRef(0)
-  const scrolled = useRef(false)
 
   const blocks: LegalBlock[] = legalBlocks(cms.data?.body) ?? [
     { type: 'heading', text: t('termsDocTitle') },
@@ -40,28 +32,30 @@ export function TermsScreen() {
     { type: 'paragraph', text: t('termsPrivacy') },
   ]
 
-  /** The part asked for is laid out: scroll to it, once. */
-  const onBlockLayout = (id: string | undefined) => (event: LayoutChangeEvent) => {
-    if (!target || id !== target || scrolled.current) return
-    scrolled.current = true
-    scroll.current?.scrollTo({ y: columnY.current + event.nativeEvent.layout.y, animated: false })
-  }
+  const start = !full && route.params?.section === 'privacy' ? blocks.findIndex((block) => block.id === 'privacy') : -1
+  const end = start >= 0 ? blocks.findIndex((block, i) => i > start && block.type === 'section') : -1
+  const visible = start < 0 ? blocks : blocks.slice(start, end < 0 ? undefined : end)
 
   return (
     <View style={styles.root}>
-      <ScreenTopBar title={t('termsTitle')} onBack={() => navigation.goBack()} />
-      <ScrollView ref={scroll} style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScreenTopBar title={t(start >= 0 ? 'privacyPolicyLink' : 'termsTitle')} onBack={() => navigation.goBack()} />
+      <ScrollView key={start} style={styles.flex} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         {cms.loading && !cms.data ? (
           <ActivityIndicator style={styles.loading} color={colors.brand} />
+        ) : cms.error ? (
+          <View style={styles.column}>
+            <Text style={styles.paragraph}>{t('commonLoadingErrorMessage')}</Text>
+            <Text testID="terms-retry" accessibilityRole="button" onPress={cms.retry} style={styles.link}>{t('commonRetry')}</Text>
+          </View>
         ) : (
-          <View
-            style={styles.column}
-            onLayout={(event) => {
-              columnY.current = event.nativeEvent.layout.y
-            }}
-          >
-            {blocks.map((block, index) => (
-              <Text key={`${block.type}-${index}`} style={STYLE_OF[block.type]} onLayout={block.id ? onBlockLayout(block.id) : undefined}>
+          <View style={styles.column}>
+            {start >= 0 ? (
+              <Text testID="terms-full" accessibilityRole="link" onPress={() => setFull(true)} style={styles.link}>
+                {t('termsFull')}
+              </Text>
+            ) : null}
+            {visible.map((block, index) => (
+              <Text key={`${block.type}-${index}`} style={STYLE_OF[block.type]}>
                 {block.text}
               </Text>
             ))}
@@ -93,6 +87,14 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 343,
     gap: 16,
+  },
+  link: {
+    fontFamily: 'Heebo',
+    fontSize: 16,
+    color: colors.brand,
+    textAlign: 'right',
+    paddingVertical: 10,
+    textDecorationLine: 'underline',
   },
   docTitle: {
     fontFamily: 'Heebo',

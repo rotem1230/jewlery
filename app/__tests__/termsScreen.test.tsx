@@ -1,4 +1,4 @@
-import { ScrollView, Text } from 'react-native'
+import { Text } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
 import { getContentPage } from '../src/api/subscriptions'
 import { t } from '../src/i18n'
@@ -62,14 +62,26 @@ describe('the terms of use screen', () => {
     await act(async () => tree.unmount())
   })
 
-  it('opened from "מדיניות הפרטיות", it scrolls to the privacy part once that part is laid out', async () => {
-    ;(getContentPage as jest.Mock).mockResolvedValue(PAGE)
+  it('opens the privacy section directly even before layout, with a link to the whole document', async () => {
+    const next = { type: 'section', text: 'חלק ג׳', id: 'suppliers' }
+    ;(getContentPage as jest.Mock).mockResolvedValue({ ...PAGE, body: { blocks: [...PAGE.body.blocks, next] } })
     mockRoute.params = { section: 'privacy' }
     const tree = await open()
-    const privacy = textOf(tree, "חלק ב': מדיניות פרטיות והגנת המידע")[0]
-    await act(async () => privacy.props.onLayout({ nativeEvent: { layout: { x: 0, y: 840, width: 300, height: 24 } } }))
-    // React Native's test ScrollView records scrollTo on its instance.
-    expect(tree.root.findByType(ScrollView).instance.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: 840 }))
+    expect(textOf(tree, PAGE.body.blocks[0].text)).toHaveLength(0)
+    expect(textOf(tree, PAGE.body.blocks[4].text)).toHaveLength(1)
+    expect(textOf(tree, PAGE.body.blocks[5].text)).toHaveLength(1)
+    expect(textOf(tree, next.text)).toHaveLength(0)
+    await act(async () => tree.root.findByProps({ testID: 'terms-full' }).props.onPress())
+    for (const block of [...PAGE.body.blocks, next]) expect(textOf(tree, block.text)).toHaveLength(1)
+    await act(async () => tree.unmount())
+  })
+
+  it('does not substitute an old summary on a network error', async () => {
+    ;(getContentPage as jest.Mock).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(PAGE)
+    const tree = await open()
+    expect(textOf(tree, t('termsDocTitle'))).toHaveLength(0)
+    await act(async () => tree.root.findByProps({ testID: 'terms-retry' }).props.onPress())
+    expect(textOf(tree, PAGE.body.blocks[0].text)).toHaveLength(1)
     await act(async () => tree.unmount())
   })
 

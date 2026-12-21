@@ -540,6 +540,7 @@ const strings = {
     pricingDisclaimer:
       'כל המחירים אינם כוללים מע"מ. התנאים וההגבלות חלים על כל התוכניות. ניתן לבטל בכל עת.',
     termsTitle: 'תקנון',
+    termsFull: 'לקריאת התקנון המלא',
     termsDocTitle: 'תקנון שימוש ומדיניות פרטיות – אפליקציית עיצוב תכשיטים',
     termsIntro1:
       'ברוכים הבאים לאפליקציית עיצוב התכשיטים. השימוש באפליקציה מהווה הסכמה לתנאי תקנון זה ולמדיניות הפרטיות המפורטת להלן.',
@@ -1762,6 +1763,7 @@ const strings = {
     pricingDisclaimer:
       'All prices exclude VAT. Terms and conditions apply to all plans. Cancel anytime.',
     termsTitle: 'Terms',
+    termsFull: 'Read the full terms',
     termsDocTitle: 'Terms of use and privacy policy – jewelry design app',
     termsIntro1:
       'Welcome to the jewelry design app. Using the app constitutes acceptance of these terms and the privacy policy below.',
