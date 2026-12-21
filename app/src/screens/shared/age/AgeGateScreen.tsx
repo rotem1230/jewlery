@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { BrandLogo } from '@/src/components/brand/BrandLogo'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { setAge } from '@/src/api/auth'
 import { Button, Field } from '@/src/components/ui'
@@ -48,6 +49,7 @@ export function AgeGateScreen() {
 
   return (
     <ScrollView contentContainerStyle={[styles.root, { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
+      <BrandLogo size="sm" />
       <Text style={styles.title}>{t('ageGateTitle')}</Text>
       <Text style={styles.body}>{t('ageGateBody')}</Text>
       <View style={styles.fields}>

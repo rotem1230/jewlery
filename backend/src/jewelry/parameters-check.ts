@@ -23,6 +23,10 @@ import {
   allowedColors,
   allowedCuts,
   bandWidthForStonesMm,
+  bandRowCapacity,
+  bandMetalThicknessMm,
+  bandBaseThicknessMm,
+  ringSizeDiameterMm,
   chainStyleDef,
   claspsFor,
   elementDef,
@@ -36,7 +40,7 @@ import {
   stoneMaxMm,
   type CutCode,
 } from './catalog';
-import { MAX_BAND_STONES, MAX_ELEMENTS, headBuildLimit } from './geometry';
+import { MAX_ELEMENTS, headBuildLimit } from './geometry';
 
 /**
  * The client catalogue's rules for design parameters: cuts each stone comes in, the colours each
@@ -48,7 +52,7 @@ import { MAX_BAND_STONES, MAX_ELEMENTS, headBuildLimit } from './geometry';
  * `previous` (the saved parameters) keeps what was saved before. Errors read like the JSON-schema
  * ones ("/stones/0/cutCode …").
  */
-export function catalogErrors(itemType: string, parameters: unknown, previous?: unknown): string[] {
+export function catalogErrors(itemType: string, parameters: unknown, previous?: unknown, chartDiameter?: number | null): string[] {
   const params = record(parameters);
   if (!params) return [];
   const before = record(previous);
@@ -88,7 +92,7 @@ export function catalogErrors(itemType: string, parameters: unknown, previous?: 
   const size = record(params.size);
   if (size) sizeErrors(itemType, size, record(before?.size), errors);
   const setting = record(params.setting);
-  if (setting) settingErrors(itemType, setting, size, record(record(before?.setting)?.band), errors);
+  if (setting) settingErrors(itemType, setting, size, record(record(before?.setting)?.band), errors, sameValue(size, before?.size), chartDiameter);
   if (setting) prongErrors(setting, record(before?.setting), errors);
   const metal = record(params.metal);
   if (metal) errors.push(...metalErrors(itemType, metal, size?.earringStyleCode, record(before?.metal)));
@@ -384,6 +388,8 @@ function settingErrors(
   size: Record<string, unknown> | null,
   savedBand: Record<string, unknown> | null,
   errors: string[],
+  sameSize: boolean,
+  chartDiameter?: number | null,
 ): void {
   const headCode = setting.headCode;
   if (headCode !== undefined && headCode !== null && headCode !== 'NONE' && settingDef(headCode)?.kind !== 'HEAD') {
@@ -427,8 +433,16 @@ function settingErrors(
     errors.push(`/setting/band/rows must be ${def.minRows === def.maxRows ? def.minRows : `${def.minRows}–${def.maxRows}`}`);
   }
   const count = band.count;
-  if (count !== undefined && count !== null && (!Number.isInteger(count) || (count as number) < 1 || (count as number) > MAX_BAND_STONES)) {
-    errors.push(`/setting/band/count must be 1–${MAX_BAND_STONES}`);
+  if (count != null && !(sameSize && sameValue(band, savedBand))) {
+    const diameter = typeof stoneMm === 'number' && BAND_STONE_SIZES_MM.includes(stoneMm) ? stoneMm : 1.5;
+    const width = typeof size?.bandWidthMm === 'number' ? size.bandWidthMm : 3;
+    const depth = typeof size?.bandThicknessMm === 'number' ? size.bandThicknessMm : bandBaseThicknessMm(width);
+    const inner = ringSizeDiameterMm(size?.standard, size?.sizeCode, chartDiameter) / 2;
+    const outer = inner + Math.max(bandMetalThicknessMm(diameter), Math.min(depth, BAND_THICKNESS_MAX_MM));
+    const limit = bandRowCapacity(def.code, diameter, outer);
+    if (!Number.isInteger(count) || (count as number) < 1 || (count as number) > limit) {
+      errors.push(`/setting/band/count must be 1–${limit}`);
+    }
   }
   placementErrors(band.placement, '/setting/band/placement', errors);
   // The pavé table: the band is at least as wide as its rows of stones need.

@@ -162,7 +162,14 @@ describe('catalogErrors', () => {
     expect(band({ stoneCode: 'GRANITE' })).toEqual(['/setting/band/stoneCode is not a stone of the catalogue']);
     expect(band({ colorCode: 'NOPE' })).toEqual(['/setting/band/colorCode is not a colour of the chart']);
     expect(band({ rows: 1 })).toEqual(['/setting/band/rows must be 2–3']);
-    expect(band({ count: 0 })).toEqual(['/setting/band/count must be 1–60']);
+    expect(band({ count: 0 })[0]).toContain('/setting/band/count');
+    const large = (count: number) => ({
+      size: { standard: 'IL', sizeCode: '80', bandThicknessMm: 3, bandWidthMm: 5 },
+      setting: { band: { settingCode: 'PAVE', stoneSizeMm: 1, rows: 2, count } },
+    });
+    expect(catalogErrors('RING', large(82))).toEqual([]);
+    expect(catalogErrors('RING', large(83))).toEqual(['/setting/band/count must be 1–82']);
+    expect(catalogErrors('RING', large(83), large(83))).toEqual([]);
     // Two rows of 2 mm stones need a band at least the pavé table's width.
     expect(band({ stoneSizeMm: 2 }, 3)).toEqual(['Band width 3mm is below the 4.95mm 2 rows of 2mm stones need (pavé table)']);
     expect(band({ stoneSizeMm: 2 }, 4.95)).toEqual([]);

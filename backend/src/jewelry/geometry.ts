@@ -13,6 +13,10 @@
 
 import {
   BAND_STONE_SIZES_MM,
+  bandRowCapacity,
+  bandPitchMm,
+  bandBaseThicknessMm,
+  ringSizeDiameterMm,
   BAND_THICKNESS_MAX_MM,
   BAND_THICKNESS_MIN_MM,
   BEADED_CHAINS,
@@ -281,8 +285,6 @@ export const headBuildLimit = (type: string) => type === 'RING' ? MAX_OWN_HEADS 
 /** Past this many stones in heads of their own, each head is drawn with fewer faces: the model stays light on a phone. */
 const MANY_HEADS = 6;
 export const MAX_ELEMENTS = 12;
-/** Most stones in one row of a band setting. */
-export const MAX_BAND_STONES = 60;
 const CENTER_STONE_MM = 5.2;
 
 // ---------------------------------------------------------------------------------------------
@@ -313,21 +315,12 @@ const DEG = Math.PI / 180;
  * sizes follow the standard 11.63 + 0.8128 × size. A size chart diameter, when known, wins.
  */
 export function ringInnerDiameterMm(standard: unknown, sizeCode: unknown, chartDiameterMm?: number | null): number {
-  if (chartDiameterMm != null && Number.isFinite(chartDiameterMm) && chartDiameterMm > 10 && chartDiameterMm < 30) {
-    return chartDiameterMm;
-  }
-  const n = finite(sizeCode);
-  if (n == null) return DEFAULT_RING_INNER_DIAMETER_MM;
-  const std = typeof standard === 'string' ? standard.toUpperCase() : n > 30 ? 'IL' : 'US';
-  if (std === 'US') return clamp(11.63 + 0.8128 * n, 12, 26);
-  if (std === 'UK') return DEFAULT_RING_INNER_DIAMETER_MM;
-  // IL and EU sizes are the inner circumference in millimetres.
-  return clamp(n / Math.PI, 12, 26);
+  return ringSizeDiameterMm(standard, sizeCode, chartDiameterMm);
 }
 
 /** Radial thickness of the band: wider bands are a little thicker (comfort-fit proportions). */
 export function bandThicknessMm(bandWidthMm: number): number {
-  return clamp(1.4 + 0.12 * bandWidthMm, 1.5, 2.6);
+  return bandBaseThicknessMm(bandWidthMm);
 }
 
 /** The angle on the piece of an older studio placement ({x, y} on a unit circle). */
@@ -393,11 +386,6 @@ function bandStoneSize(value: number): number {
     if (Math.abs(s - value) < Math.abs(best - value)) best = s;
   });
   return best;
-}
-
-/** How many stones of `stoneMm` fit around a whole ring of outer radius `ro`. */
-function bandStonesAround(ro: number, stoneMm: number, gap: number): number {
-  return Math.max(1, Math.floor((2 * Math.PI * ro) / (stoneMm + gap)));
 }
 
 /** A personal element's silhouette as saved, or null when it is not one (too few points, too many, not numbers). */
@@ -556,7 +544,7 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
       if (bandDef.minRows > rows) rows = bandDef.minRows;
     }
     const ro = ri + Math.max(shankThickness, bandMetalThicknessMm(stoneMm));
-    const most = bandStonesAround(ro, stoneMm, 0.3);
+    const most = bandRowCapacity(bandDef.code, stoneMm, ro);
     const auto = Math.max(3, Math.floor((Math.PI * 0.55 * ro) / (stoneMm + 0.3)));
     band = {
       code: bandDef.code,
@@ -565,7 +553,7 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
       opaque: stoneDef(stoneCode)?.opaque ?? false,
       stoneMm,
       rows,
-      count: clamp(count ?? auto, 1, Math.min(MAX_BAND_STONES, most)),
+      count: clamp(count ?? auto, 1, most),
       angle,
     };
   }
@@ -2859,10 +2847,8 @@ function buildBand(spec: JewelrySpec, set: PartSet, band: BandSpec, ro: number, 
   const metal = set.metal;
   const mesh = set.stone(band.color, band.opaque, band.stoneCode);
   const raised = ['BAND_SURFACE_PRONG', 'BAND_SHARED_PRONG', 'BAND_SCALLOP', 'BAND_FISHTAIL', 'BAND_BEZEL'].includes(band.code);
-  const gap = band.code === 'BAND_GYPSY_FLUSH' ? d * 1.2 : band.code === 'BAND_BEZEL' ? wall * 2 + 0.1 : raised ? 0.35 : 0.2;
-  const step = (d + gap) / ro;
-  const most = Math.max(1, Math.floor((Math.PI * 2) / step));
-  const count = Math.min(band.count, most);
+  const step = bandPitchMm(band.code, d) / ro;
+  const count = Math.min(band.count, bandRowCapacity(band.code, d, ro));
   const angles = bandAngles(count, step, band.angle, taken);
   // Stones in settings all round the ring leave the row no seat.
   if (angles.length === 0) return { from: band.angle, to: band.angle };

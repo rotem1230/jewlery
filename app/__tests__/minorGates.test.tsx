@@ -147,6 +147,7 @@ describe('the birth date of an account that has none', () => {
   it('an adult: saved; the gate opens', async () => {
     ;(setAge as jest.Mock).mockResolvedValueOnce({ ageStatus: 'ADULT', guardianScopes: [] })
     const tree = await open()
+    expect(tree.root.findByProps({ accessibilityLabel: 'MyJewel' })).toBeDefined()
     expect(texts(tree)).toContain(t('birthDateWhy'))
     await act(async () => field(tree, t('birthDate')).props.onChangeText('12/04/1990'))
     expect(field(tree, t('guardianEmail'))).toBeUndefined()
@@ -208,6 +209,7 @@ describe('a new version of the terms (the client\'s QA 01.04, message 09.46)', (
     await act(async () => {
       tree = renderer.create(<TermsUpdateScreen />)
     })
+    expect(tree.root.findByProps({ accessibilityLabel: 'MyJewel' })).toBeDefined()
     expect(texts(tree)).toContain('התקנון עודכן לגרסה 3 החל מ11.12.2026. עיקרי השינוי: שינוי ברישיון הגלריה.')
     await act(async () => tree.root.findByProps({ testID: 'terms-accept' }).props.onPress())
     expect(acceptTerms).toHaveBeenCalledWith(3)

@@ -4,6 +4,7 @@ import Ajv, { ErrorObject, ValidateFunction } from 'ajv';
 import { PrismaService } from '../database/prisma.service';
 import { stoneBuildLimit } from '../jewelry/catalog';
 import { MAX_ELEMENTS } from '../jewelry/geometry';
+import { ringChartDiameter } from '../jewelry/ring-chart-diameter';
 import { catalogErrors } from '../jewelry/parameters-check';
 
 export type ItemTypeWithConfig = ItemType & { config: ItemTypeConfig | null };
@@ -208,7 +209,9 @@ export class WizardEngineService {
 
     // The client catalogue (cuts, colours, sizes, heads, band styles), whatever the item type's
     // schema; and the metals on offer.
-    const catalog = [...catalogErrors(itemType.code, raw, previous), ...(await this.checkMetalOffered(raw, previous))];
+    const band = (raw.setting as { band?: { count?: number } } | null)?.band;
+    const chart = itemType.code === 'RING' && band?.count != null ? await ringChartDiameter(this.prisma, itemTypeId, raw) : null;
+    const catalog = [...catalogErrors(itemType.code, raw, previous, chart), ...(await this.checkMetalOffered(raw, previous))];
     if (!itemType.config) {
       // No schema configured yet for this item type: only the catalogue applies.
       return { valid: catalog.length === 0, errors: catalog };

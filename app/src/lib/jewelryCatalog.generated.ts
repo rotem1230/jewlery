@@ -809,6 +809,32 @@ export const PAVE_TABLE: readonly PaveRow[] = [
 /** The band stone sizes the table covers (1–4 mm). */
 export const BAND_STONE_SIZES_MM: readonly number[] = PAVE_TABLE.map((r) => r.stoneMm);
 
+/** Centre-to-centre distance along a row. Shared by the picker, validator and mesh. */
+export function bandPitchMm(code: string, diameter: number): number {
+  if (code === 'BAND_GYPSY_FLUSH') return diameter * 2.2;
+  if (code === 'BAND_BEZEL') return diameter + 2 * bandWallMm(diameter) + 0.1;
+  const prongs = ['BAND_SURFACE_PRONG', 'BAND_SHARED_PRONG', 'BAND_SCALLOP', 'BAND_FISHTAIL'].includes(code);
+  return diameter + (prongs ? 0.35 : MIN_STONE_GAP_MM);
+}
+
+/** Only actual catalogue sizes are used to build rows, including on older designs. */
+export function bandRowCapacity(code: string, diameter: number, outerRadius: number): number {
+  const pitch = bandPitchMm(code, Math.max(BAND_STONE_SIZES_MM[0], diameter));
+  return Math.max(1, Math.floor(2 * Math.PI * outerRadius / pitch));
+}
+
+export function bandBaseThicknessMm(width: number): number {
+  return Math.max(1.5, Math.min(2.6, 1.4 + 0.12 * width));
+}
+
+export function ringSizeDiameterMm(standard: unknown, sizeCode: unknown, chart?: number | null): number {
+  if (chart != null && chart > 10 && chart < 30) return chart;
+  const n = typeof sizeCode === 'number' ? sizeCode : typeof sizeCode === 'string' && sizeCode.trim() ? Number(sizeCode) : NaN;
+  const std = typeof standard === 'string' ? standard.toUpperCase() : n > 30 ? 'IL' : 'US';
+  if (!Number.isFinite(n) || std === 'UK') return 17.35;
+  return Math.min(26, Math.max(12, std === 'US' ? 11.63 + 0.8128 * n : n / Math.PI));
+}
+
 /** "Leave the channel width in the model about 0.05 mm wider than the final measurement." */
 export const BRIGHT_CUT_ALLOWANCE_MM = 0.05;
 

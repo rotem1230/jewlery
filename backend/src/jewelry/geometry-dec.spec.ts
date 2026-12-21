@@ -5,6 +5,17 @@ import { buildJewelry, earringItemOffset, modelBounds, outerRadiusAt, ringLayout
 
 /** The client's notes of 7.12.2026. */
 
+it('uses the whole circumference beyond sixty stones and the pitch of each setting', () => {
+  const row = (settingCode: string) => specFromParameters('RING', {
+    size: { standard: 'IL', sizeCode: '80', bandThicknessMm: 3, bandWidthMm: 5 },
+    setting: { band: { settingCode, stoneSizeMm: 1, rows: 2, count: 1000 } },
+  }).band?.count;
+  const outer = 80 + 6 * Math.PI;
+  expect(row('PAVE')).toBe(Math.floor(outer / 1.2));
+  expect(row('BAND_BEZEL')).toBe(Math.floor(outer / 1.5));
+  expect(row('BAND_GYPSY_FLUSH')).toBe(Math.floor(outer / 2.2));
+});
+
 const metalOf = (model: JewelryModel) => model.parts.find((p) => p.material === 'metal')!;
 const triangles = (model: JewelryModel) => metalOf(model).mesh.indices.length / 3;
 const build = (itemType: string, parameters: unknown) => buildJewelry(specFromParameters(itemType, parameters));

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, Text, View } from 'react-native'
+import { BrandLogo } from '@/src/components/brand/BrandLogo'
 import { Button } from '@/src/components/ui'
 import { getMe, getTermsStatus } from '@/src/api/auth'
 import { navigationRef } from './navigationRef'
@@ -87,6 +88,7 @@ export function RootNavigator() {
         <Stack.Screen name="AgeGate">
           {() => (
             <View style={[ageScreenStyles.root, { flex: 1, justifyContent: 'center' }]}>
+              <BrandLogo size="sm" />
               {waiting && checked?.id !== userId ? (
                 <ActivityIndicator />
               ) : (

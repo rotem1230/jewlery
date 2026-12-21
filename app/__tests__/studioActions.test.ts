@@ -246,7 +246,9 @@ describe("a ring's rows of stones", () => {
     const most = (settingCode: string, stoneSizeMm: number) => rowMostStones({ settingCode, stoneSizeMm }, 10)
     expect(most('PAVE', 1.5)).toBe(Math.floor((2 * Math.PI * 10) / 1.7))
     expect(most('BAND_GYPSY_FLUSH', 1.5)).toBeLessThan(most('PAVE', 1.5))
-    expect(most('PAVE', 0.1)).toBe(60)
+    expect(rowMostStones({ settingCode: 'PAVE', stoneSizeMm: 1 }, 15)).toBe(78)
+    expect(rowMostStones({ settingCode: 'BAND_BEZEL', stoneSizeMm: 1 }, 15)).toBe(62)
+    expect(rowMostStones({ settingCode: 'BAND_GYPSY_FLUSH', stoneSizeMm: 1 }, 15)).toBe(42)
   })
 })
 

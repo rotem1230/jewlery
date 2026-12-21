@@ -18,7 +18,8 @@ import {
   BRACELET_EASE_MM,
   NECKLACE_ASPECT,
   allowedCuts,
-  bandWallMm,
+  bandRowCapacity,
+  bandBaseThicknessMm,
   bandWidthForStonesMm,
   bandMetalThicknessMm,
   caratEstimate,
@@ -101,7 +102,7 @@ export function clampBandWidthMm(value: number): number {
 
 /** The band's thickness as the model is drawn: the one chosen, else by its width (the geometry's rule). */
 export function bandThicknessOf(size: Pick<StudioSize, 'bandWidthMm' | 'bandThicknessMm'>, band?: Pick<StudioBand, 'stoneSizeMm'> | null): number {
-  const thickness = size.bandThicknessMm ?? round1(clampNumber(1.4 + 0.12 * size.bandWidthMm, 1.5, 2.6))
+  const thickness = size.bandThicknessMm ?? bandBaseThicknessMm(size.bandWidthMm)
   return band ? Math.max(thickness, bandMetalThicknessMm(band.stoneSizeMm)) : thickness
 }
 
@@ -1229,13 +1230,8 @@ function apartMm(a: StoneSpot, b: StoneSpot, radiusMm: number): number {
 
 /** The most stones one row of a ring's band setting holds all the way round (the geometry's own count). */
 export function rowMostStones(band: Pick<StudioBand, 'settingCode' | 'stoneSizeMm'>, outerRadiusMm: number): number {
-  const d = band.stoneSizeMm
-  const raised = ['BAND_SURFACE_PRONG', 'BAND_SHARED_PRONG', 'BAND_SCALLOP', 'BAND_FISHTAIL'].includes(band.settingCode)
-  const gap = band.settingCode === 'BAND_GYPSY_FLUSH' ? d * 1.2 : band.settingCode === 'BAND_BEZEL' ? bandWallMm(d) * 2 + 0.1 : raised ? 0.35 : 0.2
-  return Math.min(MAX_ROW_STONES, Math.max(1, Math.floor((Math.PI * 2 * outerRadiusMm) / (d + gap))))
+  return bandRowCapacity(band.settingCode, band.stoneSizeMm, outerRadiusMm)
 }
-/** The most the geometry draws in a row (MAX_BAND_STONES). */
-const MAX_ROW_STONES = 60
 
 export type BandWidthConflict = {
   settingCode: string

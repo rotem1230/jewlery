@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { ringChartDiameter } from './ring-chart-diameter';
 import { PrismaService } from '../database/prisma.service';
 import { JewelryModel, JewelrySpec, buildJewelry, specFromParameters } from './geometry';
 import { modelToObj } from './obj';
@@ -52,23 +53,9 @@ export class JewelryRenderService {
     return code;
   }
 
-  /** Mean inner diameter of the design's ring size in the size chart, when the chart has it. */
-  private async ringChartDiameter(itemTypeId: string, parameters: Prisma.JsonValue): Promise<number | null> {
-    const size = (parameters as { size?: { standard?: unknown; sizeCode?: unknown } } | null)?.size;
-    if (typeof size?.standard !== 'string' || typeof size?.sizeCode !== 'string') return null;
-    const row = await this.prisma.sizeChart.findFirst({
-      where: { itemTypeId, standard: size.standard, sizeCode: size.sizeCode, isActive: true },
-      select: { diameterMinMm: true, diameterMaxMm: true },
-    });
-    const min = row?.diameterMinMm != null ? Number(row.diameterMinMm) : null;
-    const max = row?.diameterMaxMm != null ? Number(row.diameterMaxMm) : null;
-    if (min != null && max != null) return (min + max) / 2;
-    return min ?? max;
-  }
-
   async spec(design: DesignShape): Promise<JewelrySpec> {
     const code = await this.itemTypeCode(design.itemTypeId);
-    const chart = code === 'RING' ? await this.ringChartDiameter(design.itemTypeId, design.parameters) : null;
+    const chart = code === 'RING' ? await ringChartDiameter(this.prisma, design.itemTypeId, design.parameters) : null;
     return specFromParameters(code, design.parameters, { ringChartDiameterMm: chart });
   }
 

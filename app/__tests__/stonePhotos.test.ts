@@ -1,9 +1,20 @@
 import { STONES } from '../src/lib/jewelryCatalog.generated'
-import { STONE_PHOTOS, stonePhoto, stoneViews } from '../src/lib/stonePhotos'
+import { STONE_PHOTOS, stonePhoto, stoneExample, stoneViews } from '../src/lib/stonePhotos'
 
 
 /** The client's stone pictures (11.12): three views of each stone, shown where a stone is chosen. */
 describe('stone photos', () => {
+  it('provides a thumbnail and three views for all 25 stones, keeping the 18 originals', () => {
+    expect(STONES).toHaveLength(25)
+    for (const { code } of STONES) {
+      expect(stoneExample(code)?.thumb).toBeTruthy()
+      expect(stoneExample(code)?.strip).toBe(stoneViews(code))
+      if (stonePhoto(code)) expect(stoneExample(code)).toBe(stonePhoto(code))
+    }
+    expect(stoneExample('  moissanite ')).toBe(stoneExample('MOISSANITE'))
+    expect(stoneExample('__proto__')).toBeNull()
+  })
+
   it('has three views for every stone and prefers the client photos to rendered examples', () => {
     for (const { code } of STONES) {
       expect(stoneViews(code)).toBeTruthy()

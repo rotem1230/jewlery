@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Alert, ScrollView, Text } from 'react-native'
 import { useNavigation } from '@react-navigation/native'
+import { BrandLogo } from '@/src/components/brand/BrandLogo'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { acceptTerms, getTermsStatus } from '@/src/api/auth'
 import { Button } from '@/src/components/ui'
@@ -51,6 +52,7 @@ export function TermsUpdateScreen() {
 
   return (
     <ScrollView contentContainerStyle={[styles.root, { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24 }]}>
+      <BrandLogo size="sm" />
       <Text style={styles.title}>{t('termsUpdateTitle')}</Text>
       <Text style={styles.body}>{termsUpdateText(update, t)}</Text>
       <Button testID="terms-read" variant="outline" fullWidth onPress={() => (navigation as { navigate: (screen: string) => void }).navigate('LegalTerms')}>

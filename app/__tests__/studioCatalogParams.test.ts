@@ -374,9 +374,10 @@ describe('drag & drop and duplicate in the elements tab (1.12)', () => {
 
   it('the radius along which the piece carries its elements (mm)', () => {
     const auto = { angleDeg: null, offsetMm: 0, rotationDeg: 0 }
-    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, 17, auto)).toBeCloseTo(10.3, 5)
-    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(10.3, 5)
-    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, 20, auto)).toBeCloseTo(11.8, 5)
+    // The mesh uses 1.76 mm at 3 mm width. Round only for display.
+    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, 17, auto)).toBeCloseTo(10.26, 5)
+    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(10.26, 5)
+    expect(pieceRadiusMm('RING', { bandWidthMm: 3 }, 20, auto)).toBeCloseTo(11.76, 5)
     expect(pieceRadiusMm('RING', { bandWidthMm: 3, bandThicknessMm: 2.5 }, 20, auto)).toBeCloseTo(12.5, 5)
     expect(pieceRadiusMm('NECKLACE', { bandWidthMm: 3, necklaceLengthCm: 50 }, null, auto)).toBeCloseTo(500 / (2 * Math.PI), 5)
     expect(pieceRadiusMm('NECKLACE', { bandWidthMm: 3 }, null, auto)).toBeCloseTo(450 / (2 * Math.PI), 5)

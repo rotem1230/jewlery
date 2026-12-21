@@ -36,20 +36,27 @@ import tourmalineThumb from '../../assets/images/stones/tourmaline-thumb.jpg'
 import turquoiseStrip from '../../assets/images/stones/turquoise.jpg'
 import turquoiseThumb from '../../assets/images/stones/turquoise-thumb.jpg'
 
-import chalcedonyViews from '../../assets/images/stones/rendered/chalcedony.jpg'
-import clearQuartzViews from '../../assets/images/stones/rendered/clear_quartz.jpg'
-import garnetViews from '../../assets/images/stones/rendered/garnet.jpg'
-import lapisLazuliViews from '../../assets/images/stones/rendered/lapis_lazuli.jpg'
-import moissaniteViews from '../../assets/images/stones/rendered/moissanite.jpg'
-import prasioliteViews from '../../assets/images/stones/rendered/prasiolite.jpg'
-import tsavoriteViews from '../../assets/images/stones/rendered/tsavorite.jpg'
+import chalcedonyStrip from '../../assets/images/stones/illustrated/chalcedony.png'
+import chalcedonyThumb from '../../assets/images/stones/illustrated/chalcedony-thumb.png'
+import clearQuartzStrip from '../../assets/images/stones/illustrated/clear_quartz.png'
+import clearQuartzThumb from '../../assets/images/stones/illustrated/clear_quartz-thumb.png'
+import garnetStrip from '../../assets/images/stones/illustrated/garnet.png'
+import garnetThumb from '../../assets/images/stones/illustrated/garnet-thumb.png'
+import lapisLazuliStrip from '../../assets/images/stones/illustrated/lapis_lazuli.png'
+import lapisLazuliThumb from '../../assets/images/stones/illustrated/lapis_lazuli-thumb.png'
+import moissaniteStrip from '../../assets/images/stones/illustrated/moissanite.png'
+import moissaniteThumb from '../../assets/images/stones/illustrated/moissanite-thumb.png'
+import prasioliteStrip from '../../assets/images/stones/illustrated/prasiolite.png'
+import prasioliteThumb from '../../assets/images/stones/illustrated/prasiolite-thumb.png'
+import tsavoriteStrip from '../../assets/images/stones/illustrated/tsavorite.png'
+import tsavoriteThumb from '../../assets/images/stones/illustrated/tsavorite-thumb.png'
 
 /** A stone's pictures: three views of it (from above, the side and at an angle), and the first alone. */
 export type StonePhoto = { strip: ImageSourcePropType; thumb: ImageSourcePropType }
 
 /**
  * The client's stone pictures (11.12.2026), by the catalogue's stone code. A stone she sent no
- * picture of uses a separate rendered example below.
+ * picture of uses a separate illustration below.
  */
 export const STONE_PHOTOS: Readonly<Record<string, StonePhoto>> = {
   AMETHYST: { strip: amethystStrip, thumb: amethystThumb },
@@ -78,18 +85,23 @@ export function stonePhoto(code: unknown): StonePhoto | null {
   return Object.prototype.hasOwnProperty.call(STONE_PHOTOS, key) ? STONE_PHOTOS[key] : null
 }
 
-const RENDERED_VIEWS: Readonly<Record<string, ImageSourcePropType>> = {
-  CHALCEDONY: chalcedonyViews,
-  CLEAR_QUARTZ: clearQuartzViews,
-  GARNET: garnetViews,
-  LAPIS_LAZULI: lapisLazuliViews,
-  MOISSANITE: moissaniteViews,
-  PRASIOLITE: prasioliteViews,
-  TSAVORITE: tsavoriteViews,
+const ILLUSTRATED_STONES: Readonly<Record<string, StonePhoto>> = {
+  CHALCEDONY: { strip: chalcedonyStrip, thumb: chalcedonyThumb },
+  CLEAR_QUARTZ: { strip: clearQuartzStrip, thumb: clearQuartzThumb },
+  GARNET: { strip: garnetStrip, thumb: garnetThumb },
+  LAPIS_LAZULI: { strip: lapisLazuliStrip, thumb: lapisLazuliThumb },
+  MOISSANITE: { strip: moissaniteStrip, thumb: moissaniteThumb },
+  PRASIOLITE: { strip: prasioliteStrip, thumb: prasioliteThumb },
+  TSAVORITE: { strip: tsavoriteStrip, thumb: tsavoriteThumb },
 }
 
-/** Face, profile and angled views for the picker. The active cut and colour are shown on the piece. */
-export function stoneViews(code: unknown): ImageSourcePropType | null {
+/** Always prefer the client photograph where supplied. */
+export function stoneExample(code: unknown): StonePhoto | null {
   const key = typeof code === 'string' ? code.trim().toUpperCase() : ''
-  return stonePhoto(key)?.strip ?? (Object.prototype.hasOwnProperty.call(RENDERED_VIEWS, key) ? RENDERED_VIEWS[key] : null)
+  return stonePhoto(key) ?? (Object.prototype.hasOwnProperty.call(ILLUSTRATED_STONES, key) ? ILLUSTRATED_STONES[key] : null)
+}
+
+/** Face, profile and angled views for the picker. */
+export function stoneViews(code: unknown): ImageSourcePropType | null {
+  return stoneExample(code)?.strip ?? null
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, AppState, ScrollView, Text } from 'react-native'
+import { BrandLogo } from '@/src/components/brand/BrandLogo'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { getMe } from '@/src/api/auth'
 import { Button } from '@/src/components/ui'
@@ -52,6 +53,7 @@ export function GuardianWaitScreen() {
 
   return (
     <ScrollView contentContainerStyle={[styles.root, { paddingTop: insets.top + 32, paddingBottom: insets.bottom + 24 }]}>
+      <BrandLogo size="sm" />
       <Text style={styles.title}>{t('guardianTitle')}</Text>
       <Text style={styles.body}>{t('minorNeedsGuardian')}</Text>
       <Button testID="guardian-ask" fullWidth disabled={busy} onPress={run(() => askGuardian('USE', t))}>

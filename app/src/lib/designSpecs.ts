@@ -34,7 +34,7 @@ export function specsFromParameters(
     const width = str(size.bandWidthMm)
     if (width) rows.push({ label: 'רוחב הטבעת', value: `${width} מ״מ` })
     const row = settingFromParameters('RING', params).band
-    const thick = row ? str(bandThicknessOf(sizeFromParameters(params), row)) : str(size.bandThicknessMm)
+    const thick = row ? str(Number(bandThicknessOf(sizeFromParameters(params), row).toFixed(3))) : str(size.bandThicknessMm)
     if (thick) rows.push({ label: 'עובי הטבעת', value: `${thick} מ״מ` })
     // A split / double / triple shank (a single one is the plain ring).
     const shank = str(size.shankStyle)

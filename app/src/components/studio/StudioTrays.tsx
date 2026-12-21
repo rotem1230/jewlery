@@ -62,7 +62,7 @@ import {
   type StudioStone,
 } from '@/src/lib/studioParams'
 import { colorName } from '@/src/lib/catalogLabels'
-import { stonePhoto } from '@/src/lib/stonePhotos'
+import { stoneExample } from '@/src/lib/stonePhotos'
 import { useTranslation } from '@/src/i18n'
 import { colors } from '@/src/theme/tokens'
 
@@ -75,7 +75,7 @@ function useNamed() {
 }
 
 export function stonePicture(code: string) {
-  return stonePhoto(code)?.thumb ?? tileSource(`stone_${low(code)}`)
+  return stoneExample(code)?.thumb ?? tileSource(`stone_${low(code)}`)
 }
 
 export function ShapeTray({ size, metal, onSize, onMetal }: { size: StudioSize; metal: StudioMetal; onSize: (next: StudioSize) => void; onMetal: (next: StudioMetal) => void }) {

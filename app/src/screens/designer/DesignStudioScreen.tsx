@@ -113,7 +113,7 @@ import {
   type StudioElement,
   type StudioItemType,
 } from '@/src/lib/studioParams'
-import { BEADED_CHAINS, chainAdvice, claspsFor, elementDef, settingDef, stoneDef } from '@/src/lib/jewelryCatalog.generated'
+import { BEADED_CHAINS, ringSizeDiameterMm, chainAdvice, claspsFor, elementDef, settingDef, stoneDef } from '@/src/lib/jewelryCatalog.generated'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { useAppSelector } from '@/src/store/hooks'
 import { useTranslation } from '@/src/i18n'
@@ -242,10 +242,20 @@ export function DesignStudioScreen() {
   // ---------------------------------------------------------------------------------------------
 
   /** Why a piece cannot be made (the jewelers' rules), or null. */
+  const outerRadiusOf = (next: StudioPiece) => {
+    const { size, setting } = next
+    const chart = ringDiameterMm(chartsQuery.data ?? [], size)
+    return ringSizeDiameterMm(size.standard, size.sizeCode, chart) / 2 + bandThicknessOf(size, setting.band)
+  }
+
   const conflictOf = (next: StudioPiece): string | null => {
     const asShown = viewerParameters(itemType, parameters, next)
     const narrow = bandWidthConflict(itemType, next.size.bandWidthMm, next.setting, settings, locale === 'en' ? 'en' : 'he', next.stones)
     if (narrow) return narrow.message
+    const row = next.setting.band
+    if (itemType === 'RING' && row?.count != null && row.count > rowMostStones(row, outerRadiusOf(next))) {
+      return t('trayNoRoom')
+    }
     if (itemType === 'RING' && next.size.shankStyle === 'SPLIT' && settingSetsBand(next.setting, parameters, itemType)) return t('studioSplitShankNoBand')
     const radius = pieceRadiusMm(itemType, next.size, ringDiameterMm(chartsQuery.data ?? [], next.size), AUTO_PLACEMENT)
     if (stonesOverlapping(itemType, next.stones, asShown, radius)) return t('studioStoneDoesNotFit')
@@ -973,7 +983,7 @@ export function DesignStudioScreen() {
       ? bead.stoneCode ?? 'DIAMOND'
       : undefined
   const stoneStrip = stoneViews(previewStoneCode)
-  const outerRadiusMm = (chartDiameter ?? 17.35) / 2 + bandThicknessOf(piece.size, band)
+  const outerRadiusMm = outerRadiusOf(piece)
 
   const trayBody = () => {
     if (!tray) return null
