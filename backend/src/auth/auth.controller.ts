@@ -1,3 +1,4 @@
+import { AccountAccess } from '../authorization/guards/terms.guard';
 import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Ip, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { AuthProvider, User } from '@prisma/client';
@@ -148,6 +149,7 @@ export class AuthController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @AllowUnverified()
+  @AccountAccess()
   @Get('me')
   @ApiOperation({ summary: 'Get the current authenticated user' })
   @ApiResponse({ status: 200, description: 'Current user profile' })
@@ -186,6 +188,7 @@ export class AuthController {
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   @AllowUnverified()
+  @AccountAccess()
   @Post('revoke-all')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Revoke every refresh token for the current user (log out everywhere)' })

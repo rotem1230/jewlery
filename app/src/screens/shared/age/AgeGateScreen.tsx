@@ -6,30 +6,23 @@ import { Button, Field } from '@/src/components/ui'
 import { useTranslation } from '@/src/i18n'
 import { ageBand, formatBirthDateTyping, parseBirthDateInput } from '@/src/lib/age'
 import { apiErrorCode, parseApiError } from '@/src/lib/api'
-import { isValidEmail } from '@/src/lib/validation'
-import { useAppDispatch, useAppSelector } from '@/src/store/hooks'
+import { useAppDispatch } from '@/src/store/hooks'
 import { clearSession, setAccountAge } from '@/src/store/store'
 import { colors } from '@/src/theme/tokens'
 
-/**
- * An account without a birth date (from before, or from Apple / Google sign-in) gives it once
- * (the client's QA 01.05): under 14 is refused (09.04); a minor gives a parent's address (09.05).
- */
+/** Existing accounts without a birth date must confirm they are adults. */
 export function AgeGateScreen() {
   const { t } = useTranslation()
   const insets = useSafeAreaInsets()
   const dispatch = useAppDispatch()
-  const email = useAppSelector((s) => s.auth.user?.email ?? '')
-  const isJeweler = useAppSelector((s) => s.auth.user?.roles.includes('JEWELER') ?? false)
   const [birth, setBirth] = useState('')
-  const [guardian, setGuardian] = useState('')
-  const [errors, setErrors] = useState<{ birth?: string; guardian?: string }>({})
+  const [errors, setErrors] = useState<{ birth?: string }>({})
   const [busy, setBusy] = useState(false)
   const iso = parseBirthDateInput(birth)
   const band = iso ? ageBand(iso) : null
 
   const refuseUnderMin = () =>
-    Alert.alert(t('guardianTitle'), t('ageUnderMin'), [{ text: t('close'), onPress: () => dispatch(clearSession()) }])
+    Alert.alert(t('authErrorTitle'), t('ageUnderMin'), [{ text: t('close'), onPress: () => dispatch(clearSession()) }])
 
   const onSave = async () => {
     if (busy) return
@@ -37,26 +30,13 @@ export function AgeGateScreen() {
       setErrors({ birth: birth.trim() ? t('validationBirthDate') : t('validationRequired') })
       return
     }
-    if (band === 'UNDER_MIN') {
+    if (band !== 'ADULT') {
       refuseUnderMin()
       return
     }
-    if (band === 'MINOR' && isJeweler) {
-      // A minor's account that has the jeweler role cannot go on (the server refuses it too).
-      Alert.alert(t('authErrorTitle'), t('ageGateJewelerMinor'), [{ text: t('logout'), onPress: () => dispatch(clearSession()) }, { text: t('close'), style: 'cancel' }])
-      return
-    }
-    const parent = guardian.trim()
-    if (band === 'MINOR') {
-      const problem = !parent ? t('validationRequired') : !isValidEmail(parent) ? t('validationEmail') : parent.toLowerCase() === email.toLowerCase() ? t('guardianEmailSame') : undefined
-      if (problem) {
-        setErrors({ guardian: problem })
-        return
-      }
-    }
     setBusy(true)
     try {
-      const me = await setAge(band === 'MINOR' ? { birthDate: iso, guardianEmail: parent } : { birthDate: iso })
+      const me = await setAge({ birthDate: iso })
       dispatch(setAccountAge({ status: me.ageStatus ?? 'ADULT', scopes: me.guardianScopes ?? [] }))
     } catch (err) {
       if (apiErrorCode(err) === 'AGE_UNDER_MIN') refuseUnderMin()
@@ -83,23 +63,6 @@ export function AgeGateScreen() {
           }}
         />
         <Text style={styles.note}>{t('birthDateWhy')}</Text>
-        {band === 'MINOR' && !isJeweler ? (
-          <>
-            <Text style={styles.body}>{t('minorNeedsGuardian')}</Text>
-            <Field
-              label={t('guardianEmail')}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              autoCorrect={false}
-              value={guardian}
-              error={errors.guardian}
-              onChangeText={(value) => {
-                setGuardian(value)
-                setErrors({})
-              }}
-            />
-          </>
-        ) : null}
       </View>
       <Button testID="age-save" fullWidth disabled={busy} onPress={() => void onSave()}>
         {t('continue')}

@@ -111,7 +111,7 @@ describe('the terms and the marketing choice (click-wrap)', () => {
     const sentence = box(tree, 'terms').findAllByType(Text)[0]
     const flat = (node: unknown): string =>
       typeof node === 'string' ? node : Array.isArray(node) ? node.map(flat).join('') : node && typeof node === 'object' && 'props' in node ? flat((node as { props: { children: unknown } }).props.children) : ''
-    expect(flat(sentence.props.children)).toBe('אני מאשר שקראתי ואני מסכים לתנאי השימוש ומדיניות הפרטיות של האפליקציה')
+    expect(flat(sentence.props.children)).toBe('מלאו לי 18 שנים, קראתי ואני מסכים/ה לתנאי השימוש ומדיניות הפרטיות של האפליקציה')
     const links = box(tree, 'terms').findAll((node) => node.type === Text && typeof node.props.onPress === 'function')
     expect(links.map((link) => link.props.children)).toEqual(['תנאי השימוש', 'מדיניות הפרטיות'])
     links[0].props.onPress()
@@ -144,7 +144,7 @@ describe('the terms and the marketing choice (click-wrap)', () => {
     expect(register).toHaveBeenLastCalledWith(expect.objectContaining({ acceptTerms: true, termsVersion: 1, marketingConsent: true }))
     // Apple / Google sign-up carry the same choices.
     expect(useSocialSignIn).toHaveBeenLastCalledWith(
-      expect.objectContaining({ consent: { acceptTerms: true, termsVersion: 1, marketingConsent: true } }),
+      expect.objectContaining({ consent: { birthDate: '1990-04-12', acceptTerms: true, termsVersion: 1, marketingConsent: true } }),
     )
     await act(async () => tree.unmount())
   })
@@ -197,29 +197,13 @@ describe('age at sign-up (the client\'s QA 01.05, 05.01; messages 09.03–09.05)
     await act(async () => tree.unmount())
   })
 
-  it('under 14: no account (09.04)', async () => {
+  it.each([13, 15, 17])('refuses age %i without a guardian bypass', async (years) => {
     const tree = await open()
-    await fill(tree, born(13))
-    await act(async () => submit(tree))
-    expect(register).not.toHaveBeenCalled()
-    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe('השימוש באפליקציה פתוח מגיל 14. לא ניתן לפתוח חשבון בשלב זה.')
-    await act(async () => tree.unmount())
-  })
-
-  it("14–17: the parent's e-mail is asked, with 09.05; it is sent with the birth date", async () => {
-    const tree = await open()
+    await fill(tree, born(years))
     expect(field(tree, t('guardianEmail'))).toBeUndefined()
-    await fill(tree, born(15))
-    expect(texts(tree)).toContain('כדי להתחיל לעצב נדרש אישור הורה או אפוטרופוס. לא ניתן לבצע רכישות בעצמך.')
-    // Required, and not the minor's own address.
     await act(async () => submit(tree))
     expect(register).not.toHaveBeenCalled()
-    await act(async () => field(tree, t('guardianEmail')).props.onChangeText('teen@example.com'))
-    await act(async () => submit(tree))
-    expect(register).not.toHaveBeenCalled()
-    await act(async () => field(tree, t('guardianEmail')).props.onChangeText('parent@example.com'))
-    await act(async () => submit(tree))
-    expect(register).toHaveBeenCalledWith(expect.objectContaining({ birthDate: iso(born(15)), guardianEmail: 'parent@example.com' }))
+    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe(t('ageUnderMin'))
     await act(async () => tree.unmount())
   })
 
@@ -240,7 +224,7 @@ describe('age at sign-up (the client\'s QA 01.05, 05.01; messages 09.03–09.05)
     expect(field(tree, t('guardianEmail'))).toBeUndefined()
     await act(async () => submit(tree))
     expect(register).not.toHaveBeenCalled()
-    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe(t('jewelerMustBeAdult'))
+    expect((Alert.alert as jest.Mock).mock.calls[0][1]).toBe(t('ageUnderMin'))
     await act(async () => tree.unmount())
   })
 })

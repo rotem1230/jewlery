@@ -72,6 +72,9 @@ export class UsersService {
       throw new BadRequestException({ success: false, message: 'birthDate must be a past date (YYYY-MM-DD)', code: 'BIRTH_DATE_INVALID' });
     }
     const age = ageOn(birthDate);
+    if (age < ADULT_AGE && (await this.consents.adultTerms(this.prisma))) {
+      throw new ForbiddenException({ success: false, message: 'MyJewel requires age 18 or older', code: 'AGE_UNDER_MIN' });
+    }
     if (age < MIN_AGE) {
       throw new ForbiddenException({ success: false, message: 'MyJewel is open from age 14', code: 'AGE_UNDER_MIN' });
     }

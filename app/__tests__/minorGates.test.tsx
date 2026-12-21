@@ -70,10 +70,10 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks())
 
 describe('which gate a signed-in account sees', () => {
-  it('no birth date: asked once; a minor waiting for the parent: the waiting screen; otherwise none (and none before it is known)', () => {
+  it('asks legacy accounts for a birth date and blocks both minor statuses', () => {
     expect(gateFor('UNKNOWN')).toBe('AGE')
-    expect(gateFor('MINOR_PENDING')).toBe('GUARDIAN')
-    expect(gateFor('MINOR_APPROVED')).toBeNull()
+    expect(gateFor('MINOR_PENDING')).toBe('BLOCKED')
+    expect(gateFor('MINOR_APPROVED')).toBe('BLOCKED')
     expect(gateFor('ADULT')).toBeNull()
     expect(gateFor(undefined)).toBeNull()
     // A terms version that must be accepted again (09.46): after the age.
@@ -156,23 +156,14 @@ describe('the birth date of an account that has none', () => {
     await act(async () => tree.unmount())
   })
 
-  it("a minor gives a parent's address; under 14 is refused (09.04) and closing signs out", async () => {
+  it('refuses an under-18 account even with parental consent and allows sign out', async () => {
     const tree = await open()
-    const now = new Date()
-    const minor = `01/01/${now.getFullYear() - 16}`
+    const minor = '01/01/' + (new Date().getFullYear() - 16)
     await act(async () => field(tree, t('birthDate')).props.onChangeText(minor))
-    expect(texts(tree)).toContain('כדי להתחיל לעצב נדרש אישור הורה או אפוטרופוס. לא ניתן לבצע רכישות בעצמך.')
+    expect(field(tree, t('guardianEmail'))).toBeUndefined()
     await act(async () => save(tree))
     expect(setAge).not.toHaveBeenCalled()
-    ;(setAge as jest.Mock).mockResolvedValueOnce({ ageStatus: 'MINOR_PENDING', guardianScopes: [] })
-    await act(async () => field(tree, t('guardianEmail')).props.onChangeText('parent@example.com'))
-    await act(async () => save(tree))
-    expect(setAge).toHaveBeenCalledWith({ birthDate: `${now.getFullYear() - 16}-01-01`, guardianEmail: 'parent@example.com' })
-    expect(store.getState().auth.age?.status).toBe('MINOR_PENDING')
-
-    await act(async () => field(tree, t('birthDate')).props.onChangeText(`01/01/${now.getFullYear() - 10}`))
-    await act(async () => save(tree))
-    expect(alertCall()[1]).toBe('השימוש באפליקציה פתוח מגיל 14. לא ניתן לפתוח חשבון בשלב זה.')
+    expect(alertCall()[1]).toBe(t('ageUnderMin'))
     await press(t('close'))
     expect(store.getState().auth.user).toBeNull()
     await act(async () => tree.unmount())

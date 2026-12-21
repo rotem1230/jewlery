@@ -1,3 +1,4 @@
+import { AccountAccess } from '../authorization/guards/terms.guard';
 import {
   Body,
   Controller,
@@ -25,6 +26,7 @@ type AuthedRequest = Request & { user: User };
 
 @ApiTags('Users')
 @ApiBearerAuth()
+@AccountAccess()
 @Controller('users')
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}

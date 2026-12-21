@@ -158,6 +158,12 @@ export class SwitchRoleDto {
 
 /** Google/Apple ID token, verified server-side against the provider's published keys. */
 export class OAuthLoginDto {
+  @ApiPropertyOptional({ description: 'Date of birth (YYYY-MM-DD) for new accounts only' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  birthDate?: string;
+
   @ApiProperty({ description: 'Provider ID token (JWT, RS256).' })
   @IsString()
   @MinLength(1)

@@ -13,7 +13,7 @@ export function login(email: string, password: string): Promise<AuthResult> {
  * What the sign-up screen records with a new account: the terms box (required), the version of the
  * terms the links open, and the separate marketing box (off unless ticked).
  */
-export type SignUpConsent = { acceptTerms?: boolean; termsVersion?: number; marketingConsent?: boolean }
+export type SignUpConsent = { birthDate?: string; acceptTerms?: boolean; termsVersion?: number; marketingConsent?: boolean }
 
 export function register(payload: {
   email: string
@@ -23,10 +23,6 @@ export function register(payload: {
   lastName?: string
   /** E.164; stored with the account (there is no session to send it later). */
   phone?: string
-  /** YYYY-MM-DD (the client's QA 01.05). */
-  birthDate?: string
-  /** A minor's parent or guardian: the approval link is mailed there. */
-  guardianEmail?: string
 } & SignUpConsent): Promise<RegisterResult> {
   return apiPost<RegisterResult>('/auth/register', payload, { anonymous: true })
 }

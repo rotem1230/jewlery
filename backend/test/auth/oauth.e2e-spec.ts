@@ -70,6 +70,26 @@ describe('OAuth sign-in', () => {
     expect(second.body.data.user.id).toBe(first.body.data.user.id);
   });
 
+  it('requires an adult birth date and the binding terms on social signup only', async () => {
+    const version = 999;
+    const page = await t.prisma.contentPage.create({
+      data: { version, slug: 'tos', locale: 'he', status: 'PUBLISHED', title: '18+', body: { minimumAge: 18 }, publishedAt: new Date(), requiresAcceptance: true },
+    });
+    try {
+      const idToken = idp.sign(googleClaims());
+      const signup = (fields: object) => t.http.post(API + '/auth/oauth/google').send({ idToken, ...SIGN_UP, termsVersion: version, ...fields });
+      await signup({}).expect(400);
+      await signup({ birthDate: (new Date().getUTCFullYear() - 16) + '-01-01' }).expect(403);
+      await signup({ birthDate: '1990-01-01', termsVersion: 1 }).expect(400);
+      const created = await signup({ birthDate: '1990-01-01' }).expect(201);
+      const account = await t.prisma.user.findUniqueOrThrow({ where: { id: created.body.data.user.id } });
+      expect(account.birthDate?.toISOString().slice(0, 10)).toBe('1990-01-01');
+      await t.http.post(API + '/auth/oauth/google').send({ idToken }).expect(201);
+    } finally {
+      await t.prisma.contentPage.delete({ where: { id: page.id } });
+    }
+  });
+
   it('rejects a Google token issued for another application', async () => {
     const token = idp.sign(googleClaims({ aud: 'another-app.apps.googleusercontent.com' }));
     await t.http.post(`${API}/auth/oauth/google`).send({ ...SIGN_UP, idToken: token }).expect(401);

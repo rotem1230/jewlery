@@ -256,10 +256,22 @@ export class AuthService implements OnModuleDestroy {
     );
   }
 
-  /**
-   * Creates a PENDING_VERIFICATION account and mails a verification link. No session is issued:
-   * the account becomes usable only after the e-mail is verified and the user signs in.
-   */
+  private async signupBirthDate(dto: RegisterDto | OAuthLoginDto): Promise<Date | null> {
+    const birthDate = dto.birthDate === undefined ? null : parseBirthDate(dto.birthDate);
+    const terms = await this.consents.adultTerms(this.prisma);
+    if (!birthDate && (terms || dto.birthDate !== undefined)) {
+      throw new BadRequestException({ success: false, message: 'A valid date of birth is required (YYYY-MM-DD)', code: 'BIRTH_DATE_INVALID' });
+    }
+    if (terms) {
+      if (!birthDate || ageOn(birthDate) < ADULT_AGE) {
+        throw new ForbiddenException({ success: false, message: 'MyJewel requires age 18 or older', code: 'AGE_UNDER_MIN' });
+      }
+      if (dto.acceptTerms !== true || dto.termsVersion !== terms.version) throw termsRequired();
+    }
+    return birthDate;
+  }
+
+  /** A pending account is issued a session only after verification and login. */
   async register(dto: RegisterDto, clientIp: string, userAgent?: string): Promise<RegisterResult> {
     const registrationOpen = this.config.get<boolean>('auth.registrationOpen', true);
     if (!registrationOpen) {
@@ -291,13 +303,7 @@ export class AuthService implements OnModuleDestroy {
         message: 'At least one role (DESIGNER or JEWELER) is required',
       });
     }
-    // The client's QA 01.05 / 05.01: no account under 14; a minor needs a parent's address (the
-    // approval is mailed there) and is no jeweler. An older app sends no birth date: its age is
-    // asked for in the app.
-    const birthDate = dto.birthDate === undefined ? null : parseBirthDate(dto.birthDate);
-    if (dto.birthDate !== undefined && !birthDate) {
-      throw new BadRequestException({ success: false, message: 'birthDate must be a past date (YYYY-MM-DD)', code: 'BIRTH_DATE_INVALID' });
-    }
+    const birthDate = await this.signupBirthDate(dto);
     const age = birthDate ? ageOn(birthDate) : null;
     if (age !== null && age < MIN_AGE) {
       throw new ForbiddenException({ success: false, message: 'MyJewel is open from age 14', code: 'AGE_UNDER_MIN' });
@@ -778,11 +784,13 @@ export class AuthService implements OnModuleDestroy {
         });
       }
 
+      const birthDate = await this.signupBirthDate(dto);
       try {
         user = await this.prisma.$transaction(async (tx) => {
           const created = await tx.user.create({
             data: {
               email,
+              birthDate,
               authProvider: provider,
               authProviderSub: subject,
               firstName: identity.firstName ?? dto.firstName,

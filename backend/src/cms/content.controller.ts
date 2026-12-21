@@ -1,4 +1,4 @@
-import { Controller, Get, NotFoundException, Param, Query } from '@nestjs/common';
+import { Controller, Get, Header, NotFoundException, Param, Query } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ContentPageStatus } from '@prisma/client';
 import { Public } from '../authorization/decorators/public.decorator';
@@ -15,6 +15,7 @@ export class ContentController {
 
   @Public()
   @Get(':slug')
+  @Header('Cache-Control', 'no-store, must-revalidate')
   async getBySlug(@Param('slug') slug: string, @Query('locale') locale = 'he') {
     const published = (pageLocale: string) =>
       this.prisma.contentPage.findFirst({

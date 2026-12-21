@@ -29,7 +29,6 @@ type FieldErrors = {
   fullName?: string
   phone?: string
   birth?: string
-  guardian?: string
 }
 
 export function SignupScreen({ navigation, route }: Props) {
@@ -40,21 +39,31 @@ export function SignupScreen({ navigation, route }: Props) {
   const [password, setPassword] = useState('')
   const [fullName, setFullName] = useState('')
   const [phone, setPhone] = useState('')
-  // The client's QA 01.05: the birth date decides — under 14 no account; 14–17 a parent's address.
   const [birth, setBirth] = useState('')
-  const [guardian, setGuardian] = useState('')
   const birthIso = parseBirthDateInput(birth)
   const band = birthIso ? ageBand(birthIso) : null
-  const asksGuardian = band === 'MINOR' && role !== 'JEWELER'
   const [accepted, setAccepted] = useState(false)
   // Marketing messages are a separate choice (the anti-spam law): off unless ticked.
   const [marketing, setMarketing] = useState(false)
   // The version of the terms the links open, recorded with the acceptance (Hebrew: the binding text).
   const termsPage = useAsyncData((signal) => getContentPage('tos', 'he', signal))
   const termsVersion = termsPage.data?.version
+  const termsReady = () => {
+    if (!accepted) {
+      Alert.alert(t('authErrorTitle'), t('authNeedTerms'))
+      return false
+    }
+    if (!termsVersion) {
+      setAccepted(false)
+      Alert.alert(t('commonLoadingErrorTitle'), t('commonLoadingErrorMessage'))
+      void termsPage.retry()
+      return false
+    }
+    return true
+  }
   const consent = useMemo<SignUpConsent | undefined>(
-    () => (accepted ? { acceptTerms: true, termsVersion, marketingConsent: marketing } : undefined),
-    [accepted, marketing, termsVersion],
+    () => (accepted && birthIso && band === 'ADULT' ? { birthDate: birthIso, acceptTerms: true, termsVersion, marketingConsent: marketing } : undefined),
+    [accepted, birthIso, band, marketing, termsVersion],
   )
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<FieldErrors>({})
@@ -71,26 +80,13 @@ export function SignupScreen({ navigation, route }: Props) {
     const e164 = phone.trim() ? toE164Phone(phone) : null
     if (phone.trim() && !e164) next.phone = t('validationPhone')
     if (!birthIso) next.birth = birth.trim() ? t('validationBirthDate') : t('validationRequired')
-    const parent = guardian.trim()
-    if (asksGuardian) {
-      if (!parent) next.guardian = t('validationRequired')
-      else if (!isValidEmail(parent)) next.guardian = t('validationEmail')
-      else if (parent.toLowerCase() === trimmed.toLowerCase()) next.guardian = t('guardianEmailSame')
-    }
     setErrors(next)
     if (Object.keys(next).length > 0) return
-    if (band === 'UNDER_MIN') {
-      Alert.alert(t('guardianTitle'), t('ageUnderMin'), [{ text: t('close') }])
+    if (band !== 'ADULT') {
+      Alert.alert(t('authErrorTitle'), t('ageUnderMin'))
       return
     }
-    if (band === 'MINOR' && role === 'JEWELER') {
-      Alert.alert(t('authErrorTitle'), t('jewelerMustBeAdult'))
-      return
-    }
-    if (!accepted) {
-      Alert.alert(t('authErrorTitle'), t('authNeedTerms'))
-      return
-    }
+    if (!termsReady()) return
 
     setBusy(true)
     try {
@@ -103,7 +99,6 @@ export function SignupScreen({ navigation, route }: Props) {
         lastName,
         phone: e164 ?? undefined,
         birthDate: birthIso ?? undefined,
-        guardianEmail: asksGuardian ? parent : undefined,
         acceptTerms: true,
         termsVersion,
         marketingConsent: marketing,
@@ -132,8 +127,13 @@ export function SignupScreen({ navigation, route }: Props) {
 
   /** Apple / Google create the account too: the terms must be accepted first, as for e-mail. */
   const afterTerms = (go: () => Promise<void>) => () => {
-    if (!accepted) {
-      Alert.alert(t('authErrorTitle'), t('authNeedTerms'))
+    if (!termsReady()) return
+    if (!birthIso) {
+      setErrors({ birth: birth.trim() ? t('validationBirthDate') : t('validationRequired') })
+      return
+    }
+    if (band !== 'ADULT') {
+      Alert.alert(t('authErrorTitle'), t('ageUnderMin'))
       return
     }
     // The handler reports its own errors; nothing is left to await here.
@@ -207,23 +207,6 @@ export function SignupScreen({ navigation, route }: Props) {
               }}
             />
             <Text style={styles.note}>{t('birthDateWhy')}</Text>
-            {asksGuardian ? (
-              <>
-                <Text style={styles.note}>{t('minorNeedsGuardian')}</Text>
-                <Field
-                  label={t('guardianEmail')}
-                  autoCapitalize="none"
-                  keyboardType="email-address"
-                  autoCorrect={false}
-                  value={guardian}
-                  error={errors.guardian}
-                  onChangeText={(value) => {
-                    setGuardian(value)
-                    setErrors((prev) => ({ ...prev, guardian: undefined }))
-                  }}
-                />
-              </>
-            ) : null}
             <PhoneField
               label={t('phone')}
               value={phone}

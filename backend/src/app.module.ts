@@ -12,6 +12,7 @@ import { AtelierModule } from './atelier/atelier.module';
 import { AuditModule } from './audit/audit.module';
 import { AuthModule } from './auth/auth.module';
 import { JwtAuthGuard } from './authorization/guards/jwt-auth.guard';
+import { TermsGuard } from './authorization/guards/terms.guard';
 import { RolesGuard } from './authorization/guards/roles.guard';
 import { ChatModule } from './chat/chat.module';
 import { CmsModule } from './cms/cms.module';
@@ -124,6 +125,7 @@ import { WizardModule } from './wizard/wizard.module';
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: TermsGuard },
     { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
   ],
 })

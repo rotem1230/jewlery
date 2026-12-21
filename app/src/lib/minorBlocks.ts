@@ -6,13 +6,10 @@ import type { AgeStatus, GuardianScope } from '@/src/types/api'
 
 type Translate = (key: TranslationKey) => string
 
-/**
- * The screen a signed-in account sees first: its birth date asked once, waiting for the parent, or
- * a version of the terms to accept again (09.46) — in that order.
- */
-export function gateFor(status: AgeStatus | undefined, termsToAccept = false): 'AGE' | 'GUARDIAN' | 'TERMS' | null {
+/** A previous guardian approval cannot override the adult-only policy. */
+export function gateFor(status: AgeStatus | undefined, termsToAccept = false): 'AGE' | 'BLOCKED' | 'TERMS' | null {
   if (status === 'UNKNOWN') return 'AGE'
-  if (status === 'MINOR_PENDING') return 'GUARDIAN'
+  if (status === 'MINOR_PENDING' || status === 'MINOR_APPROVED') return 'BLOCKED'
   if (termsToAccept) return 'TERMS'
   return null
 }

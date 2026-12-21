@@ -35,6 +35,15 @@ const MAX_USER_AGENT = 300;
  */
 @Injectable()
 export class ConsentsService {
+  /** The binding CMS revision sets the minimum age at the same time it takes effect. */
+  adultTerms(db: Tx) {
+    return db.contentPage.findFirst({
+      where: { slug: TERMS_SLUG, locale: TERMS_LOCALE, status: ContentPageStatus.PUBLISHED, body: { path: ['minimumAge'], equals: 18 } },
+      orderBy: { version: 'desc' },
+      select: { version: true },
+    });
+  }
+
   /** At sign-up: the terms (accepted: the app does not let an account be created otherwise) and the marketing choice. */
   async recordSignup(tx: Tx, userId: string, consent: SignupConsent, source: ConsentSource, context: ConsentContext): Promise<void> {
     const documentVersion = await this.termsVersion(tx, consent.termsVersion);

@@ -3,7 +3,7 @@ import { AI_ENGINE_ADAPTER, AiEngineAdapter, AiGenerateRequest, AiGenerateResult
 import { AiService, BODY_PHOTO_FLAG } from '../../src/ai/ai.service';
 import { FeatureFlagsService } from '../../src/feature-flags/feature-flags.service';
 import { API, createTestApp, TestApp } from '../utils/test-app';
-import { createDraftDesign, registerVerified, TestUser, VALID_RING_PARAMETERS } from '../utils/factories';
+import { createDraftDesign, DEFAULT_PASSWORD, registerVerified, uniqueEmail, TestUser, VALID_RING_PARAMETERS } from '../utils/factories';
 import { PNG_BYTES, uploadFile } from '../utils/files';
 
 /** A JPEG `size` a side: black where `inside`, else white. */
@@ -218,6 +218,45 @@ describe('AI creations: kinds (17.12)', () => {
     });
 
     const consents = (userId: string) => t.prisma.userConsent.findMany({ where: { userId, kind: 'AI_BODY_PHOTO' } });
+
+    it('enforces the published adult terms on registration, legacy accounts and each photo', async () => {
+      const user = await adult();
+      const legacy = await registerVerified(t);
+      const work = { kind: 'WORN', ...(await ready(user)), photoConsent: true };
+      const version = 999;
+      const page = await t.prisma.contentPage.create({
+        data: { version, slug: 'tos', locale: 'he', status: 'PUBLISHED', title: '18+', body: { minimumAge: 18 }, publishedAt: new Date(), requiresAcceptance: true },
+      });
+      try {
+        const register = (fields: object) =>
+          t.http.post(API + '/auth/register').send({
+            email: uniqueEmail(), password: DEFAULT_PASSWORD, firstName: 'Test', lastName: 'User', roles: ['DESIGNER'],
+            acceptTerms: true, termsVersion: version, ...fields,
+          });
+        const minor = { birthDate: (new Date().getUTCFullYear() - 16) + '-01-01', guardianEmail: uniqueEmail() };
+        expect((await register(minor).expect(403)).body.code).toBe('AGE_UNDER_MIN');
+        await register({}).expect(400);
+        await register({ birthDate: '1990-01-01', termsVersion: 1 }).expect(400);
+        await register({ birthDate: '1990-01-01' }).expect(201);
+        await t.http.get(API + '/auth/me').set(legacy.auth).expect(200);
+        await t.http.get(API + '/users/me/terms-status').set(legacy.auth).expect(200);
+        expect((await t.http.get(API + '/ai/quota').set(legacy.auth).expect(403)).body.code).toBe('AGE_UNDER_MIN');
+        await t.http.patch(API + '/users/me/age').set(legacy.auth).send(minor).expect(403);
+        await t.http.patch(API + '/users/me/age').set(legacy.auth).send({ birthDate: '1990-01-01' }).expect(200);
+        expect((await start(user, work).expect(403)).body.code).toBe('TERMS_REQUIRED');
+        expect(await consents(user.id)).toEqual([]);
+        await t.http.post(API + '/users/me/terms/accept').set(user.auth).send({ version }).expect(201);
+        await start(user, { ...work, photoConsent: false }).expect(400);
+        expect((await start(user, { ...work, photoConsent: undefined }).expect(400)).body.code).toBe('AI_PHOTO_CONSENT_REQUIRED');
+        expect(engine.generated).toEqual([]);
+        const job = await start(user, work).expect(202);
+        expect((await ended(user, job.body.data.id)).status).toBe('SUCCEEDED');
+        expect((await consents(user.id))[0].documentVersion).toBe(version);
+        await settled();
+      } finally {
+        await t.prisma.contentPage.delete({ where: { id: page.id } });
+      }
+    });
 
     it('is made with their agreement, which is kept; the photo is deleted once it is done', async () => {
       const user = await adult();
