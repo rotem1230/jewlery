@@ -1,3 +1,4 @@
+import { decodePng, encodePng } from '../../jewelry/png';
 import { ConfigService } from '@nestjs/config';
 import {
   GEMINI_DEFAULT_IMAGE_MODEL,
@@ -183,25 +184,24 @@ describe('GeminiImageAiEngineAdapter', () => {
     type Sent = { model: string; store: boolean; response_format: Record<string, unknown>; input: Array<{ content: Array<{ type: string; text?: string; data?: string }> }> };
     const sent = () => body() as unknown as Sent;
 
-    it("a design worn: the designer's photo first, then their piece, and the person left as they are", async () => {
-      answer(() => json(interaction([{ type: 'image', mime_type: 'image/jpeg', data: JPEG.toString('base64') }])));
-      await adapter().generate({
-        prompt: 'on my hand',
-        itemCode: 'RING',
-        image: { bytes: JPEG, mimeType: 'image/jpeg' },
-        piece: { bytes: PNG, mimeType: 'image/png' },
-        choices: { metal: '18K yellow gold', stones: ['ruby'], elements: [] },
+    it('localizes the finger once and places the unchanged horizontal stone onto the original photo', async () => {
+      const background = encodePng({ width: 200, height: 160, data: new Uint8Array(200 * 160 * 4).fill(255) });
+      const overlay = new Uint8Array(80 * 80 * 4);
+      for (let y = 33; y < 47; y++) for (let x = 10; x < 70; x++) overlay.set([10, 20, 180, 255], 4 * (80 * y + x));
+      const shape = encodePng({ width: 80, height: 80, data: overlay });
+      answer(() => json(interaction([{ type: 'text', text: JSON.stringify({ x: 0.4, y: 0.6, width: 0.3, angle: 0 }) }])));
+      const result = await adapter().generate({
+        prompt: 'on my hand', itemCode: 'RING', image: { bytes: background, mimeType: 'image/png' },
+        piece: { bytes: shape, mimeType: 'image/png' },
       });
-      const [text, photo, piece, ...more] = sent().input[0].content;
-      expect(more).toEqual([]);
-      expect([photo.data, piece.data]).toEqual([JPEG.toString('base64'), PNG.toString('base64')]);
-      expect(text.text).toContain('on a finger');
-      expect(text.text).toContain('18K yellow gold');
-      expect(text.text).toMatch(/Change nothing else/);
-      expect(text.text).not.toContain('no people');
-      // The photo's own proportions.
-      expect(sent().response_format).toEqual({ type: 'image', mime_type: 'image/jpeg', image_size: '1K' });
+      expect(calls).toHaveLength(1);
+      expect(sent().response_format.mime_type).toBe('application/json');
       expect(sent().store).toBe(false);
+      expect(result.mimeType).toBe('image/png');
+      const out = decodePng(result.image);
+      const at = (x: number, y: number) => out.data[4 * (x + y * out.width)];
+      expect([at(57, 96), at(80, 96), at(103, 96)]).toEqual([10, 10, 10]);
+      expect([at(80, 75), at(80, 117), at(0, 0)]).toEqual([255, 255, 255]);
     });
 
     it('a personal element: one solid black shape on white', async () => {

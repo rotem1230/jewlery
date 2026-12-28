@@ -22,7 +22,7 @@ import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 import { PUBLIC_PORTFOLIO_SELECT, toPublicJewelerProfile } from '../jeweler-profiles/public-profile';
 import { UploadAccessService } from '../uploads/upload-access.service';
 import { JewelryRenderService } from '../jewelry/jewelry-render.service';
-import { inspirationUrlFor, withDesignPreview } from './design-pictures';
+import { inspirationUrlFor, jewelerPictureFor, withDesignPreview } from './design-pictures';
 import { CreateAtelierRequestDto, GeoSearchDto, QueryAtelierDesignsDto, QueryAtelierJewelersDto } from './dto/atelier.dto';
 
 const PAGE_SIZE = 20;
@@ -608,6 +608,7 @@ export class AtelierService {
     const design = {
       ...withDesignPreview(request.design, this.access),
       inspirationUrl: await inspirationUrlFor(this.prisma, this.access, request.design),
+      jewelerVisualizationUrl: await jewelerPictureFor(this.prisma, this.access, request.design),
       metalWeightEstimateG: await this.jewelry.metalWeightEstimate({
         id: request.design.id,
         itemTypeId: request.design.itemType.id,

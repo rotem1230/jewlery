@@ -489,6 +489,18 @@ describe('on the model', () => {
     }
   })
 
+  it('rotates an element, inserts it in the chain, then saves the dragged position', async () => {
+    saved = { ...saved, itemType: { id: 'chain-type', code: 'NECKLACE', labelHe: 'שרשרת', labelEn: 'Necklace' },
+      parameters: { ...saved.parameters, size: { necklaceLengthCm: 42 } } }
+    const tree = await renderStudio()
+    await act(async () => mockViewer.props.onSelect({ kind: 'element', index: 0 }))
+    await slide(tree, t('studioTurn'), 90)
+    await pressId(tree, 'studio-inline')
+    await act(async () => mockViewer.props.onPlacement({ kind: 'element', index: 0, angleDeg: 215, offsetMm: 4 }))
+    await pressId(tree, 'studio-save')
+    expect(savedParameters().elements[0].placement).toMatchObject({ angleDeg: 215, offsetMm: 0, rotationDeg: 90, inline: true })
+  })
+
   it('what is on it can always be touched and moved, with any tray or none', async () => {
     const tree = await renderStudio()
     expect(mockViewer.props).toMatchObject({ grabStones: [0], grabElements: [0], selected: null })
@@ -530,15 +542,17 @@ describe('on the model', () => {
     expect(onModel().stones.length).toBeGreaterThan(8)
   })
 
-  it('what cannot be made is not done: the piece stays as it was and the reason is said', async () => {
+  it('a side setting snaps to its neighbour and a row still cannot go on a split shank', async () => {
     const tree = await renderStudio()
     await act(async () => mockViewer.props.onSelect({ kind: 'stone', index: 0 }))
     await act(async () => mockViewer.props.onAction({ action: 'duplicate', kind: 'stone', index: 0 }))
     const before = onModel()
     // Onto the other stone.
     await act(async () => mockViewer.props.onPlacement({ kind: 'stone', index: 1, angleDeg: 92, offsetMm: 0 }))
-    expect(onModel()).toEqual(before)
-    expect(texts(tree)).toContain(t('studioStoneDoesNotFit'))
+    expect(onModel().stones).toHaveLength(2)
+    expect(onModel().stones[0]).toEqual(before.stones[0])
+    expect(onModel().stones[1].placement.angleDeg).toBeGreaterThan(92)
+    expect(texts(tree)).not.toContain(t('studioStoneDoesNotFit'))
     // A row of stones on a split shank.
     await openTab(tree, 'heads')
     await tap(tree, 'head-BEZEL')

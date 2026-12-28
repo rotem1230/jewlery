@@ -595,9 +595,9 @@ describe('the number of prongs, chosen (the client images §3)', () => {
 
 describe('chains, clasps and stud backs (notes 6, 11)', () => {
   it("none chosen is today's piece: today's cable chain on a spring ring, a stud with no back", () => {
-    // Hashes of the pieces as drawn before the notes of 7.12 (580d014).
-    expect(meshHash(necklace())).toBe('523c685eec51b51a');
-    expect(meshHash(bracelet())).toBe('358f0b14ea0752c3');
+    // Since 27.12 even the default clasp joins two open ends.
+    expect(meshHash(necklace())).toBe('631284459ae5f207');
+    expect(meshHash(bracelet())).toBe(meshHash(bracelet({ claspCode: 'SPRING_RING' })));
     // The earrings' metal (their stones have facets since note 16).
     const metalHash = (model: JewelryModel) => meshHash({ ...model, parts: [metalOf(model)] });
     expect(metalHash(build('EARRINGS', { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'DIAMOND' }] }))).toBe('4ba451392e28d441');
@@ -673,9 +673,11 @@ describe('chains, clasps and stud backs (notes 6, 11)', () => {
     const clasps = ['LOBSTER', 'SPRING_RING', 'OVAL_TRIGGER', 'TOGGLE', 'BOX_SAFETY', 'FISHHOOK'];
     for (const claspCode of clasps) {
       const model = necklace({ claspCode });
-      // Above the chain's links (3.1 mm wide): only the clasp, at the middle.
+      // The box clasp lies flush. All clasp bodies stay centred between the links.
       const above = metalPoints(model).filter((p) => p[1] > top + 3.1 / 2 + 0.05);
-      expect([claspCode, above.length > 0, above.every((p) => Math.abs(p[0]) < 8)]).toEqual([claspCode, true, true]);
+      const middle = metalPoints(model).filter(p => p[1] >= top - 1.5 && Math.abs(p[0]) < 3.8);
+      expect(middle.length).toBeGreaterThan(0);
+      expect(above.every(p => Math.abs(p[0]) < 8 && p[1] < top + 5)).toBe(true);
       hashes.add(meshHash(model));
     }
     expect(hashes.size).toBe(clasps.length);

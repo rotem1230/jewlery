@@ -35,7 +35,7 @@ describe("the metal's estimated weight", () => {
     const necklace = (chain: Record<string, unknown>) =>
       buildJewelry(specFromParameters('NECKLACE', { size: { necklaceLengthCm: 45 }, metal: { metalCode: 'YELLOW_GOLD', purityCode: '14K', chain } }));
     const fine = necklace({ styleCode: 'BOX', widthMm: 0.6, thicknessMm: 0.6 });
-    expect(fine.chainAsCordMm).toBe(450);
+    expect(fine.chainAsCordMm).toBeCloseTo(450 - 6.4); // the spring clasp and its two connectors
     const solid = (metalVolumeMm3(fine) / 1000) * 13.1;
     // The cord's metal counted at a box chain's fill (about 0.41 of it), the clasp as drawn.
     expect(metalWeightGrams(fine, 'YELLOW_GOLD', '14K')!).toBeLessThan(solid * 0.7);

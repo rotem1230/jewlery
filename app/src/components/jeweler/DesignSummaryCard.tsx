@@ -15,6 +15,7 @@ type DesignSummaryCardProps = {
   /** Short lines under the title, e.g. the listing period ("בתוקף עד …"). */
   details?: string[]
   /** The inspiration picture of the brief (PRD 5.4), when the designer added one. */
+  visualization?: { title: string; uri: string }
   inspiration?: { title: string; uri: string }
 }
 
@@ -30,6 +31,7 @@ export function DesignSummaryCard({
   quote,
   specs,
   details,
+  visualization,
   inspiration,
 }: DesignSummaryCardProps) {
   return (
@@ -55,7 +57,15 @@ export function DesignSummaryCard({
 
       <SpecGrid items={specs} />
 
-      {inspiration ? (
+      {visualization ? (
+        <View style={styles.inspiration} testID="jeweler-visualization">
+          <Text style={styles.inspirationTitle}>{visualization.title}</Text>
+          <View style={styles.inspirationWrap}>
+            <Image source={{ uri: visualization.uri }} style={styles.image} resizeMode="contain" accessibilityLabel={visualization.title} />
+          </View>
+        </View>
+      ) : null}
+      {inspiration && inspiration.uri !== visualization?.uri ? (
         <View style={styles.inspiration}>
           <Text style={styles.inspirationTitle}>{inspiration.title}</Text>
           <View style={styles.inspirationWrap}>

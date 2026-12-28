@@ -9,7 +9,7 @@ import { DesignSummaryCard } from '@/src/components/jeweler/DesignSummaryCard'
 import { QuoteFormCard } from '@/src/components/jeweler/QuoteFormCard'
 import { BrandButton } from '@/src/components/ui/BrandButton'
 import { ErrorState } from '@/src/components/ui/ErrorState'
-import { getAtelierDesign } from '@/src/api/atelier'
+import { getAtelierDesign, getAtelierRequest } from '@/src/api/atelier'
 import { getPublicUser } from '@/src/api/auth'
 import { createConversation } from '@/src/api/chat'
 import { createQuote, getQuote, updateQuote, withdrawQuote } from '@/src/api/quotes'
@@ -71,12 +71,14 @@ export function SubmitQuoteScreen() {
         if (!isNotFound(err)) throw err
       }
       const owner = design ? await getPublicUser(design.ownerUserId, signal).catch(() => null) : null
-      return { design, owner, quote }
+      const request = route.params.requestId ? await getAtelierRequest(route.params.requestId, signal) : null
+      const brief = request?.design?.id === design?.id ? request?.design : null
+      return { design: design && brief ? { ...design, jewelerNotes: brief.jewelerNotes } : design, owner, quote, renderUrl: brief?.jewelerVisualizationUrl }
     },
-    [route.params.designId, route.params.quoteId],
+    [route.params.designId, route.params.quoteId, route.params.requestId],
   )
   const { data, loading, error, retry } = useAsyncData(load, {
-    deps: [accessToken, route.params.designId, route.params.quoteId],
+    deps: [accessToken, route.params.designId, route.params.quoteId, route.params.requestId],
   })
 
   const design = data?.design ?? null
@@ -226,6 +228,7 @@ export function SubmitQuoteScreen() {
       )
     }
     const picture = designPicture(design)
+    const renderUri = mediaUrl(data.renderUrl)
     const inspirationUri = mediaUrl(design?.inspirationUrl)
     if (!design) {
       return (
@@ -259,6 +262,7 @@ export function SubmitQuoteScreen() {
           sectionTitle={t('jewelerOrderDetailDesignTitle')}
           image={picture.source}
           imageResizeMode={picture.resizeMode}
+          visualization={renderUri ? { title: t('jwRenderTitle'), uri: renderUri } : undefined}
           inspiration={inspirationUri ? { title: t('jwInspirationTitle'), uri: inspirationUri } : undefined}
           title={design.title || design.itemType?.labelHe || t('jwUntitledDesign')}
           details={

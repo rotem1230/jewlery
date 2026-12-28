@@ -14,9 +14,9 @@ export const PREVIEW_SIZE = 640;
  * `designs.previewVersion` so the sweep redraws every picture (2: the client catalogue; 3: heads on
  * the band, shapes and shanks of the notes of 23.11; 4: the notes of 7.12, among them stones with
  * real facets that let light through; 5: the notes of 17.12: the heads of the client's pictures, loops
- * on all that hangs, earrings that mirror one another).
+ * on all that hangs, earrings that mirror one another; 6: integrated clasps, inserts and stud backs).
  */
-export const PREVIEW_RENDER_VERSION = 5;
+export const PREVIEW_RENDER_VERSION = 6;
 
 /** What a picture depends on: the piece's spec and the renderer version (not titles or notes). */
 export function previewKey(spec: JewelrySpec): string {

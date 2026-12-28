@@ -335,6 +335,8 @@ export type DesignDetail = DesignListItem & {
   preferredRegionId?: string | null
   version: number
   jewelerNotes?: string | null
+  jewelerVisualizationId?: string | null
+  jewelerVisualizationOptions?: Array<{ id: string; url: string; personal: boolean }>
   lockedFields?: string[]
   lockedAt?: string | null
   versions?: Array<{ id: string; versionNumber: number; status: string; createdAt: string }>
@@ -403,6 +405,7 @@ export type DesignRequest = {
     parameters?: Record<string, unknown>
     description?: string | null
     jewelerNotes?: string | null
+    jewelerVisualizationUrl?: string | null
     status?: DesignStatus
     publishedAt?: string | null
     expiresAt?: string | null

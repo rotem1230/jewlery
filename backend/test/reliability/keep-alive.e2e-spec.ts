@@ -44,6 +44,10 @@ describe('Idle connections stay usable', () => {
     }
   }, 20_000);
 
+  it('reports which renderer will regenerate previews before a refresh migration', async () => {
+    await t.http.get(API + '/health').expect(200).expect('X-MyJewel-Preview-Version', '6');
+  });
+
   it('waits for request headers at least as long as it keeps an idle connection', () => {
     const server = t.app.getHttpServer() as http.Server;
     expect(server.keepAliveTimeout).toBeGreaterThan(60_000);

@@ -11,7 +11,14 @@ export function AboutScreen() {
   const published = contentBodyText(cms.data?.body, '')
   return (
     <SettingsPage title={t('settingsAbout')}>
-      <SettingsBlock body={published || t('aboutBody')} />
+      {published ? (
+        <SettingsBlock body={published} />
+      ) : (
+        <>
+          <SettingsBlock title={t('aboutHeading')} body={t('aboutBody')} />
+          <SettingsBlock title={t('aboutClosing')} />
+        </>
+      )}
     </SettingsPage>
   )
 }

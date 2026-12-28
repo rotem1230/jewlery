@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Linking, Share, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Alert, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native'
 import { BrandButton } from '@/src/components/ui/BrandButton'
 import { SizeChooser } from '@/src/components/ui/SizeChooser'
 import { shareDesign, unlockDesign, updateDesign } from '@/src/api/designs'
@@ -40,6 +40,10 @@ export function DesignExtras({ design, editable, onChanged, onShow, onPlans }: D
   const { t } = useTranslation()
   const [busy, setBusy] = useState(false)
   const [notes, setNotes] = useState<string | null>(null)
+  const [choice, setChoice] = useState<string | null | undefined>()
+  const currentId = design.jewelerVisualizationId ?? null
+  const chosen = choice === undefined ? currentId : choice
+  const options = design.jewelerVisualizationOptions ?? []
   const [sizing, setSizing] = useState(false)
   const category = SIZED[design.itemType?.code ?? '']
   const [size, setSize] = useState<number | null>(null)
@@ -57,9 +61,13 @@ export function DesignExtras({ design, editable, onChanged, onShow, onPlans }: D
 
   const saveNotes = () =>
     run(async () => {
-      await updateDesign(design.id, { version: design.version, jewelerNotes: (notes ?? '').trim() })
+      await updateDesign(design.id, {
+        version: design.version, jewelerNotes: (notes ?? design.jewelerNotes ?? '').trim(),
+        ...(chosen !== currentId ? { jewelerVisualizationId: chosen } : {}),
+      })
       await onChanged()
       setNotes(null)
+      setChoice(undefined)
     }, t('designSaveFailed'))
 
   const saveSize = () =>
@@ -69,8 +77,8 @@ export function DesignExtras({ design, editable, onChanged, onShow, onPlans }: D
       // A size an older studio locked: changing it here is the designer opening it.
       if (design.lockedFields?.includes('size')) version = (await unlockDesign(design.id, { fields: ['size'] })).version
       const parameters = design.parameters ?? {}
-      const chosen = sizeParameters(category, size).size as Record<string, unknown>
-      await updateDesign(design.id, { version, parameters: { ...parameters, size: { ...((parameters.size as object) ?? {}), ...chosen } } })
+      const nextSize = sizeParameters(category, size).size as Record<string, unknown>
+      await updateDesign(design.id, { version, parameters: { ...parameters, size: { ...((parameters.size as object) ?? {}), ...nextSize } } })
       await onChanged()
       setSizing(false)
     }, t('designSaveFailed'))
@@ -127,7 +135,31 @@ export function DesignExtras({ design, editable, onChanged, onShow, onPlans }: D
             textAlign="right"
             style={styles.notes}
           />
-          {notes !== null && notes.trim() !== (design.jewelerNotes ?? '') ? (
+          {options.length ? (
+            <>
+              <Text style={styles.title}>{t('jwRenderTitle')}</Text>
+              <ScrollView horizontal contentContainerStyle={styles.row} showsHorizontalScrollIndicator>
+                {options.map((option, i) => {
+                  const selected = option.id === chosen
+                  const label = t(option.personal ? 'jwRenderPhoto' : 'jwRenderProduct')
+                  return (
+                    <Pressable key={option.id} testID={'jeweler-visualization-' + option.id} disabled={busy}
+                      accessibilityRole="radio" accessibilityState={{ checked: selected }} accessibilityLabel={label + ' ' + (i + 1)}
+                      style={[styles.picture, selected && styles.picked]} onPress={() => setChoice(option.id)}>
+                      <Image source={{ uri: mediaUrl(option.url) ?? option.url }} resizeMode="contain" style={styles.thumb} />
+                      <Text style={styles.caption}>{selected ? '✓ ' : ''}{label}</Text>
+                    </Pressable>
+                  )
+                })}
+                <Pressable accessibilityRole="radio" accessibilityState={{ checked: chosen === null }} disabled={busy}
+                  testID="jeweler-visualization-none" onPress={() => setChoice(null)} style={[styles.picture, !chosen && styles.picked]}>
+                  <Text style={styles.caption}>{!chosen ? '✓ ' : ''}{t('jwRenderNone')}</Text>
+                </Pressable>
+              </ScrollView>
+              <Text style={styles.help}>{t('jwRenderConsent')}</Text>
+            </>
+          ) : null}
+          {chosen !== currentId || (notes !== null && notes.trim() !== (design.jewelerNotes ?? '')) ? (
             <BrandButton testID="save-notes" label={t('designSaveCta')} flex={false} disabled={busy} onPress={() => void saveNotes()} />
           ) : null}
         </View>
@@ -172,6 +204,11 @@ const styles = StyleSheet.create({
   root: { width: '100%', gap: 12 },
   block: { gap: 10 },
   title: { fontFamily: 'Heebo', fontSize: 14, fontWeight: '600', color: colors.ink, textAlign: 'right', writingDirection: 'rtl' },
+  picture: { width: 108, padding: 4, justifyContent: 'center', borderRadius: 10, borderWidth: 2, borderColor: colors.formBorder },
+  picked: { borderColor: colors.brand, backgroundColor: '#F6F2FF' },
+  thumb: { width: '100%', height: 84 },
+  caption: { fontSize: 12, color: colors.brand, textAlign: 'center', fontWeight: '600' },
+  help: { fontSize: 13, color: colors.ink, textAlign: 'right' },
   notes: {
     minHeight: 84,
     borderWidth: 1,

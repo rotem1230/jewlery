@@ -1,12 +1,5 @@
-/**
- * Accessibility settings that change how the whole app looks (the client's notes of 17.12): the
- * size of the text and the colours. They are applied where every screen's styles are made
- * (`StyleSheet.create`), before any screen is loaded, so iPhone and Android look the same and no
- * screen has to know about them. Changing one restarts the app, as changing the language does.
- *
- * Colours of the jewelry itself (metals, stones, the 3D model, pictures) are never changed: they
- * are data, not styles.
- */
+/** Each named style resolves against the current preferences, including sheets loaded before storage. */
+import { refreshDisplay } from './displayEvents'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { StyleSheet } from 'react-native'
 
@@ -143,7 +136,9 @@ export function adaptStyle<T>(style: T, settings: DisplaySettings): T {
   const out: Record<string, unknown> = { ...(style as Record<string, unknown>) }
   for (const key of Object.keys(out)) {
     const value = out[key]
-    if (typeof value === 'string' && COLOR_PROPS.test(key)) out[key] = adaptColor(value, settings.colorMode)
+    if (key === 'backgroundColor' && typeof value === 'string' && /^#(?:edf3fa|eff5fc|f9fafb|fbf8ff|f6f3ff)$/i.test(value) && settings.colorMode !== 'STANDARD') {
+      out[key] = { RED_GREEN: '#eff7ff', BLUE_YELLOW: '#fff1f5', GRAYSCALE: '#efefef', HIGH_CONTRAST: '#ffffff' }[settings.colorMode]
+    } else if (typeof value === 'string' && COLOR_PROPS.test(key)) out[key] = adaptColor(value, settings.colorMode)
     else if (typeof value === 'number' && (key === 'fontSize' || key === 'lineHeight')) {
       out[key] = Math.round(value * settings.textScale * 10) / 10
     }
@@ -152,18 +147,52 @@ export function adaptStyle<T>(style: T, settings: DisplaySettings): T {
 }
 
 type Create = typeof StyleSheet.create
-let originalCreate: Create | null = null
+const create = StyleSheet.create
 
-/** From now on every `StyleSheet.create` follows `settings`; called before the screens are loaded. */
+// Install once. Resolve lazily instead of permanently scaling styles on the first import.
+// Every preference change starts from the original values, even after a reset.
+function responsiveSheet(styles: Record<string, unknown>) {
+  const original = create(styles as never) as Record<string, unknown>
+  const sheet: Record<string, unknown> = {}
+  for (const name of Object.keys(original)) {
+    const source = original[name]
+    let last: DisplaySettings | undefined
+    let cached: unknown
+    Object.defineProperty(sheet, name, {
+      enumerable: true,
+      get() {
+        if (current.textScale === 1 && current.colorMode === 'STANDARD') return source
+        if (last !== current) {
+          cached = adaptStyle(source, current)
+          last = current
+        }
+        return cached
+      },
+    })
+  }
+  return sheet
+}
+;(StyleSheet as { create: Create }).create = responsiveSheet as Create
+
 export function applyDisplaySettings(settings: DisplaySettings): void {
+  if (current.colorMode === settings.colorMode && current.textScale === settings.textScale) return
   current = settings
-  if (!originalCreate) originalCreate = StyleSheet.create
-  const create = originalCreate
-  const plain = settings.textScale === 1 && settings.colorMode === 'STANDARD'
-  ;(StyleSheet as { create: Create }).create = plain
-    ? create
-    : (((styles: Record<string, unknown>) =>
-        create(Object.fromEntries(Object.entries(styles).map(([name, style]) => [name, adaptStyle(style, settings)])) as never)) as Create)
+  refreshDisplay()
+}
+
+let saveQueue = Promise.resolve(true)
+let saved = DEFAULT_DISPLAY
+let edits = 0
+export function changeDisplay(next: DisplaySettings): Promise<boolean> {
+  const version = ++edits
+  applyDisplaySettings(next)
+  saveQueue = saveQueue.then(async () => {
+    const ok = await storeDisplaySettings(next)
+    if (ok) saved = next
+    else if (version === edits) applyDisplaySettings(saved)
+    return ok
+  })
+  return saveQueue
 }
 
 export async function applyStoredDisplaySettings(): Promise<void> {
@@ -173,5 +202,8 @@ export async function applyStoredDisplaySettings(): Promise<void> {
   } catch {
     // The app as designed.
   }
-  applyDisplaySettings(parseDisplaySettings(stored))
+  if (!edits) {
+    saved = parseDisplaySettings(stored)
+    applyDisplaySettings(saved)
+  }
 }

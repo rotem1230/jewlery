@@ -25,7 +25,7 @@ import { JEWELRY_GEOMETRY_JS } from '@/src/lib/jewelryGeometry.generated'
  * the page's points; a miss by up to DROP_TOLERANCE points still lands).
  *
  * The notes of 17.12: { type: 'select', item: { kind, index } | null, labels } shows "delete" and
- * "duplicate" by that item, posted back as 'action:' + JSON { action, kind, index }; a tap beside
+ * "duplicate" below the history controls, posted back as 'action:' + JSON { action, kind, index }; a tap beside
  * every item posts 'select:null'. Front / side / top also leave a zoom; while zoomed in, strips at
  * the left and the bottom slide the view.
  */
@@ -479,22 +479,21 @@ function showStrips() {
 /** The item chosen on the model ({ kind, index }) and its "delete" and "duplicate", or null. */
 let selected = null;
 const tools = document.getElementById('tools');
-/** Keeps the two buttons at the chosen item's top left, inside the page; away while it is out of sight. */
+/** Reserve the left toolbar below undo/redo, away from the selection and the pan strip. */
 function placeTools() {
-  const list = selected ? (selected.kind === 'stone' ? stoneAnchors : anchors).filter(function (a) { return a.index === selected.index; }) : [];
-  const a = list[0];
-  const s = a ? screenOf(a.point) : null;
-  const size = viewportSize();
-  // Slid out of a zoomed view: no buttons for what is not seen.
-  const seen = s && s.front && s.x > -20 && s.y > -20 && s.x < size.w + 20 && s.y < size.h + 20;
-  if (!a || !seen || grab) { tools.style.display = 'none'; return; }
-  const edge = screenOf(a.point.clone().add(new THREE.Vector3(0, a.radius, 0)));
-  const reach = Math.max(14, Math.hypot(edge.x - s.x, edge.y - s.y));
-  const x = Math.min(size.w - 84, Math.max(38, s.x - reach * 0.7 - 38));
-  // Below the app's own undo / redo.
-  const y = Math.min(size.h - 42, Math.max(56, s.y - reach * 0.7 - 38));
-  tools.style.display = 'flex';
-  tools.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+  const list = selected && (selected.kind === 'stone' ? stoneAnchors : anchors);
+  const show = list && list.some(function (a) { return a.index === selected.index; });
+  tools.style.display = show && !grab ? 'flex' : 'none';
+  if (!show || grab) return;
+  // While zoomed or panned, the selected part can itself reach the dock.
+  const occupied = list.some(function (a) {
+    if (a.index !== selected.index) return false;
+    const p = screenOf(a.point);
+    const padding = 20 + Math.abs(screenOf(a.point.clone().addScaledVector(viewAxis('x'), a.radius)).x - p.x);
+    return p.x < 114 + padding && p.y > 58 - padding && p.y < 92 + padding;
+  });
+  const y = occupied ? Math.max(58, viewportSize().h - 76) : 58;
+  tools.style.transform = 'translate(38px, ' + y + 'px)';
 }
 function act(action) {
   if (!selected || !window.ReactNativeWebView) return;
@@ -710,6 +709,7 @@ function stoneEnvironment() {
   return stoneEnvMap;
 }
 function stoneMaterial(code, opaque, stone) {
+  if (stone === 'SILICONE') return new THREE.MeshPhysicalMaterial({ color: 0xece7df, roughness: 0.35, transparent: true, opacity: 0.32, depthWrite: false });
   const hex = (GEO.STONE_COLORS && GEO.STONE_COLORS[code]) || '#DDE3FF';
   if (opaque) {
     // Opal, lapis, turquoise…: no light through the stone, a polished surface.
@@ -843,9 +843,8 @@ function setDesign(msg) {
       anchors = (metalRanges || []).map(function (r) { return rangeAnchor(part.mesh, r); });
     }
   });
-  // A ring stands with its head on top wherever its centre stone was put, so turning the view and
-  // the front / side / top buttons show it the right way up (the client's notes of 24.11).
-  pieceGroup.rotation.z = GEO.viewTurn ? GEO.viewTurn(spec) : 0;
+  // Orient a saved design on opening only. Recentring after a drag cancels the visible movement.
+  if (framedItem !== ITEM) pieceGroup.rotation.z = GEO.viewTurn ? GEO.viewTurn(spec) : 0;
   pieceGroup.updateMatrixWorld(true);
   const force = framedItem !== ITEM;
   framedItem = ITEM;

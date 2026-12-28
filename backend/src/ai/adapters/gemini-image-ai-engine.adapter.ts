@@ -1,3 +1,5 @@
+import { decodePng, encodePngAsync, RgbaImage } from '../../jewelry/png';
+import { composite, decodePhoto, fitWithin, MAX_PHOTO_SIDE } from '../../jewelry/compose';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { AiEngineAdapter, AiGenerateRequest, AiGenerateResult, AiPicture } from './ai-engine.adapter';
@@ -58,12 +60,13 @@ export class GeminiImageAiEngineAdapter implements AiEngineAdapter {
   }
 
   async generate(request: AiGenerateRequest): Promise<AiGenerateResult> {
-    const worn = request.piece && request.image;
-    const content: ContentBlock[] = [{ type: 'text', text: worn ? this.wornPrompt(request) : this.prompt(request) }];
+    if (request.piece) {
+      if (!request.image) throw new Error('No photograph for placement');
+      return this.placeOnPhoto(request, request.image, request.piece);
+    }
+    const content: ContentBlock[] = [{ type: 'text', text: this.prompt(request) }];
     if (request.image) content.push(pictureBlock(request.image));
-    if (worn) content.push(pictureBlock(request.piece!));
-    // A photo keeps its own proportions; a product picture is square.
-    return this.picture(content, worn ? { type: 'image', mime_type: 'image/jpeg', image_size: '1K' } : PICTURE_FORMAT);
+    return this.picture(content, PICTURE_FORMAT);
   }
 
   async silhouette(description: string): Promise<AiGenerateResult> {
@@ -163,16 +166,36 @@ export class GeminiImageAiEngineAdapter implements AiEngineAdapter {
     );
   }
 
-  /** The designer's own photo with their piece on: the person and the place as they are. */
-  private wornPrompt(request: AiGenerateRequest): string {
-    const item = ITEM_NAMES[request.itemCode] ?? 'piece of jewelry';
-    const where = WORN_ON[request.itemCode] ?? 'where it is worn';
-    return (
-      `The first picture is a photo the designer took of themselves. The second is the ${item} they designed. ` +
-      `Show the first photo with exactly that ${item} worn naturally ${where}, at its real size, with the photo's own light and shadows.` +
-      `${this.madeOf(request)} Change nothing else: the same person, skin, pose, clothes and background. ` +
-      `The designer's note (may be in Hebrew): "${request.prompt}". Photorealistic, no text or logos.`
+  /** Only locate the wearer. The pixels of the piece come from the same mesh as the editor. */
+  private async placeOnPhoto(request: AiGenerateRequest, source: AiPicture, piece: AiPicture): Promise<AiGenerateResult> {
+    const photo = fitWithin(decodePhoto(source.bytes, source.mimeType), MAX_PHOTO_SIDE);
+    const earring = request.itemCode === 'EARRINGS';
+    const cut = visiblePiece(decodePng(piece.bytes), earring);
+    const guide: Record<string, string> = {
+      RING: 'At the base of the requested finger (default ring finger), width across that finger, angle of the line ACROSS the finger. On an upright hand that angle is zero.',
+      EARRINGS: 'At the piercing of one visible ear. The anchor is the top centre of a single earring. Use the width of one earring. It hangs straight down.',
+      NECKLACE: 'Centre the visible U on the upper chest. Its width spans the base of the neck, parallel to the shoulders.',
+      BRACELET: 'Centre on the wrist. The piece wraps a horizontal forearm at zero degrees. Use the angle along the forearm. Width is the width of the band along the forearm.',
+    };
+    const instruction = [
+      'Locate the point where a piece of jewelry belongs ' + WORN_ON[request.itemCode] + ' in the first photo. The second image is the actual piece.',
+      guide[request.itemCode], 'x and y are fractions of photo width and height from the top left (0 to 1).',
+      'width is the visible piece width divided by photo width before rotation. angle is clockwise degrees from horizontal, -90 to 90.',
+      'If that body part is not visible, return width 0. Only use the following note to choose the body part: ' + JSON.stringify(request.prompt),
+    ].join(' ');
+    const fields = ['x', 'y', 'width', 'angle'];
+    const { interaction, blocks } = await this.interact(
+      this.config.get<string>('gemini.textModel') || GEMINI_DEFAULT_TEXT_MODEL,
+      [{ type: 'text', text: instruction }, pictureBlock(source), pictureBlock(piece)],
+      { type: 'text', mime_type: 'application/json', schema: { type: 'object', properties: Object.fromEntries(fields.map(k => [k, { type: 'number' }])), required: fields } },
     );
+    const target = JSON.parse(blocks.filter(b => b.type === 'text').map(b => b.text).join('')) as Record<string, number>;
+    if (!target || !fields.every(k => Number.isFinite(target[k])) || target.x < 0 || target.x > 1 || target.y < 0 ||
+        target.y > 1 || target.width < 0.012 || target.width > 1 || Math.abs(target.angle) > 90) throw new Error('Invalid try-on location');
+    const scale = target.width * (request.itemCode === 'RING' ? 1.08 : 1);
+    const y = target.y + (earring ? (scale * photo.width * cut.height) / (2 * cut.width * photo.height) : 0);
+    const result = composite(photo, cut, { x: target.x, y, scale, rotation: earring ? 0 : target.angle }, { shadow: false });
+    return { image: await encodePngAsync(result), mimeType: 'image/png', providerRef: 'gemini-' + (interaction.id ?? 'unknown') };
   }
 
   private madeOf(request: AiGenerateRequest): string {
@@ -193,6 +216,27 @@ export class GeminiImageAiEngineAdapter implements AiEngineAdapter {
       ? ` The piece is ${made.join(', ')}: keep to these choices. Keep exactly the number of prongs, the kinds and colours of the stones and the colour of the metal as stated.`
       : '';
   }
+}
+
+/** Trim transparent framing. Earrings are drawn as a pair, so take one side for one ear. */
+function visiblePiece(image: RgbaImage, single: boolean): RgbaImage {
+  const limit = single ? Math.floor(image.width / 2) : image.width;
+  let left = limit, right = -1, top = image.height, bottom = -1;
+  for (let y = 0; y < image.height; y++) for (let x = 0; x < limit; x++) {
+    if (image.data[(y * image.width + x) * 4 + 3] < 16) continue;
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  if (right < left || top > bottom) throw new Error('No visible jewelry');
+  const width = right - left + 1, height = bottom - top + 1;
+  const data = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const start = ((y + top) * image.width + left) * 4;
+    data.set(image.data.subarray(start, start + width * 4), y * width * 4);
+  }
+  return { width, height, data };
 }
 
 function pictureBlock(picture: AiPicture): ContentBlock {

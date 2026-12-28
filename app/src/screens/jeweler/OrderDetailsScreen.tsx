@@ -161,6 +161,7 @@ export function OrderDetailsScreen() {
     : ''
   const itemType = request?.design?.itemType
   const picture = designPicture(request?.design)
+  const renderUri = mediaUrl(request?.design?.jewelerVisualizationUrl)
   const inspirationUri = mediaUrl(request?.design?.inspirationUrl)
 
   return (
@@ -197,6 +198,7 @@ export function OrderDetailsScreen() {
                 details={details}
                 quote={request.design?.description ?? ''}
                 specs={specs}
+                visualization={renderUri ? { title: t('jwRenderTitle'), uri: renderUri } : undefined}
                 inspiration={inspirationUri ? { title: t('jwInspirationTitle'), uri: inspirationUri } : undefined}
               />
 

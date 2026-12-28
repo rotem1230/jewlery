@@ -24,6 +24,7 @@ import {
   bandMetalThicknessMm,
   caratEstimate,
   chainStyleDef,
+  cutDef,
   elementDef,
   elementText,
   paletteColor,
@@ -295,7 +296,7 @@ export const STUDIO_MAX_ELEMENTS = 12
  * stone's head; `onElement`: an element put in the middle of another one (its index), such as a
  * name in a Star of David (both the client's notes of 24.11).
  */
-export type StudioPlacement = { angleDeg: number | null; offsetMm: number; rotationDeg: number; manual?: true; behindHead?: true; onElement?: number }
+export type StudioPlacement = { angleDeg: number | null; offsetMm: number; rotationDeg: number; inline?: true; manual?: true; behindHead?: true; onElement?: number }
 
 export const AUTO_PLACEMENT: StudioPlacement = { angleDeg: null, offsetMm: 0, rotationDeg: 0 }
 
@@ -341,6 +342,7 @@ export type StudioBand = {
 }
 
 export type StudioSetting = {
+  placement?: StudioPlacement
   /** The centre stone's head; 'NONE' = no head; '' = not chosen (a ring's stone gets a basket). */
   headCode: string
   band: StudioBand | null
@@ -370,6 +372,7 @@ function readStudioPlacement(value: unknown): StudioPlacement {
   const on = p?.onElement
   return {
     ...placement,
+    ...(p?.inline === true ? { inline: true as const } : {}),
     ...(p?.manual === true ? { manual: true as const } : {}),
     ...(p?.behindHead === true ? { behindHead: true as const } : {}),
     ...(typeof on === 'number' && Number.isInteger(on) && on >= 0 ? { onElement: on } : {}),
@@ -380,6 +383,7 @@ function readStudioPlacement(value: unknown): StudioPlacement {
 export function placementPayload(placement: StudioPlacement): Record<string, number | boolean> {
   const rest = { offsetMm: round1(placement.offsetMm), rotationDeg: round1(placement.rotationDeg) }
   const placed: Record<string, number | boolean> = placement.angleDeg != null ? { angleDeg: round1(placement.angleDeg), ...rest } : rest
+  if (placement.inline) placed.inline = true
   if (placement.manual) placed.manual = true
   if (placement.behindHead) placed.behindHead = true
   if (placement.onElement != null) placed.onElement = placement.onElement
@@ -415,6 +419,7 @@ export function elementHosts(elements: StudioElement[], index: number): number[]
 /** The placement moved along or out (sliders, a drag): no longer behind the head. */
 export function movedPlacement(placement: StudioPlacement, change: { angleDeg?: number; offsetMm?: number }): StudioPlacement {
   return {
+    ...(placement.inline ? { inline: true as const } : {}),
     ...(placement.manual ? { manual: true as const } : {}),
     angleDeg: change.angleDeg ?? placement.angleDeg,
     offsetMm: change.offsetMm ?? placement.offsetMm,
@@ -741,6 +746,7 @@ export function settingFromParameters(itemType: StudioItemType, parameters: Reco
   const bandCode = typeof bandRecord?.settingCode === 'string' ? bandRecord.settingCode : ''
   const band = itemType === 'RING' && bandRecord && settingDef(bandCode)?.kind === 'BAND' ? bandFromRecord(bandRecord, bandCode) : null
   const read: StudioSetting = { headCode, band }
+  if (recordOf(setting?.placement)) read.placement = readStudioPlacement(setting?.placement)
   // The count of prongs chosen on a head with prongs; an older 6-prong head is a basket of six.
   const count = LEGACY_SETTINGS[asked]?.prongs ?? setting?.prongCount
   if (headHasProngs(headCode) && typeof count === 'number' && PRONG_COUNTS.includes(count)) read.prongCount = count
@@ -781,6 +787,7 @@ export function settingPayload(
   const payload: Record<string, unknown> = {}
   if (setting.headCode === 'NONE') payload.headCode = 'NONE'
   else if (setting.headCode) {
+    if (setting.placement) payload.placement = placementPayload(setting.placement)
     payload.headCode = setting.headCode
     payload.settingCode = setting.headCode
     if (setting.prongCount != null && headHasProngs(setting.headCode)) payload.prongCount = setting.prongCount
@@ -911,7 +918,7 @@ export function grabbableElements(
   let slot = 0
   elements.forEach((element, index) => {
     if (element.placement.onElement != null) return
-    if ((itemType === 'EARRINGS' && element.placement.manual) || itemControls(itemType, 'ELEMENT', slot, parameters).angle) out.push(index)
+    if (itemType === 'EARRINGS' || itemControls(itemType, 'ELEMENT', slot, parameters).angle) out.push(index)
     slot += 1
   })
   return out
@@ -928,7 +935,7 @@ export function grabbableStones(
   parameters: Record<string, unknown> | undefined,
 ): number[] | null {
   if (olderPaveRing(itemType, parameters)) return null
-  return stones.flatMap((stone, index) => ((itemType === 'EARRINGS' && stone.placement.manual) || itemControls(itemType, 'STONE', index, parameters).angle ? [index] : []))
+  return stones.flatMap((_, index) => (itemType === 'EARRINGS' || itemControls(itemType, 'STONE', index, parameters).angle ? [index] : []))
 }
 
 /**
@@ -1059,7 +1066,13 @@ export function earringDrawnPlace(
   if (kind === 'STONE') {
     const stone = stones[index]
     if (!stone) return null
-    if (index === 0) return stone.placement.manual ? place(stone.placement, 0, stone.placement.offsetMm) : null
+    if (index === 0) {
+      if (stone.placement.manual) return place(stone.placement, 0, stone.placement.offsetMm)
+      if (stud) return null
+      // Default drop centre matches buildEarring's wall and jump ring.
+      const size = stoneMm(0) ?? 6
+      return { angleDeg: 270, offsetMm: round1(size / 2 + clampNumber(size * 0.12, 0.5, 1) + 1.3) }
+    }
     if (stud && index === 1 && stone.placement.angleDeg == null) return null
     return place(stone.placement, stoneMm(index) ?? 2)
   }
@@ -1090,7 +1103,7 @@ export { MIN_STONE_GAP_MM }
  * The first two stones that go into one another (the client's professional rules, images §2: "no
  * stone may pass into another"), by index, or null. On a ring and on a chain: each stone where it
  * is shown along the piece (`radiusMm` from its centre) and across it (its offset), as wide as it
- * is, a stone in a head a millimetre more; two overlap when they are closer than half their widths
+ * is, with another millimetre for the head on a chain; two overlap when they are closer than half their widths
  * and MIN_STONE_GAP_MM. Earrings use the actual face-plane positions on one side of the pair.
  */
 export function stonesOverlapping(
@@ -1139,9 +1152,15 @@ export function freeAngleDeg(
   fromDeg: number,
   offsetMm: number,
   widthMm: number,
+  movingIndex?: number,
 ): number | null {
   const withStones = { ...(parameters ?? {}), stones: stones.map(stonePayload) }
-  const taken = stones.map((stone, i) => stoneSpot(itemType, stones, i, withStones))
+  const taken = stones.flatMap((_, i) => i === movingIndex ? [] : [stoneSpot(itemType, stones, i, withStones)])
+  if (movingIndex != null) {
+    const moved = stoneSpot(itemType, stones, movingIndex, withStones)
+    widthMm = moved.width
+    offsetMm = moved.offset
+  }
   // The first free tenth of a degree is just outside an occupied arc. Check its
   // endpoints instead of walking 3,600 ticks for each copy or missing a small gap.
   const candidates = new Set<number>([round1(normalDeg(fromDeg))])
@@ -1206,20 +1225,24 @@ function boundaryTick(type: StudioItemType, arc: number, right: boolean): number
 
 type StoneSpot = { angle: number; offset: number; width: number }
 
-/** Where a stone is shown on the piece and how wide it is there (in a head, a millimetre more). */
+/** Where a stone is shown on the piece and how wide it is there. Ring heads may touch, their stones keep the minimum gap. */
 function stoneSpot(itemType: StudioItemType, stones: StudioStone[], i: number, parameters: Record<string, unknown>): StoneSpot {
   const stone = stones[i]
-  const headed = itemType !== 'RING' || Boolean(stone.headCode || (i === 0 && hasCentreHead('RING', parameters)))
+  const onBand = itemType === 'RING'
+  const headed = onBand && Boolean(stone.headCode || (i === 0 && hasCentreHead('RING', parameters)))
+  const size = stone.sizeMm ?? (headed ? 5.2 : i === 0 ? 5 : 2.5)
+  const width = headed && Math.abs(stone.placement.rotationDeg) === 90 ? size * (cutDef(stone.cutCode)?.widthRatio ?? 1) : size
   return {
     angle: arcAngle(itemType, shownAngleDeg(itemType, 'STONE', i, stone.placement, parameters)),
-    offset: stone.placement.offsetMm ?? 0,
-    width: (stone.sizeMm ?? (i === 0 ? 5 : 2.5)) + (headed ? 1 : 0),
+    // A mounted head sits on the centre line even if the finger hit the edge of the band.
+    offset: headed ? 0 : stone.placement.offsetMm ?? 0,
+    width: onBand ? width : width + 1,
   }
 }
 
 /** How wide a stone is on the piece (stoneSpot's rule), for one not on it yet. */
 export function spotWidthMm(itemType: StudioItemType, stone: Pick<StudioStone, 'sizeMm' | 'headCode'>): number {
-  return (stone.sizeMm ?? 2.5) + (itemType !== 'RING' || stone.headCode ? 1 : 0)
+  return (stone.sizeMm ?? 2.5) + (itemType === 'RING' ? 0 : 1)
 }
 
 /** The room left between two stones on the piece (negative: they go into one another). */

@@ -93,6 +93,7 @@ export function catalogErrors(itemType: string, parameters: unknown, previous?: 
   if (size) sizeErrors(itemType, size, record(before?.size), errors);
   const setting = record(params.setting);
   if (setting) settingErrors(itemType, setting, size, record(record(before?.setting)?.band), errors, sameValue(size, before?.size), chartDiameter);
+  if (setting) placementErrors(setting.placement, '/setting/placement', errors);
   if (setting) prongErrors(setting, record(before?.setting), errors);
   const metal = record(params.metal);
   if (metal) errors.push(...metalErrors(itemType, metal, size?.earringStyleCode, record(before?.metal)));
@@ -188,6 +189,7 @@ function placementErrors(value: unknown, path: string, errors: string[]): void {
   numberErrors(p.angleDeg, `${path}/angleDeg`, 0, 360, '0–360', errors);
   numberErrors(p.offsetMm, `${path}/offsetMm`, -EARRING_ORBIT_MAX_MM, EARRING_ORBIT_MAX_MM, `-${EARRING_ORBIT_MAX_MM}–${EARRING_ORBIT_MAX_MM}`, errors);
   numberErrors(p.rotationDeg, `${path}/rotationDeg`, -MAX_ROTATION_DEG, MAX_ROTATION_DEG, `-${MAX_ROTATION_DEG}–${MAX_ROTATION_DEG}`, errors);
+  if (p.inline !== undefined && typeof p.inline !== 'boolean') errors.push(`${path}/inline must be true or false`);
   if (p.manual !== undefined && typeof p.manual !== 'boolean') errors.push(`${path}/manual must be true or false`);
   // A stud's element at the centre, behind the stone's head (the client's notes of 24.11).
   if (p.behindHead !== undefined && p.behindHead !== null && typeof p.behindHead !== 'boolean') {

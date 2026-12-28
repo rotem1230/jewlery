@@ -1,3 +1,4 @@
+import { useDisplayRevision } from '../lib/displayEvents'
 import { I18nManager } from 'react-native'
 
 export type Locale = 'he' | 'en'
@@ -282,7 +283,9 @@ const strings = {
     unitsRingIl: 'שיטה ישראלית (היקף במ״מ)',
     unitsRingUs: 'שיטה אמריקאית (US)',
     contactBody: 'מלאו את הפרטים, והפנייה תגיע אלינו ישירות. נחזור אליך בהקדם.',
-    aboutBody: 'MyJewel מאפשרת לעצב תכשיט אישי — טבעת, שרשרת, עגילים או צמיד — לראות אותו בתלת־ממד, וליצור קשר עם צורפים שיהפכו אותו לתכשיט אמיתי. האפליקציה מופעלת על ידי קיי תכשיטים.',
+    aboutHeading: 'MyJewel – דמיון פוגש יוקרה',
+    aboutBody: 'MyJewel היא אפליקציה חדשנית לעיצוב תכשיטים בהתאמה אישית, המשלבת יצירתיות, טכנולוגיה מתקדמת ומומחיות מעולם הצורפות. האפליקציה פותחה בשיתוף צוות צורפים ומעצבי תכשיטים בעלי ניסיון של למעלה מ־30 שנה, מתוך רצון להנגיש את עולם עיצוב התכשיטים לקהל הרחב – מחובבי עיצוב ועד לאנשי מקצוע.\n\nבאמצעות ממשק ידידותי, כלי עיצוב מתקדמים והדמיות תלת־ממדיות, תוכלו לעצב טבעות, שרשראות, צמידים ועגילים, לבחור מתוך מגוון מתכות, אבני חן, שיבוצים וגימורים, לשאוב השראה ולשמור את היצירות שלכם. תוכלו אף ליצור קשר עם צורפים מקצועיים כדי להפוך את העיצוב האישי שלכם לתכשיט אמיתי.',
+    aboutClosing: 'הדמיון שלכם. העיצוב שלכם. התכשיט שלכם. המומחיות שלנו.',
     privacyKeptTitle: 'מה נשמר עליך',
     privacyKeptBody: 'פרטי החשבון שמסרת, העיצובים שלך, ההודעות בצ׳אט וההסכמות שנתת — כדי להפעיל את השירות, כמפורט במדיניות הפרטיות.',
     privacySince: 'חשבון מאז {{d}}',
@@ -924,6 +927,11 @@ const strings = {
     declareAdult: 'אני בן/בת 18 ומעלה',
     declarePayment: 'אני מורשה להשתמש באמצעי התשלום',
     declareTerms: 'קראתי ואני מאשר/ת את תנאי הרכישה, החידוש והביטול',
+    studioTurn: 'סיבוב החלק',
+    studioInlineBracelet: 'משולב בצמיד',
+    studioCharm: 'תליון · לשילוב בצמיד',
+    studioInline: 'משולב בשרשרת',
+    studioPendant: 'תליון · לשילוב בשרשרת',
     studioUndo: 'ביטול הפעולה האחרונה',
     studioRedo: 'ביצוע שוב',
     studioShareCta: 'שיתוף',
@@ -962,6 +970,11 @@ const strings = {
     tryOnViewTop: 'מלמעלה',
     tryOnViewOnNeck: 'על הצוואר',
     tryOnViewOnWrist: 'על פרק היד',
+    jwRenderTitle: 'הדמיה לצורף',
+    jwRenderNone: 'ללא הדמיה',
+    jwRenderPhoto: 'על צילום אישי',
+    jwRenderProduct: 'תמונת תכשיט',
+    jwRenderConsent: 'בשמירה, ההדמיה המסומנת תשותף עם הצורפים שאליהם נשלחה או תישלח פנייה ישירה לעיצוב הזה. צילום אישי זמין לזמן מוגבל.',
     studioJewelerNotes: 'הערות לצורף',
     studioJewelerNotesPlaceholder: 'ההערות יישלחו לצורף לבדיקת היתכנות',
     studioSizeLocked: 'המידה ננעלה בעבר. כדי לשנות את המידה או את העובי, פותחים את הנעילה.',
@@ -1113,7 +1126,7 @@ const strings = {
     a11yColorBlueYellow: 'עיוורון צבעים: כחול–צהוב',
     a11yColorGray: 'גווני אפור',
     a11yApply: 'החלת השינויים',
-    a11yApplyNote: 'האפליקציה תיפתח מחדש. צבעי התכשיטים, המתכות והאבנים אינם משתנים.',
+    a11yApplyNote: 'השינויים נשמרים מיד. צבעי התכשיטים, המתכות והאבנים אינם משתנים.',
     a11yApplyNext: 'השינוי יופיע בפעם הבאה שתפתחו את האפליקציה.',
     a11yApplyFailed: 'לא הצלחנו לשמור את ההגדרה. נסו שוב.',
     designDuplicated: 'העיצוב שוכפל ונמצא בטיוטות.',
@@ -1190,7 +1203,7 @@ const strings = {
     trayStonesHelp: 'גוררים אבן באצבע אל הדגם, או על אבן קיימת כדי להחליף אותה. אחר כך בוחרים צבע, חיתוך וגודל; בית האבן משתנה בהתאם. לוחצים על אבן בדגם כדי לערוך אותה, ולידה מופיעים כפתורי מחיקה ושכפול.',
     trayElementsHelp: 'גוררים אלמנט באצבע אל המקום הרצוי על הדגם, ואחר כך קובעים את הגודל במכוונים. אלמנט שמונח על אלמנט אחר יושב במרכזו, למשל שם בתוך מגן דוד. ב"אלמנט אישי" מתארים במילים אלמנט משלכם. לוחצים על אלמנט בדגם כדי לשנות, למחוק או לשכפל.',
     trayRenderHelp: 'יוצרים תמונה של התכשיט: מתיאור במילים, או על צילום שלכם. כל הפקה משתמשת ברינדור אחד מהחבילה. "ערוך" בונה על הדגם עיצוב דומה לתמונה שבחרתם.',
-    renderSourceAi: 'בינה מלאכותית',
+    renderSourceAi: 'AI',
     renderSourceCamera: 'מצלמה',
     renderSourceGallery: 'גלריה',
     renderPromptPlaceholder: 'תארו במילים את התמונה הרצויה',
@@ -1505,7 +1518,9 @@ const strings = {
     unitsRingIl: 'Israeli (circumference in mm)',
     unitsRingUs: 'US sizes',
     contactBody: 'Fill in the details and your request reaches us directly. We will get back to you soon.',
-    aboutBody: 'MyJewel lets you design your own piece of jewelry — a ring, necklace, earrings or bracelet — see it in 3D, and reach jewelers who make it real. The app is run by Kay Jewelry.',
+    aboutHeading: 'MyJewel – Where Imagination Meets Luxury',
+    aboutBody: 'MyJewel is an innovative app for designing custom jewelry. It brings together creativity, advanced technology and the expertise of professional jewelers. We developed it with a team of jewelers and jewelry designers with over 30 years of experience to make jewelry design accessible to everyone, from enthusiasts to professionals.\n\nWith an intuitive interface, advanced design tools and 3D previews, you can design rings, necklaces, bracelets and earrings. Choose from a wide range of metals, gemstones, settings and finishes, find inspiration and save your creations. You can also connect with professional jewelers to bring your design to life.',
+    aboutClosing: 'Your imagination. Your design. Your jewelry. Our expertise.',
     privacyKeptTitle: 'What is kept about you',
     privacyKeptBody: 'The account details you gave, your designs, chat messages and the consents you gave — to run the service, as the privacy policy says.',
     privacySince: 'Account since {{d}}',
@@ -2147,6 +2162,11 @@ const strings = {
     declareAdult: 'I am 18 or over',
     declarePayment: 'I am authorized to use this means of payment',
     declareTerms: 'I have read and accept the purchase, renewal and cancellation terms',
+    studioTurn: 'Rotate part',
+    studioInlineBracelet: 'In bracelet',
+    studioCharm: 'Charm · set in bracelet',
+    studioInline: 'In chain',
+    studioPendant: 'Pendant · set in chain',
     studioUndo: 'Undo',
     studioRedo: 'Redo',
     studioShareCta: 'Share',
@@ -2185,6 +2205,11 @@ const strings = {
     tryOnViewTop: 'Top',
     tryOnViewOnNeck: 'On the neck',
     tryOnViewOnWrist: 'On the wrist',
+    jwRenderTitle: 'Visualization for the jeweler',
+    jwRenderNone: 'No image',
+    jwRenderPhoto: 'Personal photo',
+    jwRenderProduct: 'Jewelry image',
+    jwRenderConsent: 'Saving shares the selected image with jewelers who receive a direct request for this design, including past recipients. Personal photos expire.',
     studioJewelerNotes: 'Notes to the jeweler',
     studioJewelerNotesPlaceholder: 'Notes go to the jeweler for a feasibility check',
     studioSizeLocked: 'The size was locked earlier. To change the size or the band width, unlock it.',
@@ -2336,7 +2361,7 @@ const strings = {
     a11yColorBlueYellow: 'Colour blindness: blue–yellow',
     a11yColorGray: 'Greyscale',
     a11yApply: 'Apply',
-    a11yApplyNote: 'The app reopens. The colours of jewelry, metals and stones do not change.',
+    a11yApplyNote: 'Changes are saved immediately. The colours of jewelry, metals and stones do not change.',
     a11yApplyNext: 'The change shows the next time you open the app.',
     a11yApplyFailed: 'Could not save the setting. Please try again.',
     designDuplicated: 'The design was duplicated; the copy is in your drafts.',
@@ -2474,6 +2499,7 @@ export function t(key: TranslationKey): string {
 }
 
 export function useTranslation() {
+  useDisplayRevision()
   return { t, locale, setLocale }
 }
 

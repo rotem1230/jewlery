@@ -47,6 +47,14 @@ const press = (tree: ReactTestRenderer, testID: string) => act(async () => find(
 const choose = (text: string) => act(async () => (alert.mock.calls.at(-1)![2] as AlertButton[]).find((b) => b.text === text)!.onPress!())
 
 describe("what moved out of the studio into the design's details (17.12)", () => {
+  it('can share a chosen visualization without changing the notes', async () => {
+    const tree = await render({ design: { ...design, jewelerVisualizationOptions: [{ id: 'w', url: 'https://example.org/render', personal: true }] } })
+    expect(find(tree, 'save-notes')).toHaveLength(0)
+    await press(tree, 'jeweler-visualization-w')
+    await press(tree, 'save-notes')
+    expect(updateDesign).toHaveBeenCalledWith('d1', { version: 4, jewelerNotes: 'עדין', jewelerVisualizationId: 'w' })
+  })
+
   it('notes to the jeweler: saved once changed', async () => {
     const tree = await render()
     expect(find(tree, 'save-notes')).toHaveLength(0)

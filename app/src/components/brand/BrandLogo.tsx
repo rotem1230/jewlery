@@ -13,7 +13,7 @@ type BrandLogoProps = {
 
 /** The MyJewel mark (the client's logo of 17.12), at the head of every screen. */
 export function BrandLogo({ className, size = 'md' }: BrandLogoProps) {
-  const scale = size === 'sm' ? 0.7 : 1
+  const scale = (size === 'sm' ? 0.7 : 1) * 1.02
   const width = Math.round(LOGO_WIDTH * scale)
   const height = Math.round(LOGO_HEIGHT * scale)
 

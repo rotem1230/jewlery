@@ -1,4 +1,5 @@
 import {
+  placeSideHead, moveItem,
   centreHead,
   copyItem,
   deleteItem,
@@ -27,6 +28,46 @@ const done = (outcome: Outcome): StudioPiece => {
 }
 const shown = (type: StudioItemType, base: object, piece: StudioPiece) => viewerParameters(type, base as Record<string, unknown>, piece)
 const at = (angleDeg: number, offsetMm = 0) => ({ angleDeg, offsetMm })
+
+describe('moving and adding settings (27.12)', () => {
+  it.each([['NECKLACE', CHAIN], ['EARRINGS', DROP], ['EARRINGS', STUD], ['RING', RING]] as const)('keeps three distinct settings even on the same drop point, %s', (type, base) => {
+    const radius = type === 'RING' ? 10 : 67
+    let p = done(fillCentre(type, done(centreHead(type, pieceFromParameters(type, base), 'BASKET')), 'RUBY'))
+    expect(grabbableStones(type, p.stones, shown(type, base, p))).toContain(0)
+    const drop = at(type === 'RING' ? 90 : 270, type === 'EARRINGS' ? 9 : 0)
+    for (let i = 0; i < 2; i++) {
+      p = done(placeSideHead(type, p, { headCode: 'BEZEL', stoneCode: 'RUBY' }, { ...drop, on: { kind: 'stone', index: i } }, shown(type, base, p), radius))
+      expect(p.stones).toHaveLength(i + 2)
+      expect(p.setting.headCode).toBe('BASKET')
+      expect(stonesOverlapping(type, p.stones, shown(type, base, p), radius)).toBeNull()
+    }
+    if (type === 'RING') {
+      const side = p.stones[1]
+      const arc = Math.abs(side.placement.angleDeg! - 90) * Math.PI * radius / 180
+      const gap = arc - (side.sizeMm! + p.stones[0].sizeMm!) / 2
+      expect(gap).toBeGreaterThanOrEqual(0.19999)
+      expect(gap).toBeLessThan(0.22)
+    }
+    const moved = moveItem(type, p, { kind: 'stone', index: 0, ...at(180, type === 'EARRINGS' ? 6 : 0) }, shown(type, base, p), radius)
+    expect(moved.stones[0].placement.angleDeg).toBe(180)
+    if (type === 'EARRINGS') expect(moved.stones[0].placement.manual).toBe(true)
+  })
+  it.each([['RING', RING], ['NECKLACE', CHAIN], ['EARRINGS', DROP]] as const)('a vacant %s seat keeps its position after reopening and filling', (type, base) => {
+    const p = done(centreHead(type, pieceFromParameters(type, base), 'BASKET'))
+    const moved = moveItem(type, p, { kind: 'stone', index: 0, ...at(220, type === 'EARRINGS' ? 8 : 0) }, shown(type, base, p), 10)
+    const saved = pieceFromParameters(type, shown(type, base, moved))
+    expect(saved.stones).toHaveLength(0)
+    expect(saved.setting.placement?.angleDeg).toBe(220)
+    const filled = done(fillCentre(type, saved, 'SAPPHIRE'))
+    expect(filled.stones[0].placement).toEqual(moved.setting.placement)
+  })
+  it('persists inline and rotation when dragging again', () => {
+    const p = done(dropElement('NECKLACE', pieceFromParameters('NECKLACE', CHAIN), { elementCode: 'HEART' }, at(260)))
+    p.elements[0].placement = { ...at(260), inline: true, rotationDeg: 45 }
+    const moved = moveItem('NECKLACE', p, { kind: 'element', index: 0, ...at(245, 8) }, shown('NECKLACE', CHAIN, p), 67)
+    expect(pieceFromParameters('NECKLACE', shown('NECKLACE', CHAIN, moved)).elements[0].placement).toEqual({ ...at(245), inline: true, rotationDeg: 45 })
+  })
+})
 
 describe('a stone or a setting let go on the model (17.12)', () => {
   it('goes where the finger let go: on a ring with nothing else it is a side stone, not the centre', () => {

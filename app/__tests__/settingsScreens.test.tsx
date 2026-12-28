@@ -117,7 +117,16 @@ describe("the settings screens (the client's menu, images §4)", () => {
   })
 
   it('about has its text', async () => {
-    expect(texts(await render(<AboutScreen />))).toContain(t('aboutBody'))
+    const tree = await render(<AboutScreen />)
+    const copy = texts(tree)
+    expect(copy).toContain('MyJewel – דמיון פוגש יוקרה')
+    expect(copy).toContain(t('aboutBody'))
+    expect(copy).toContain('למעלה מ־30 שנה')
+    expect(copy).toContain('הדמיון שלכם. העיצוב שלכם. התכשיט שלכם. המומחיות שלנו.')
+    expect(copy).not.toContain('**')
+    for (const phrase of ['MyJewel – דמיון פוגש יוקרה', 'הדמיון שלכם. העיצוב שלכם. התכשיט שלכם. המומחיות שלנו.']) {
+      expect(tree.root.findAllByType(Text).find(n => n.props.children === phrase)?.props.style.fontWeight).toBe('700')
+    }
   })
 })
 

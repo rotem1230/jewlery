@@ -15,6 +15,7 @@ import {
   type StudioViewerHandle,
 } from '@/src/components/studio/StudioViewer'
 import { OutlineShape } from '@/src/components/studio/OutlineShape'
+import { StudioSlider } from '@/src/components/studio/StudioSlider'
 import { StudioAiHistory } from '@/src/components/studio/StudioAiHistory'
 import { StudioBar } from '@/src/components/studio/StudioBar'
 import { tileSource } from '@/src/components/studio/StudioTile'
@@ -63,6 +64,8 @@ import { jobRefusal, tryOnGate, withPhotoRemovedOnRefusal } from '@/src/lib/tryO
 import { tryOnRequestPlacement, type TryOnPlacementValue, type TryOnView } from '@/src/lib/tryOnPlacement'
 import {
   centreHead,
+  moveItem,
+  placeSideHead,
   copyItem,
   deleteItem,
   dropElement,
@@ -106,7 +109,6 @@ import {
   stonePayload,
   stonesOverlapping,
   viewerParameters,
-  withDraggedPlacement,
   withGeneratedInspiration,
   withStoneCode,
   type StudioBand,
@@ -299,11 +301,7 @@ export function DesignStudioScreen() {
 
   const onPlacement = (event: StudioPlacementEvent) => {
     const piece = current.current
-    apply(
-      event.kind === 'stone'
-        ? { ...piece, stones: withDraggedPlacement(piece.stones, event.index, event) }
-        : { ...piece, elements: withDraggedPlacement(piece.elements, event.index, event) },
-    )
+    apply(moveItem(itemType, piece, event, previewParameters, radiusMm))
   }
 
   const onModelAction = ({ action, kind, index }: StudioModelAction) => {
@@ -319,7 +317,7 @@ export function DesignStudioScreen() {
     choose(item)
     if (item) setRowChosen(false)
     // The open tray goes on with what was touched: a stone's steps, an element's size.
-    if (item?.kind === 'stone' && tray?.tab === 'stones' && tray.step === 'list') setTray({ tab: 'stones', step: 'color' })
+    if (item?.kind === 'stone' && !emptyCentre(current.current) && tray?.tab === 'stones' && tray.step === 'list') setTray({ tab: 'stones', step: 'color' })
     if (item?.kind === 'element' && tray?.tab === 'elements') setTray({ tab: 'elements', step: 'size' })
   }
 
@@ -328,13 +326,26 @@ export function DesignStudioScreen() {
     [readOnly, design, itemType, piece.elements, previewParameters],
   )
   const grabStones = useMemo(
-    () => (readOnly || !design ? null : grabbableStones(itemType, piece.stones, previewParameters)),
-    [readOnly, design, itemType, piece.stones, previewParameters],
+    () => (readOnly || !design ? null : emptyCentre(piece) ? [0] : grabbableStones(itemType, piece.stones, previewParameters)),
+    [readOnly, design, itemType, piece, previewParameters],
   )
   // Undoing may take the chosen item away.
   const shownSelected = selected && (selected.kind === 'stone' ? piece.stones : piece.elements)[selected.index] ? selected : null
   const chosenStone = shownSelected?.kind === 'stone' ? piece.stones[shownSelected.index] : null
   const chosenElement = shownSelected?.kind === 'element' ? piece.elements[shownSelected.index] : null
+  const vacant = emptyCentre(piece) && selected?.kind === 'stone' && selected.index === 0
+  const seat = vacant ? (piece.setting.placement ?? AUTO_PLACEMENT) : (chosenStone ?? chosenElement)?.placement
+  const inlineLabel = itemType === 'BRACELET' ? t('studioInlineBracelet') : t('studioInline')
+  const adjustSeat = (placement: typeof AUTO_PLACEMENT) => {
+    if (vacant) {
+      apply({ ...piece, setting: { ...piece.setting, placement } })
+      return
+    }
+    if (!shownSelected || !seat) return
+    const { kind, index } = shownSelected
+    const replace = <T,>(item: T, i: number) => i === index ? { ...item, placement } : item
+    apply(kind === 'stone' ? { ...piece, stones: piece.stones.map(replace) } : { ...piece, elements: piece.elements.map(replace) })
+  }
   const band = itemType === 'RING' ? piece.setting.band : null
   const availableClasps = itemType === 'EARRINGS' ? claspsFor(itemType, piece.size.earringStyleCode) : []
   const claspPicture = availableClasps.length
@@ -417,7 +428,10 @@ export function DesignStudioScreen() {
   const put = (what: Carried, drop: Dropped) => {
     const piece = current.current
     if (what.kind === 'stone') {
-      if (!take(dropStone(itemType, piece, what, drop))) return
+      const outcome = what.headCode
+        ? placeSideHead(itemType, piece, { stoneCode: what.stoneCode, headCode: what.headCode }, drop, previewParameters, radiusMm)
+        : dropStone(itemType, piece, what, drop)
+      if (!take(outcome)) return
       setTray(what.headCode ? { tab: 'heads', step: 'list' } : { tab: 'stones', step: 'color' })
     } else {
       if (!take(dropElement(itemType, piece, what, drop))) return
@@ -726,7 +740,7 @@ export function DesignStudioScreen() {
             picture: headPicture(centreCode),
             settingCode: centreCode,
             selected: shownSelected?.kind === 'stone' && shownSelected.index === 0,
-            onSelect: () => onSelect(piece.stones.length ? { kind: 'stone', index: 0 } : null),
+            onSelect: () => onSelect({ kind: 'stone', index: 0 }),
             onRemove: () => void take(withoutCentreHead(itemType, piece)),
           },
         ]
@@ -1174,6 +1188,21 @@ export function DesignStudioScreen() {
               ) : null}
             </View>
 
+            {seat && !readOnly && !rowChosen ? (
+              <View style={styles.placementRow} testID="studio-placement">
+                <View style={styles.turnTrack}>
+                  <StudioSlider label={t('studioTurn')} valueLabel={seat.rotationDeg + '°'} value={seat.rotationDeg}
+                    min={-180} max={180} step={5} onChange={(rotationDeg) => adjustSeat({ ...seat, rotationDeg })} />
+                </View>
+                {(itemType === 'NECKLACE' || itemType === 'BRACELET') && seat.onElement == null ? (
+                  <Pressable testID="studio-inline" accessibilityRole="switch" accessibilityLabel={inlineLabel}
+                    accessibilityState={{ checked: !!seat.inline }} style={[styles.inlineButton, seat.inline && styles.inlineActive]}
+                    onPress={() => adjustSeat({ ...seat, inline: seat.inline ? undefined : true, offsetMm: 0 })}>
+                    <Text style={[styles.inlineText, seat.inline && styles.inlineSelected]}>{seat.inline ? inlineLabel : t(itemType === 'BRACELET' ? 'studioCharm' : 'studioPendant')}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ) : null}
             {tray ? (
               <View style={styles.tray} testID="studio-tray">
                 <View style={styles.trayHead}>
@@ -1286,6 +1315,12 @@ const styles = StyleSheet.create({
   },
   noticeRefused: { backgroundColor: '#B42318' },
   noticeText: { fontFamily: 'Heebo', fontSize: 13, fontWeight: '600', color: '#FFFFFF', textAlign: 'center', writingDirection: 'rtl' },
+  turnTrack: { flex: 1 },
+  inlineSelected: { color: 'white' },
+  placementRow: { flexDirection: 'row-reverse', alignItems: 'center', paddingHorizontal: 16, gap: 12, backgroundColor: '#fff' },
+  inlineButton: { borderWidth: 1, borderColor: colors.brand, minHeight: 44, maxWidth: '44%', justifyContent: 'center', borderRadius: 14, paddingHorizontal: 12 },
+  inlineActive: { backgroundColor: colors.brand },
+  inlineText: { color: colors.brand, fontWeight: '600', textAlign: 'center', fontSize: 13 },
   historyRow: { position: 'absolute', left: 12, top: 12, zIndex: 5, flexDirection: 'row', gap: 8 },
   historyBtn: {
     width: 36,

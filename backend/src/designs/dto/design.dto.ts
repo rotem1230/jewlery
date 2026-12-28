@@ -99,6 +99,11 @@ export class UpdateDesignDto {
   @MaxLength(5000)
   jewelerNotes?: string;
 
+  @ApiPropertyOptional({ nullable: true, description: 'Chosen rendering for targeted jewelers. Null withdraws sharing.' })
+  @IsOptional()
+  @IsUUID()
+  jewelerVisualizationId?: string | null;
+
   @ApiPropertyOptional()
   @IsOptional()
   @IsUUID()

@@ -128,6 +128,43 @@ describe('design pictures and chat identities', () => {
       expect(order?.design).not.toHaveProperty('previewUploadId');
     });
 
+    it('shows the latest product render, shares a worn result only by choice, and accepts removal', async () => {
+      const s = await requested();
+      const owner = s.designer;
+      const designId = s.design.id;
+      const target = API + '/designs/' + designId;
+      const product = await image(owner);
+      const personal = await image(owner);
+      const render = (kind: string, outputUploadId: string) => t.prisma.aiGenerationJob.create({
+        data: { designId, requestedById: owner.id, status: 'SUCCEEDED', kind, prompt: 'QA', outputUploadId },
+      });
+      await render('DESIGN', product);
+      const worn = await render('WORN', personal);
+      const order = async () => (await t.http.get(API + '/atelier/requests/' + s.requestId).set(s.jeweler.auth).expect(200)).body.data.design;
+      const detail = async () => (await t.http.get(target).set(owner.auth).expect(200)).body.data;
+      const initial = await detail();
+      signedFor((await order()).jewelerVisualizationUrl, product);
+      const change = (version: number, id: string | null) => t.http.patch(target).set(owner.auth)
+        .send({ version, jewelerVisualizationId: id, jewelerNotes: 'QA notes' });
+      await change(initial.version, s.design.id).expect(400);
+      await change(initial.version, worn.id).expect(200);
+      await change(initial.version, null).expect(409);
+      const shared = await order();
+      signedFor(shared.jewelerVisualizationUrl, personal);
+      expect(shared.jewelerNotes).toBe('QA notes');
+      expect(shared).not.toHaveProperty('jewelerVisualizationOptions');
+      const listing = await t.http.get(API + '/atelier/designs/' + designId).expect(200);
+      expect(JSON.stringify(listing.body.data)).not.toContain(personal);
+      const edited = await detail();
+      expect(edited.jewelerVisualizationId).toBe(worn.id);
+      await change(edited.version, null).expect(200);
+      expect((await order()).jewelerVisualizationUrl).toBeNull();
+      const next = await detail();
+      await change(next.version, worn.id).expect(200);
+      await t.prisma.aiGenerationJob.update({ where: { id: worn.id }, data: { purgedAt: new Date() } });
+      expect((await order()).jewelerVisualizationUrl).toBeNull();
+    });
+
     it('the order page shows the design picture and the inspiration picture to the jeweler', async () => {
       const s = await requested();
       const res = await t.http.get(`${API}/atelier/requests/${s.requestId}`).set(s.jeweler.auth).expect(200);

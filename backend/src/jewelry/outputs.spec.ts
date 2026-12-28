@@ -218,7 +218,7 @@ describe('the try-on picture: a soft shadow under the piece and the body in fron
     const chain = buildJewelry(specFromParameters('NECKLACE', {}));
     expect(sha(renderModel(ring('YELLOW_GOLD'), transparent).data)).toBe('1f50af9a79808db3');
     expect(sha(renderModel(ring('YELLOW_GOLD', 'OPAL'), transparent).data)).toBe('5aae7aef21aa2367');
-    expect(sha(renderModel(chain, transparent).data)).toBe('409c8364fb0de7df');
+    expect(sha(renderModel(chain, transparent).data)).toBe('8906037ab7ba282a');
     // The options turned off are no options at all.
     const diamond = ring('YELLOW_GOLD', 'DIAMOND');
     expect(sha(renderModel(diamond, { ...transparent, contactShadow: false, occluder: null }).data)).toBe(sha(renderModel(diamond, transparent).data));

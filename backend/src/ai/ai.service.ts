@@ -24,6 +24,7 @@ import { UploadAccessService } from '../uploads/upload-access.service';
 import { BODY_UPLOAD_PREFIXES, UploadsService } from '../uploads/uploads.service';
 import { AI_ENGINE_ADAPTER, AiEngineAdapter } from './adapters/ai-engine.adapter';
 import { ConsentContext, ConsentsService } from '../auth/consents.service';
+import { encodePngAsync } from '../jewelry/png';
 import { decodePhoto } from '../jewelry/compose';
 import { DesignShape, JewelryRenderService } from '../jewelry/jewelry-render.service';
 import { AiJobKind, CreateAiInspirationDto } from './dto/ai.dto';
@@ -427,7 +428,8 @@ export class AiService implements OnModuleDestroy {
     if (job.kind === 'WORN') {
       // Never a picture of someone else in place of the photo that is gone.
       if (!image || !work.design) throw new Error('The photo is gone');
-      const bytes = await this.jewelry.picture(work.design, { size: PIECE_PICTURE_SIZE, supersample: 2 });
+      const overlay = await this.jewelry.cutout(work.design, PIECE_PICTURE_SIZE, itemCode === 'RING' ? 'TOP' : 'FRONT');
+      const bytes = await encodePngAsync(overlay);
       const made = await this.engine.generate({ prompt: job.prompt, itemCode, image, choices, piece: { bytes, mimeType: 'image/png' } });
       return { picture: made, providerRef: made.providerRef };
     }

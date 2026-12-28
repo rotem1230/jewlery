@@ -1,4 +1,5 @@
-import { Alert, Image, Text } from 'react-native'
+import { applyDisplaySettings, DEFAULT_DISPLAY } from '../src/lib/displaySettings'
+import { Alert, Image, Text, StyleSheet } from 'react-native'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import * as Updates from 'expo-updates'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
@@ -60,14 +61,20 @@ describe('accessibility (notes of 23.11)', () => {
 })
 
 describe('the display choices (the notes of 17.12)', () => {
-  it('a larger text and colours for colour blindness are kept, and the app reopens with them', async () => {
+  it('a larger text and colours for colour blindness apply instantly to previously mounted styles and persist without reload', async () => {
     const tree = await render(<AccessibilityScreen />)
     const press = (testID: string) => act(async () => tree.root.find((node) => node.props.testID === testID && typeof node.props.onPress === 'function').props.onPress())
+    const sample = () => tree.root.findAllByType(Text).find(n => n.props.children === t('a11yTextSize'))!
+    const size = () => StyleSheet.flatten(sample().props.style).fontSize
+    expect(size()).toBe(15)
     await press('text-scale-1.3')
+    expect(size()).toBe(19.5)
     await press('color-mode-RED_GREEN')
-    await press('a11y-apply')
+    expect(StyleSheet.flatten(tree.root.findByProps({ testID: 'accessibility-page' }).props.style).backgroundColor).toBe('#eff7ff')
     expect(JSON.parse((await AsyncStorage.getItem('@malinvosky/display'))!)).toEqual({ textScale: 1.3, colorMode: 'RED_GREEN' })
-    expect(Updates.reloadAsync).toHaveBeenCalledTimes(1)
+    expect(Updates.reloadAsync).not.toHaveBeenCalled()
+    await act(async () => applyDisplaySettings(DEFAULT_DISPLAY))
+    expect(size()).toBe(15)
   })
 })
 
@@ -78,6 +85,7 @@ it.each([
   const tree = await render(header())
   expect(tree.root.findAllByProps({ accessibilityLabel: 'MyJewel' }).length).toBeGreaterThan(0)
   expect(tree.root.findAllByType(Image)).toHaveLength(1)
+  expect([107, 153]).toContain(tree.root.findAllByType(Image)[0].props.style.width)
 })
 
 describe('help on the way (notes of 23.11)', () => {

@@ -25,6 +25,7 @@ import {
   spotWidthMm,
   stonePayload,
   stonesFromParameters,
+  stonesOverlapping,
   withDraggedPlacement,
   withHead,
   withStoneCode,
@@ -135,7 +136,9 @@ export function dropStone(itemType: StudioItemType, piece: StudioPiece, stone: {
 /** The centre setting already chosen takes its stone. */
 export function fillCentre(itemType: StudioItemType, piece: StudioPiece, stoneCode: string): Outcome {
   if (!emptyCentre(piece)) return { refused: 'trayDragHint' }
-  return { piece: { ...piece, stones: addStone(itemType, [], stoneCode) }, selected: { kind: 'stone', index: 0 } }
+  const { placement, ...setting } = piece.setting
+  const stones = addStone(itemType, [], stoneCode).map(s => placement ? { ...s, placement } : s)
+  return { piece: { ...piece, setting, stones }, selected: { kind: 'stone', index: 0 } }
 }
 
 /** Whether the `index`th stone's setting is the piece's centre one (else it is the stone's own). */
@@ -173,7 +176,7 @@ export function withoutCentreHead(itemType: StudioItemType, piece: StudioPiece):
   if (itemType === 'RING' || piece.stones.length === 0) {
     // Its stone stays where it stood, at the top unless it was moved.
     const stones = piece.stones.map((s, i) => (i === 0 && s.placement.angleDeg == null ? { ...s, placement: { ...s.placement, angleDeg: RING_TOP_DEG } } : s))
-    return { piece: { ...piece, stones, setting: { ...piece.setting, headCode: itemType === 'RING' ? 'NONE' : '' } }, selected: null }
+    return { piece: { ...piece, stones, setting: { ...piece.setting, placement: undefined, headCode: itemType === 'RING' ? 'NONE' : '' } }, selected: null }
   }
   return deleteItem(itemType, piece, { kind: 'stone', index: 0 })
 }
@@ -226,7 +229,7 @@ export function deleteItem(itemType: StudioItemType, piece: StudioPiece, item: I
 }
 
 /** Where a copy of an earring's stone goes round the centre without touching another, or null. */
-function earringCopyPlace(stones: StudioStone[], index: number, parameters: Parameters): StudioPlacement | null {
+function earringCopyPlace(stones: StudioStone[], index: number, parameters: Parameters, moving = false): StudioPlacement | null {
   const own = { ...(parameters ?? {}), stones: stones.map(stonePayload) }
   const source = stones[index]
   const spots = stones.map((stone, i) => {
@@ -244,10 +247,45 @@ function earringCopyPlace(stones: StudioStone[], index: number, parameters: Para
       const place = { angleDeg, offsetMm: Math.round(r * 10) / 10 }
       const { xMm, yMm } = earringXY(place)
       if (inEar(own, yMm)) continue
-      if (spots.every((s) => Math.hypot(s.xMm - xMm, s.yMm - yMm) >= (s.width + width) / 2 + MIN_STONE_GAP_MM)) return { ...place, rotationDeg: source.placement.rotationDeg }
+      if (spots.every((s, i) => (moving && i === index) || Math.hypot(s.xMm - xMm, s.yMm - yMm) >= (s.width + width) / 2 + MIN_STONE_GAP_MM)) return { ...place, rotationDeg: source.placement.rotationDeg }
     }
   }
   return null
+}
+
+/** Keep the existing seats and snap only the item being placed to the nearest free seat. */
+function fitStone(type: StudioItemType, piece: StudioPiece, index: number, parameters: Parameters, radius: number): StudioPiece {
+  const { stones } = piece
+  const at = stones[index]?.placement
+  if (!at || at.angleDeg == null || !stonesOverlapping(type, stones, parameters, radius)) return piece
+  const target = type === 'EARRINGS'
+    ? earringCopyPlace(stones, index, parameters, true)
+    : { angleDeg: freeAngleDeg(type, stones, parameters, radius, at.angleDeg, at.offsetMm, 0, index), offsetMm: at.offsetMm }
+  if (target?.angleDeg == null) return piece // normal conflict message if full
+  const placement = { ...at, angleDeg: target.angleDeg, offsetMm: target.offsetMm }
+  return { ...piece, stones: stones.map((s, i) => i === index ? { ...s, placement } : s) }
+}
+
+/** The side setting tool adds a seat even when released directly on an existing one. */
+export function placeSideHead(type: StudioItemType, piece: StudioPiece, stone: { stoneCode: string; headCode: string }, drop: Dropped, parameters: Parameters, radius: number): Outcome {
+  const result = dropStone(type, piece, stone, { angleDeg: drop.angleDeg, offsetMm: drop.offsetMm })
+  if ('refused' in result || !result.selected) return result
+  return { ...result, piece: fitStone(type, result.piece, result.selected.index, parameters, radius) }
+}
+
+export function moveItem(type: StudioItemType, piece: StudioPiece, event: ItemRef & { angleDeg: number; offsetMm: number; behindHead?: boolean }, parameters: Parameters, radius: number): StudioPiece {
+  const move = <T extends { placement: StudioPlacement }>(list: T[]) => {
+    const point = list[event.index]?.placement.inline ? { ...event, offsetMm: 0 } : event
+    const moved = withDraggedPlacement(list, event.index, point)
+    if (type !== 'EARRINGS') return moved
+    return moved.map((s, i) => i === event.index ? { ...s, placement: { ...s.placement, manual: true as const } } : s)
+  }
+  if (event.kind === 'element') return { ...piece, elements: move(piece.elements) }
+  if (emptyCentre(piece) && event.index === 0) {
+    const [head] = move([{ placement: piece.setting.placement ?? { angleDeg: null, offsetMm: 0, rotationDeg: 0 } }])
+    return { ...piece, setting: { ...piece.setting, placement: head.placement } }
+  }
+  return fitStone(type, { ...piece, stones: move(piece.stones) }, event.index, parameters, radius)
 }
 
 /** A drop earring over its loop: the part that goes into the ear is not designed (the notes of 17.12). */
@@ -260,6 +298,8 @@ function inEar(parameters: Parameters, yMm: number): boolean {
 /** Whether something the designer placed stands on the part of an earring that goes into the ear. */
 export function onEarPart(itemType: StudioItemType, piece: StudioPiece, parameters: Parameters): boolean {
   if (itemType !== 'EARRINGS') return false
+  if (emptyCentre(piece) && piece.setting.placement?.angleDeg != null &&
+    inEar(parameters, earringXY({ angleDeg: piece.setting.placement.angleDeg, offsetMm: piece.setting.placement.offsetMm }).yMm)) return true
   const placed = [...piece.stones.slice(piece.stones[0]?.placement.manual ? 0 : 1), ...piece.elements].map((item) => item.placement)
   return placed.some((p) => p.angleDeg != null && p.offsetMm > 0 && p.onElement == null && inEar(parameters, earringXY({ angleDeg: p.angleDeg, offsetMm: p.offsetMm }).yMm))
 }
@@ -283,7 +323,7 @@ export function copyItem(itemType: StudioItemType, piece: StudioPiece, item: Ite
     // Round a full piece a copy may lie on another; the designer moves it.
     const angleDeg = freeTurn(from, step, others, allowed) ?? freeTurn(from, step, [from], allowed)
     if (angleDeg == null) return { refused: 'trayNoRoomElements' }
-    const copy: StudioElement = { ...source, placement: { angleDeg, offsetMm, rotationDeg: source.placement.rotationDeg } }
+    const copy: StudioElement = { ...source, placement: { ...(source.placement.inline ? { inline: true as const } : {}), angleDeg, offsetMm, rotationDeg: source.placement.rotationDeg } }
     return { piece: { ...piece, elements: [...piece.elements, copy] }, selected: { kind: 'element', index: piece.elements.length } }
   }
   const source = piece.stones[item.index]
@@ -298,7 +338,7 @@ export function copyItem(itemType: StudioItemType, piece: StudioPiece, item: Ite
     const shown = shownAngleDeg(itemType, 'STONE', item.index, source.placement, parameters)
     const width = spotWidthMm(itemType, { sizeMm: source.sizeMm ?? (hasCentreHead(itemType, parameters) && item.index === 0 ? 5 : 2.5), headCode: copy.headCode })
     const angleDeg = freeAngleDeg(itemType, piece.stones, parameters, radiusMm, shown, source.placement.offsetMm, width)
-    placement = angleDeg == null ? null : { angleDeg, offsetMm: source.placement.offsetMm, rotationDeg: source.placement.rotationDeg }
+    placement = angleDeg == null ? null : { ...(source.placement.inline ? { inline: true as const } : {}), angleDeg, offsetMm: source.placement.offsetMm, rotationDeg: source.placement.rotationDeg }
   }
   if (!placement) return { refused: 'trayNoRoom' }
   return { piece: { ...piece, stones: [...piece.stones, { ...copy, placement }] }, selected: { kind: 'stone', index: piece.stones.length } }

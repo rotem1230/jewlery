@@ -1,4 +1,5 @@
-import { Controller, Get } from '@nestjs/common';
+import { PREVIEW_RENDER_VERSION } from '../designs/design-preview.service';
+import { Controller, Get, Header } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
   HealthCheck,
@@ -20,6 +21,7 @@ export class HealthController {
 
   @Public()
   @Get()
+  @Header('X-MyJewel-Preview-Version', String(PREVIEW_RENDER_VERSION))
   @HealthCheck()
   check() {
     return this.health.check([

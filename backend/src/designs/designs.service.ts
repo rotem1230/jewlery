@@ -16,6 +16,7 @@ import {
   User,
   UserRole,
 } from '@prisma/client';
+import { pictureOptions, recordPictureChoice } from '../atelier/design-pictures';
 import { AuditService } from '../audit/audit.service';
 import { toJsonValue } from '../audit/json.util';
 import { AppConfigService } from '../cms/app-config.service';
@@ -327,6 +328,7 @@ export class DesignsService {
       thumbnailUrl: this.access.urlFor(rest.thumbnailUploadId),
       previewUrl: this.access.urlFor(rest.previewUploadId),
       inspirationUrl: await this.inspirationUrl(design),
+      ...(user.id === design.ownerUserId ? await pictureOptions(this.prisma, this.access, design) : {}),
       quoteCount: _count.quotes,
       completedBy: this.completedBy(completedBy),
       versions,
@@ -377,7 +379,7 @@ export class DesignsService {
     }
 
     // Conditional on the version the client edited, so two concurrent saves cannot both win.
-    const claimed = await this.prisma.design.updateMany({
+    const update: Prisma.DesignUpdateManyArgs = {
       where: { id, version: dto.version, deletedAt: null },
       data: {
         title: dto.title,
@@ -388,6 +390,15 @@ export class DesignsService {
         parameters: dto.parameters !== undefined ? (dto.parameters as Prisma.InputJsonValue) : undefined,
         version: { increment: 1 },
       },
+    };
+    const picture = dto.jewelerVisualizationId;
+    const claimed = picture === undefined ? await this.prisma.design.updateMany(update) : await this.prisma.$transaction(async tx => {
+      if (user.id !== design.ownerUserId) throw new ForbiddenException();
+      const result = await tx.design.updateMany(update);
+      if (result.count === 1 && !(await recordPictureChoice(tx, design, picture, dto.version + 1))) {
+        throw new BadRequestException({ success: false, code: 'PICTURE_UNAVAILABLE', message: 'This visualization is unavailable' });
+      }
+      return result;
     });
     if (claimed.count !== 1) {
       const current = await this.prisma.design.findUnique({ where: { id }, select: { version: true } });

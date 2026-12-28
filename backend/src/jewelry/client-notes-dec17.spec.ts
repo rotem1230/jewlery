@@ -191,10 +191,10 @@ describe('chains of balls', () => {
       const model = build('NECKLACE', chain({ spacingMm, bead: { headCode: 'BEZEL', stoneCode: 'RUBY', cutCode: 'ROUND', sizeMm: 2 } }, style));
       return model.parts.filter((part) => part.material === 'stone').reduce((n, part) => n + part.mesh.indices.length, 0);
     };
-    // A 420 mm chain at 5 mm has 84 stones, versus 42 at 10 mm.
+    // 84 versus 42 seats, one of each now occupied by the clasp.
     const fewer = row(10);
     expect(fewer).toBeGreaterThan(0);
-    expect(row(5)).toBe(fewer * 2);
+    expect(row(5) * 41).toBe(fewer * 83);
   });
 
   it('the balls give way to elements, or to stones in settings, at the chosen spacing', () => {

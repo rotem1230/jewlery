@@ -61,6 +61,7 @@ export function updateDesign(
     description?: string
     parameters?: Record<string, unknown>
     jewelerNotes?: string
+    jewelerVisualizationId?: string | null
     /** Atelier region filter (PRD 5.5); the server checks the id. */
     preferredRegionId?: string
   },

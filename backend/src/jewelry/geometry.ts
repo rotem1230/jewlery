@@ -34,6 +34,7 @@ import {
   PRONG_COUNTS,
   headHasProngs,
   MAX_ROTATION_DEG,
+  MIN_STONE_GAP_MM,
   RING_TOP_DEG,
   STONES,
   stoneBuildLimit,
@@ -93,6 +94,7 @@ export interface ItemPlacement {
    */
   behindHead?: boolean;
   /** New earring faces follow the finger. Older designs may store an ignored angle. */
+  inline?: boolean;
   manual?: boolean;
 }
 
@@ -175,6 +177,7 @@ export interface JewelrySpec {
   earrings: { style: 'stud' | 'drop' };
   /** The centre stone's head, or null (no centre head). */
   setting: SettingCode | null;
+  emptySeat?: ItemPlacement;
   /** Prongs of a prong head (older 6-prong designs keep their six). */
   prongs: number;
   band: BandSpec | null;
@@ -345,9 +348,10 @@ function readPlacement(placement: unknown, fallbackIndex: number): ItemPlacement
   const offsetMm = clamp(finite(p?.offsetMm) ?? 0, -50, 50);
   const rotationDeg = clamp(finite(p?.rotationDeg) ?? 0, -MAX_ROTATION_DEG, MAX_ROTATION_DEG);
   const behindHead = p?.behindHead === true;
-  if (deg != null) return { angle: deg * DEG, offsetMm, rotationDeg, placed: true, automatic: false, behindHead, ...(p?.manual === true ? { manual: true } : {}) };
+  const inline = p?.inline === true ? { inline: true } : {};
+  if (deg != null) return { ...inline, angle: deg * DEG, offsetMm, rotationDeg, placed: true, automatic: false, behindHead, ...(p?.manual === true ? { manual: true } : {}) };
   const automatic = finite(p?.x) == null || finite(p?.y) == null;
-  return { angle: placementAngle(placement, fallbackIndex), offsetMm, rotationDeg, placed: false, automatic, behindHead };
+  return { ...inline, angle: placementAngle(placement, fallbackIndex), offsetMm, rotationDeg, placed: false, automatic, behindHead };
 }
 
 function upper(value: unknown): string {
@@ -599,6 +603,7 @@ export function specFromParameters(itemType: string, parameters: unknown, lookup
     },
     earrings: { style },
     setting: head,
+    ...(head && !stones.length && setting?.placement ? { emptySeat: readPlacement(setting.placement, 0) } : {}),
     prongs,
     band,
     stones,
@@ -638,7 +643,7 @@ const EARRING_APART_MM = 11;
 
 /** Where a ring's head stands: where the user put the centre stone, else the top. */
 function headAngleOf(spec: JewelrySpec): number {
-  const main = spec.stones[0];
+  const main = spec.stones[0] ?? spec.emptySeat;
   return spec.setting && main?.placed ? main.angle : RING_TOP_DEG * DEG;
 }
 
@@ -925,7 +930,33 @@ function dirToWorld(f: Frame, d: Vec3): Vec3 {
 // Mesh builder
 // ---------------------------------------------------------------------------------------------
 
+type ChainOpening = {
+  at: Vec3;
+  tangent: Vec3;
+  half: number;
+  // Edges of the insert and closest surviving link on each side.
+  edges: [number, number];
+  ends: [Vec3 | null, Vec3 | null];
+};
+
 class MeshBuilder {
+  openings: ChainOpening[] = [];
+
+  /** Decide before building a link, so even long paperclips and beads remain whole. */
+  chainLink(p: Vec3, reach: number, track = true): boolean {
+    for (const gap of this.openings) {
+      const d = sub(p, gap.at);
+      if (dot(d, d) < (gap.half + reach) ** 2) return false;
+    }
+    if (track) for (const gap of this.openings) {
+      const d = sub(p, gap.at);
+      const side = dot(d, gap.tangent) < 0 ? 0 : 1;
+      const end = gap.ends[side];
+      if (!end || Math.hypot(...d) < Math.hypot(...sub(end, gap.at))) gap.ends[side] = p;
+    }
+    return true;
+  }
+
   positions: number[] = [];
   normals: number[] = [];
   indices: number[] = [];
@@ -3036,13 +3067,14 @@ export function ringLayout(spec: JewelrySpec): RingLayout {
   const shape: CutCode = centre?.shape ?? 'ROUND';
   // Along the band is the stone's own x turned by its rotation.
   const headHalfMm = headAngle == null ? 0 : girdleHalfAlong(shape, centreSize, centre?.rotationDeg ?? 0);
-  const stoneClearance = headAngle == null ? 0 : (centreSize / 2 + 1) / ro;
+  // Adjacent heads can meet. Reserve space between the girdles, not an extra mm of air.
+  const stoneClearance = headAngle == null ? 0 : (headHalfMm + MIN_STONE_GAP_MM) / ro;
   // Stones in heads of their own first (a stone in a head is as big as a centre stone by default).
   const seats = accents.map((stone) => {
     if (!stone.headCode) return null;
     const size = stoneSize(stone, CENTER_STONE_MM);
     const halfMm = girdleHalfAlong(stone.shape, size, stone.rotationDeg);
-    const angle = awayFromHead(stone.angle, headAngle, headAngle == null ? 0 : (headHalfMm + 1 + halfMm) / ro);
+    const angle = awayFromHead(stone.angle, headAngle, headAngle == null ? 0 : (headHalfMm + MIN_STONE_GAP_MM + halfMm) / ro);
     return { stone, size, angle, head: stone.headCode, halfMm };
   });
   const heads = seats.filter((seat) => seat != null);
@@ -3056,7 +3088,7 @@ export function ringLayout(spec: JewelrySpec): RingLayout {
       const seat = seats[i];
       if (seat) return seat;
       const size = stoneSize(stone, clamp(Math.min(w * 0.7, t * 1.3), 1.0, 2.6));
-      const angle = offHeads(awayFromHead(stone.angle, headAngle, stoneClearance + size / 2 / ro), (half) => half + 1 + size / 2);
+      const angle = offHeads(awayFromHead(stone.angle, headAngle, stoneClearance + size / 2 / ro), (half) => half + MIN_STONE_GAP_MM + size / 2);
       return { stone, size, angle, head: null, halfMm: size / 2 };
     }),
     elements: spec.elements.map((element) => {
@@ -3225,7 +3257,7 @@ function headOnBand(
   const frame = frameFromUp(scale(radial, ro + seat), radial, [0, 0, 1]);
   const baseDepth = seat + 0.25;
   if (stone) setStone(set, set.metal, frame, stone, size, code, prongs, baseDepth, onBand);
-  else setHead(set, set.metal, frame, shape, size, code, prongs, baseDepth, onBand);
+  else setHead(set, set.metal, turnFrame(frame, spec.emptySeat?.rotationDeg ?? 0), shape, size, code, prongs, baseDepth, onBand);
 }
 
 function buildRing(spec: JewelrySpec, set: PartSet): void {
@@ -3264,8 +3296,7 @@ function buildRing(spec: JewelrySpec, set: PartSet): void {
     // Chosen before its stone: the head alone, shown where the stone will sit.
     const onBand = { halfWidth: ringHalfWidthMm(spec), gapHalf: splitGapHalfMm(spec), radiusMm: ro };
     const drawHead = () => headOnBand(spec, set, headAngle, centre, centre?.shape ?? 'ROUND', centreSize, head, spec.prongs, onBand);
-    if (centre) set.stoneOf(0, drawHead);
-    else drawHead();
+    set.stoneOf(0, drawHead);
   }
 
   layout.accents.forEach(({ stone, size, angle: a, head: own }) => set.stoneOf(spec.stones.indexOf(stone), () => {
@@ -3423,6 +3454,7 @@ function todaysChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: n
   points.forEach((p, i) => {
     const { tangent, inPlane } = alongClosed(points, i);
     // Each link a quarter turn from the last, so they interlock.
+    if (!metal.chainLink(p, linkLength * 0.4)) return;
     const side: Vec3 = i % 2 === 0 ? inPlane : [0, 0, 1];
     const a = (linkLength - wire) / 2;
     const b = (width - wire) / 2;
@@ -3492,6 +3524,7 @@ function linkChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: num
     const side = norm(add(scale(inPlane, Math.cos(theta)), scale([0, 0, 1], sign * Math.sin(theta))));
     const normal = norm(cross(tangent, side));
     const long = plan.longEvery && i % plan.longEvery === 0 ? 2 : 1;
+    if (!metal.chainLink(p, length * long * 0.4)) return;
     const a = (length * long) / 2 - wireIn / 2;
     const b = outer - wireIn / 2;
     const path: Vec3[] = [];
@@ -3545,6 +3578,21 @@ function ovalLoop(mesh: MeshBuilder, path: Vec3[], normal: Vec3, across: number,
  * every `turnWidths` widths: as wide and as thick as chosen. Too fine to be drawn within today's
  * weight: the cord it looks like.
  */
+function openChainTube(metal: MeshBuilder, centres: Vec3[], path: Vec3[], radius: number, radial: number): void {
+  const keep = centres.map((p) => metal.chainLink(p, 0));
+  const firstGap = keep.indexOf(false);
+  if (firstGap < 0) return tube(metal, path, radius, radial, true);
+  let run: Vec3[] = [];
+  for (let k = 1; k <= path.length; k++) {
+    const i = (firstGap + k) % path.length;
+    if (keep[i]) run.push(path[i]);
+    else if (run.length) {
+      tube(metal, run, radius, radial, false);
+      run = [];
+    }
+  }
+}
+
 function strandChain(
   metal: MeshBuilder,
   curve: (u: number) => Vec3,
@@ -3572,7 +3620,7 @@ function strandChain(
       const a = (i / perTurn) * Math.PI * 2 + (s * Math.PI * 2) / count;
       return add(p, add(scale(inPlane, Math.cos(a) * across), scale([0, 0, 1], Math.sin(a) * up)));
     });
-    tube(metal, path, strand / 2, radial, true);
+    openChainTube(metal, points, path, strand / 2, radial);
   }
   return points;
 }
@@ -3585,6 +3633,7 @@ function cordChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: num
   const { points } = resampleClosed(curve, Math.max(48, Math.round(lengthMm / 0.6)));
   const e = 2 / squareness;
   const rings = points.map((p, i) => {
+    if (!metal.chainLink(p, 0)) return null;
     const { inPlane } = alongClosed(points, i);
     const ring: number[] = [];
     for (let k = 0; k < radial; k++) {
@@ -3600,6 +3649,16 @@ function cordChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: num
   for (let i = 0; i < rings.length; i++) {
     const a = rings[i];
     const b = rings[(i + 1) % rings.length];
+    if (!a || !b) {
+      // Cap the two cut faces so the cord remains a solid for weight and STL export.
+      const edge = a ?? b;
+      if (edge) {
+        const k = a ? i : (i + 1) % rings.length;
+        const vertices = edge.map(v => metal.positions.slice(v * 3, v * 3 + 3) as Vec3);
+        metal.flatPolygon(vertices, scale(alongClosed(points, k).tangent, a ? 1 : -1));
+      }
+      continue;
+    }
     for (let k = 0; k < radial; k++) {
       const k2 = (k + 1) % radial;
       metal.quad(a[k], b[k], b[k2], a[k2]);
@@ -3618,10 +3677,10 @@ function ballChain(metal: MeshBuilder, curve: (u: number) => Vec3, lengthMm: num
   if (!segments) return null;
   points.forEach((p, i) => {
     const { tangent, inPlane } = alongClosed(points, i);
-    ellipsoid(metal, p, [tangent, inPlane, [0, 0, 1]], [w / 2, w / 2, t / 2], segments);
+    if (metal.chainLink(p, w / 2, false)) ellipsoid(metal, p, [tangent, inPlane, [0, 0, 1]], [w / 2, w / 2, t / 2], segments);
   });
   const { points: wirePath } = resampleClosed(curve, points.length * 2);
-  tube(metal, wirePath, Math.max(0.15, Math.min(w, t) * 0.12), 4, true);
+  openChainTube(metal, wirePath, wirePath, Math.max(0.15, Math.min(w, t) * 0.12), 4);
   return points;
 }
 
@@ -3728,57 +3787,62 @@ function chainClasp(metal: MeshBuilder, code: string | null, top: Vec3): void {
  * its thread), a locking back (a dome and its barrel), a wide comfort disc, a flat back, a gold back
  * set in silicone, an omega clip, or a bullet clutch. None when none is chosen.
  */
-function studBack(metal: MeshBuilder, code: string | null, base: Vec3): void {
+function studBack(set: PartSet, code: string | null, base: Vec3): void {
+  const metal = set.metal;
   const at = (z: number) => add(base, [0, 0, z]);
   const x: Vec3 = [1, 0, 0];
   const y: Vec3 = [0, 1, 0];
+  const z: Vec3 = [0, 0, 1];
+  // Hollow, radiused sections around the 0.9 mm post. Heights are measured from the face.
+  const shell = (profile: P2[]) => revolve(metal, profile, 32, 'Z', base, true);
   if (code === 'LA_POUSETTE') {
-    torus(metal, at(-7.6), x, y, 3.6, 0.4, 28);
-    disc(metal, at(-7.6), x, y, 3.6);
-    tube(metal, [at(-7.7), at(-9.6)], 1.1, 12, false);
-    return;
-  }
-  if (code === 'COMFORT_DISC') {
-    torus(metal, at(-7.8), x, y, 5.4, 0.45, 36);
-    disc(metal, at(-7.8), x, y, 5.4, 32);
-    torus(metal, at(-8.5), x, y, 0.9, 0.35, 16);
-    return;
-  }
-  if (code === 'FLAT_BACK') {
-    torus(metal, at(-9.6), x, y, 2, 0.35, 20);
-    disc(metal, at(-9.6), x, y, 2, 20);
-    return;
-  }
-  if (code === 'SILICONE_GOLD') {
-    // The gold barrel inside its silicone bell: the gold only is drawn.
-    tube(metal, [at(-7.5), at(-9.3)], 1.3, 12, false);
-    torus(metal, at(-7.5), x, y, 2.6, 0.4, 24);
-    return;
-  }
-  if (code === 'OMEGA_BACK') {
-    // The omega clip folded down behind the ear: a loop round the post, open at the bottom.
+    shell([[0.48,-7.25],[2.4,-7.25],[2.85,-7.5],[2.85,-8.2],[2.55,-8.6],[1.45,-9.2],[0.95,-9.3],[0.48,-9.3]]);
+    torus(metal, at(-8.1), x, y, 2.82, 0.13, 32);
+    for (const side of [-1, 1]) ellipsoid(metal, add(at(-7.9), [side*2.9,0,0]), [x,y,z], [0.65,1.2,0.38], 12);
+  } else if (code === 'COMFORT_DISC') {
+    shell([[0.48,-7.3],[4.35,-7.3],[4.55,-7.46],[4.55,-7.62],[4.4,-7.79],[1.4,-7.85],[1,-8.85],[0.48,-8.85]]);
+    torus(metal, at(-7.52), x, y, 4.5, 0.2, 40);
+    torus(metal, at(-8.86), x, y, 0.77, 0.24, 18);
+  } else if (code === 'FLAT_BACK') {
+    shell([[0.45,-9.1],[1.7,-9.1],[1.92,-9.28],[1.92,-9.68],[1.7,-9.85],[0.01,-9.85],[0.01,-9.45],[0.45,-9.45]]);
+  } else if (code === 'SILICONE_GOLD') {
+    shell([[0.48,-7.35],[1.7,-7.35],[2.03,-7.6],[1.75,-7.92],[1.16,-8.13],[1.08,-9.7],[0.48,-9.7]]);
+    torus(metal, at(-9.35), x, y, 1.08, 0.16, 20);
+    // A separate translucent shell, excluded from gold weight.
+    revolve(set.stone('CRYSTAL', false, 'SILICONE'), [[1.8,-7.19],[2.42,-7.2],[2.75,-7.62],[2.72,-8.6],
+      [2.42,-9.43],[1.83,-9.98],[1.1,-10.02],[1.08,-8.23],[2.06,-7.6]], 28, 'Z', base, true);
+  } else if (code === 'OMEGA_BACK') {
     const loop: Vec3[] = [];
-    for (let i = 0; i <= 20; i++) {
-      const a = -Math.PI / 2 + 0.5 + (i / 20) * (Math.PI * 2 - 1);
-      loop.push(add(at(-8.4), [Math.cos(a) * 6.5, Math.sin(a) * 6.5, 0]));
+    for (let i = 0; i <= 40; i++) {
+      const a = -Math.PI/2 + 0.16 + (i/40) * (Math.PI*2 - 0.32);
+      const width = 5.85 * (0.87 + 0.23 * Math.sin(a));
+      loop.push(add(at(-8.6), [Math.cos(a)*width, 6.9*Math.sin(a), 0.55*Math.sin(a)]));
     }
-    tube(metal, loop, 0.6, 8, false);
-    torus(metal, at(-8.4), x, y, 1.2, 0.4, 16);
-    return;
-  }
-  if (code === 'BULLET_CLUTCH') {
-    torus(metal, at(-7.5), x, y, 2.6, 0.45, 24);
-    disc(metal, at(-7.5), x, y, 2.6);
-    tube(metal, [at(-7.6), at(-10.2)], 1.5, 12, false);
-    return;
-  }
-  if (code === 'BUTTERFLY') {
-    box(metal, { origin: add(base, [0, 0, -9]), x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1] }, [0, 0, 0], [3, 1.9, 0.2]);
-    torus(metal, add(base, [0, 0, -8.6]), [1, 0, 0], [0, 1, 0], 0.85, 0.3, 16);
-    [-1, 1].forEach((s) => torus(metal, add(base, [s * 1.7, 0, -8.1]), [1, 0, 0], [0, 0, 1], 0.75, 0.3, 16));
+    tube(metal, loop, 0.49, 10, false);
+    const hinge = add(at(-9.12), [0,-6.8,0]);
+    tube(metal, [add(hinge,[-1.55,0,0]),add(hinge,[1.55,0,0])], 0.8, 12, false);
+    tube(metal, [hinge, add(at(-8.4), [0,-2,0]), at(-8.4)], 0.47, 10, false);
+    torus(metal, at(-8.4), x, y, 0.91, 0.39, 18);
+  } else if (code === 'BULLET_CLUTCH') {
+    shell([[0.48,-7.2],[2.21,-7.2],[2.5,-7.38],[2.5,-7.6],[2.28,-7.75],[1.47,-7.75],
+      [1.45,-9.35],[1.29,-9.85],[0.92,-10.22],[0.48,-10.25]]);
+    torus(metal, at(-8.1), x, y, 1.45, 0.12, 20);
+  } else if (code === 'BUTTERFLY') {
+    shell([[0.48,-7.24],[1.55,-7.24],[1.8,-7.42],[1.65,-7.7],[0.87,-7.88],[0.75,-9.28],[0.48,-9.28]]);
+    for (const s of [-1, 1]) {
+      // Each sprung wing curls back toward the post, leaving an open loop.
+      const path = [[1.1,-7.5],[2.34,-7.5],[2.94,-7.95],[3.04,-8.85],[2.63,-9.58],
+        [1.87,-9.86],[1.15,-9.66],[0.87,-9.09],[1.12,-8.54],[1.55,-8.42]];
+      ovalLoop(metal, path.map(([dx,h]) => add(at(h), [s*dx,0,0])), y, 0.36, 1.9, 10);
+    }
   } else if (code === 'SCREW_BACK') {
-    torus(metal, add(base, [0, 0, -7.6]), [1, 0, 0], [0, 1, 0], 2, 0.45, 24);
-    for (let i = 0; i < 4; i++) torus(metal, add(base, [0, 0, -8.2 - i * 0.45]), [1, 0, 0], [0, 1, 0], 0.8, 0.3, 16);
+    shell([[0.5,-7.19],[2.32,-7.19],[2.61,-7.46],[2.34,-7.79],[1.62,-8],[1.14,-8.66],[0.94,-9.9],[0.5,-9.9]]);
+    const helix = Array.from({ length: 81 }, (_, i) => {
+      const a = i * Math.PI / 10;
+      const radius = 1.18 - i * 0.0025;
+      return add(at(-8.54 - i*0.017), [radius*Math.cos(a),radius*Math.sin(a),0]);
+    });
+    tube(metal, helix, 0.12, 6, false);
   }
 }
 
@@ -3802,8 +3866,8 @@ function stoneStation(set: PartSet, stone: StoneSpec, centre: Vec3, size: number
  * A head chosen before its stone (the client's notes of 7.12, note 5): the head alone, where a
  * round stone of `size` will sit, as `stoneStation` would draw it.
  */
-function headStation(set: PartSet, centre: Vec3, size: number, head: string, prongs: number, from?: Vec3): void {
-  const frame = frameFromUp(centre, [0, 0, 1], [0, 1, 0]);
+function headStation(set: PartSet, centre: Vec3, size: number, head: string, prongs: number, from?: Vec3, rotation = 0): void {
+  const frame = turnFrame(frameFromUp(centre, [0, 0, 1], [0, 1, 0]), rotation);
   setHead(set, set.metal, frame, 'ROUND', size, head, prongs, stationDepth('ROUND', size));
   if (from) loopArm(set.metal, centre, from, size, head, stationDepth('ROUND', size));
 }
@@ -3940,6 +4004,7 @@ function beadedChain(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3
   const { points } = resampleClosed(curve, Math.max(3, Math.floor(lengthMm / spacing)));
   points.forEach((p, i) => {
     const { tangent, inPlane } = alongClosed(points, i);
+    if (!set.metal.chainLink(p, size / 2, false)) return;
     if (bead?.stone) {
       stoneStation(set, bead.stone, add(p, [0, 0, 0.3]), size, bead.headCode ?? 'BEZEL', 4);
     } else if (bead?.element) {
@@ -3951,17 +4016,101 @@ function beadedChain(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3
   });
 }
 
-function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3, lengthMm: number, bottom: Vec3, top: Vec3, centre: Vec3): void {
-  if (spec.chain.bead || spec.chain.spacingMm != null) beadedChain(spec, set, curve, lengthMm);
-  else if (chain(set.metal, curve, lengthMm, spec.chain).asCord) set.chainAsCordMm = lengthMm;
-  chainClasp(set.metal, spec.clasp, top);
-  set.polishedTriangles = set.metal.indices.length / 3;
+/** Fit each clasp along the local chain tangent. Its eye and latch connect to different ends. */
+function mountClasp(metal: MeshBuilder, code: string | null, gap: ChainOpening): void {
+  const horizontal = code === 'BOX_SAFETY' || code === 'TOGGLE';
+  const temp = new MeshBuilder();
+  const middle = code === 'BOX_SAFETY' ? 1.6 : code === 'TOGGLE' || code === 'FISHHOOK' ? 4.6 :
+    code === 'LOBSTER' ? 5.7 : code === 'OVAL_TRIGGER' ? 6.2 : 2.2;
+  chainClasp(temp, code, [0, -middle, 0]);
+  const x = gap.tangent;
+  const y: Vec3 = [-x[1], x[0], 0];
+  const orient = (p: number[], i: number): Vec3 => add(
+    add(scale(x, horizontal ? p[i] : p[i + 1]), scale(y, horizontal ? p[i + 1] : -p[i])), [0, 0, p[i + 2]],
+  );
+  const start = metal.positions.length / 3;
+  for (let i = 0; i < temp.positions.length; i += 3) {
+    metal.vertex(add(gap.at, orient(temp.positions, i)), orient(temp.normals, i));
+  }
+  for (const index of temp.indices) metal.indices.push(start + index);
+}
 
-  // A ray against the exact ellipse. A 360-sample lookup merged adjacent positions
-  // when a long chain was filled with small stones at sub-degree intervals.
+function joinOpening(metal: MeshBuilder, gap: ChainOpening): void {
+  gap.ends.forEach((end, i) => {
+    if (!end) return;
+    const dir = scale(gap.tangent, i ? 1 : -1);
+    const edge = add(gap.at, scale(dir, gap.edges[i]));
+    const across: Vec3 = [-dir[1], dir[0], 0];
+    const span = sub(end, edge);
+    const half = Math.hypot(...span) / 2;
+    if (half < 0.1) return;
+    const axis = norm(span);
+    ovalWire(metal, add(edge, scale(span, 0.5)), axis, across, half + 0.16, Math.min(0.8, half * 0.8), 0.26);
+  });
+}
+
+function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3, lengthMm: number, bottom: Vec3, top: Vec3, centre: Vec3): void {
   const pointAt = (angle: number): Vec3 =>
     add(centre, scale([Math.cos(angle), Math.sin(angle), 0], chainRadiusAt(spec, angle)));
   const [main, ...others] = spec.stones;
+  const inserts = new Map<ItemPlacement, Frame>();
+  const openings = set.metal.openings;
+  const opening = (at: Vec3, half: number): ChainOpening => {
+    const angle = Math.atan2(at[1], at[0]);
+    const tangent = norm(sub(pointAt(angle + 0.001), pointAt(angle - 0.001)));
+    return { at, tangent, half, edges: [half, half], ends: [null, null] };
+  };
+  const clear = (at: Vec3, half: number) => openings.every(g => Math.hypot(...sub(at, g.at)) >= g.half + half + 0.5);
+  const insert = (item: (ItemPlacement & { shape: CutCode }) | ElementSpec, at: Vec3, size: number) => {
+    if (!item.inline) return;
+    const half = size / 2 + ('shape' in item ? wallOf(size) : 0);
+    const gap = opening(at, half);
+    const x = gap.tangent;
+    const frame: Frame = { origin: at, x, y: [-x[1], x[0], 0], z: [0, 0, 1] };
+    if ('shape' in item) {
+      const extent = girdleHalfAlong(item.shape, size, item.rotationDeg) + wallOf(size) / 2;
+      gap.edges = [extent, extent];
+    } else {
+      const edge = elementEdge(item, size, frame);
+      if (edge) gap.edges = [edge(scale(x, -1)), edge(x)];
+    }
+    gap.half = Math.max(half, ...gap.edges) + 0.65;
+    openings.push(gap);
+    inserts.set(item, frame);
+  };
+  const necklace = spec.itemType === 'NECKLACE';
+  const centreSeat = main ?? (spec.emptySeat ? { ...spec.emptySeat, shape: 'ROUND' as const } : null);
+  if (centreSeat) insert(centreSeat, centreSeat.placed ? pointAt(centreSeat.angle) : bottom, stoneSize(main, necklace ? 6 : 5));
+  others.forEach(stone => insert(stone, pointAt(stone.angle), stoneSize(stone, 3)));
+  const elements = spec.elements.filter(standsAlone);
+  let slot = 0;
+  const seats = elements.map((element, i) => {
+    const first = !main && !spec.setting && i === 0;
+    const at = first && !element.placed ? bottom : pointAt(!first && element.automatic
+      ? chainAutoAngleDeg(necklace ? 'NECKLACE' : 'BRACELET', ++slot) * DEG : element.angle);
+    const size = elementSize(element, first ? (necklace ? 11 : 8) : (necklace ? 8 : 6.5));
+    insert(element, at, size);
+    return { element, at, size };
+  });
+  const span: Record<string, number> = { BOX_SAFETY: 3.5, FISHHOOK: 3.6, TOGGLE: 3.4, LOBSTER: 5.7, OVAL_TRIGGER: 6.2 };
+  const half = span[spec.clasp ?? ''] ?? 2.2;
+  // If the designer inserts at twelve o'clock, move the clasp to the closest clear section.
+  let claspAt = top;
+  for (let k = 1; k <= 360 && !clear(claspAt, half + 1); k++) {
+    claspAt = pointAt((90 + Math.ceil(k / 2) * (k % 2 ? 1 : -1)) * DEG);
+  }
+  const clasp = opening(claspAt, half);
+  clasp.half += 1;
+  openings.push(clasp);
+  if (spec.chain.bead || spec.chain.spacingMm != null) beadedChain(spec, set, curve, lengthMm);
+  else if (chain(set.metal, curve, lengthMm, spec.chain).asCord) {
+    set.chainAsCordMm = Math.max(0, lengthMm - openings.reduce((sum, g) => sum + g.half * 2, 0));
+  }
+  mountClasp(set.metal, spec.clasp, clasp);
+  openings.forEach(gap => joinOpening(set.metal, gap));
+  set.polishedTriangles = set.metal.indices.length / 3;
+  const setInline = (stone: StoneSpec, size: number, head: string | null, prongs: number) =>
+    setStone(set, set.metal, inserts.get(stone)!, stone, size, head ?? 'BEZEL', prongs, stationDepth(stone.shape, size));
   const hung: Hung[] = [];
   /**
    * Hangs a thing `reach` mm round its middle at `angle`, `outMm` further out than right under the
@@ -3979,10 +4128,15 @@ function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3,
     return item.centre;
   };
   // Elements put on another hang on it, not on the chain.
-  let elements = spec.elements.filter(standsAlone);
   const hang = (element: ElementSpec, p: Vec3, size: number) => {
     const index = spec.elements.indexOf(element);
     set.element(index, () => {
+      const inserted = inserts.get(element);
+      if (inserted) {
+        flatElement(set.metal, inserted, element, size);
+        nestOnFlat(set, spec, index, inserted, size);
+        return;
+      }
       if (element.offsetMm > 0 && element.code !== 'INFINITY') {
         // Hung further out: it faces the viewer upright, in its own place.
         const down = norm(sub(p, centre));
@@ -4001,33 +4155,30 @@ function chainPiece(spec: JewelrySpec, set: PartSet, curve: (u: number) => Vec3,
     // The pendant: its stone, or the head chosen before the stone (then the elements go where
     // they would beside the stone).
     const size = stoneSize(main, spec.itemType === 'NECKLACE' ? 6 : 5);
-    const p = main?.placed ? pointAt(main.angle) : bottom;
+    const p = centreSeat?.placed ? pointAt(centreSeat.angle) : bottom;
     const draw = () => {
-      const at = hangAt(p, main?.offsetMm ?? 0, size / 2 + wallOf(size));
+      if (main?.inline) return setInline(main, size, spec.setting, spec.prongs);
+      if (centreSeat?.inline) {
+        const frame = turnFrame(inserts.get(centreSeat)!, centreSeat.rotationDeg);
+        return setHead(set, set.metal, frame, 'ROUND', size, spec.setting!, spec.prongs, stationDepth('ROUND', size));
+      }
+      const at = hangAt(p, centreSeat?.offsetMm ?? 0, size / 2 + wallOf(size));
       if (main) stoneStation(set, main, at, size, spec.setting, spec.prongs, hangsFrom);
-      else headStation(set, at, size, spec.setting!, spec.prongs, hangsFrom);
+      else headStation(set, at, size, spec.setting!, spec.prongs, hangsFrom, centreSeat?.rotationDeg);
     };
-    if (main) set.stoneOf(0, draw);
-    else draw();
-  } else if (elements.length) {
-    const first = elements[0];
-    hang(first, first.placed ? pointAt(first.angle) : bottom, elementSize(first, spec.itemType === 'NECKLACE' ? 11 : 8));
-    elements = elements.slice(1);
+    set.stoneOf(0, draw);
   }
   others.forEach((stone, i) => {
     const size = stoneSize(stone, 3);
     set.stoneOf(i + 1, () => {
+      if (stone.inline) return setInline(stone, size, stone.headCode ?? null, 4);
       const at = hangAt(pointAt(stone.angle), stone.offsetMm, size / 2 + wallOf(size));
       stoneStation(set, { ...stone }, at, size, stone.headCode ?? 'BEZEL', 4, hangsFrom);
     });
   });
   // The ones not placed hang beside the pendant, one side then the other (the client's notes of
   // 7.12); placed ones, and those an older studio placed (x / y), keep their place.
-  let slot = 0;
-  elements.forEach((element) => {
-    const angle = element.automatic ? chainAutoAngleDeg(spec.itemType === 'NECKLACE' ? 'NECKLACE' : 'BRACELET', ++slot) * DEG : element.angle;
-    hang(element, pointAt(angle), elementSize(element, spec.itemType === 'NECKLACE' ? 8 : 6.5));
-  });
+  seats.forEach(({ element, at, size }) => hang(element, at, size));
 }
 
 /** The chain's half width and half height (mm): a necklace hangs in an oval, a bracelet is a circle. */
@@ -4132,7 +4283,11 @@ export function earringItemOffset(
   if (kind === 'stone') {
     const stone = spec.stones[index];
     if (!stone) return null;
-    if (index === 0) return stone.manual ? place(stone.angle, stone.offsetMm) : null;
+    if (index === 0) {
+      if (stone.manual) return place(stone.angle, stone.offsetMm);
+      const size = stoneSize(stone, 6);
+      return stud ? null : place(270 * DEG, size / 2 + wallOf(size) + LOOP_MM * 1.3);
+    }
     if (stud && index === 1 && !stone.placed) return null;
     return place(stone.angle, earringOrbitMm(stone.offsetMm, reach, stoneSize(stone, 2)));
   }
@@ -4279,9 +4434,9 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: 
   };
   if (spec.earrings.style === 'stud') {
     // Post behind the face, then a stone in its head, a shaped element, or a polished dome.
-    tube(set.metal, [add(base, [0, 0, -0.5]), add(base, [0, 0, -11])], 0.45, 10, false);
-    studBack(set.metal, spec.clasp, base);
-    const first = main ?? (spec.setting ? undefined : element);
+    tube(set.metal, [add(base, [0, 0, -0.5]), add(base, [0, 0, spec.clasp === 'FLAT_BACK' ? -9.45 : -11])], 0.45, 10, false);
+    studBack(set, spec.clasp, base);
+    const first = main ?? (spec.setting ? spec.emptySeat : element);
     const seat = first?.manual ? offset(first, 0) : base;
     if (first?.manual && first.offsetMm > 0) {
       // A solid arm on the back of the face runs to the fixed post.
@@ -4297,7 +4452,7 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: 
       const lift = Math.max(pavilion, size * 0.2) + 0.8;
       const frame = frameFromUp(add(seat, [0, 0, lift]), [0, 0, 1], [0, 1, 0]);
       if (main) set.stoneOf(0, () => setStone(set, set.metal, frame, turned(main), size, spec.setting ?? 'BASKET', spec.prongs, lift + 0.4));
-      else setHead(set, set.metal, frame, shape, size, spec.setting!, spec.prongs, lift + 0.4);
+      else set.stoneOf(0, () => setHead(set, set.metal, turnFrame(frame, first ? turned(first).rotationDeg : 0), shape, size, spec.setting!, spec.prongs, lift + 0.4));
       let reach = size / 2;
       // The second stone rings the centre stone, until the user moves it somewhere else.
       if (second && second.placed) extraStones.unshift(second);
@@ -4352,16 +4507,17 @@ function buildEarring(spec: JewelrySpec, set: PartSet, offsetX: number, mirror: 
     const size = stoneSize(main, 6);
     // Its own loop goes through the ear wire's (the client's notes of 17.12: nothing floats).
     const reach = size / 2 + wallOf(size);
-    const at = main?.manual ? offset(main, 0) : add(base, [0, -(reach + LOOP_MM * 1.3), 0]);
+    const seat = main ?? spec.emptySeat;
+    const at = seat?.manual ? offset(seat, 0) : add(base, [0, -(reach + LOOP_MM * 1.3), 0]);
     const item: Hung = { centre: at, reach };
     hangBy(set.metal, base, item);
-    if (main?.manual && main.offsetMm < reach + LOOP_MM) {
+    if (seat?.manual && seat.offsetMm < reach + LOOP_MM) {
       // The loop lies within the face when a large head is dropped close to the hook.
       tube(set.metal, [base, add(at, [0, 0, -0.5]), add(at, [reach, 0, -0.5])], 0.35, 8, false);
     }
     hung.push(item);
     if (main) set.stoneOf(0, () => stoneStation(set, turned(main), at, size, spec.setting, spec.prongs, base));
-    else headStation(set, at, size, spec.setting!, spec.prongs, base);
+    else set.stoneOf(0, () => headStation(set, at, size, spec.setting!, spec.prongs, base, seat ? turned(seat).rotationDeg : 0));
     y = at[1] - base[1] - reach;
   }
   if (element?.manual) {

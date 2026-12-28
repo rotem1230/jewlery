@@ -392,8 +392,8 @@ describe('drag & drop and duplicate in the elements tab (1.12)', () => {
     expect(grabbableElements('RING', [heart, heart], {})).toEqual([0, 1])
     expect(grabbableElements('NECKLACE', [heart, name, heart], {})).toEqual([0, 2])
     // A drop earring's first element hangs below; a stud without a stone has its first as the face.
-    expect(grabbableElements('EARRINGS', [heart, heart], { size: { earringStyleCode: 'drop' } })).toEqual([1])
-    expect(grabbableElements('EARRINGS', [heart, name, heart], { size: { earringStyleCode: 'stud' } })).toEqual([2])
+    expect(grabbableElements('EARRINGS', [heart, heart], { size: { earringStyleCode: 'drop' } })).toEqual([0, 1])
+    expect(grabbableElements('EARRINGS', [heart, name, heart], { size: { earringStyleCode: 'stud' } })).toEqual([0, 2])
     expect(grabbableElements('EARRINGS', [heart], { size: { earringStyleCode: 'stud' }, stones: [{ stoneCode: 'DIAMOND' }] })).toEqual([0])
     expect(grabbableElements('RING', [], {})).toEqual([])
   })
