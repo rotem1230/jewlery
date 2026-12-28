@@ -60,7 +60,7 @@ describe('sharing a picture of the jewel', () => {
     await t.prisma.design.update({ where: { id: design.id }, data: { version: { increment: 1 } } });
     const refused = await t.http.post(`${API}/designs/${design.id}/share`).set(owner.auth).expect(429);
     expect(refused.body.code).toBe('SHARE_LIMIT');
-  });
+  }, 180_000); // Ten sequential full-resolution renders can exceed the default 60 s on a busy runner.
 
   it('nobody else can share it, and a deleted design cannot be shared', async () => {
     const owner = await registerVerified(t);
