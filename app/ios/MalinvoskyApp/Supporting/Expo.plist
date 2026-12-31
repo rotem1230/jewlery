@@ -8,7 +8,7 @@
       <string>production</string>
     </dict>
     <key>EXUpdatesEnabled</key>
-    <true/>
+    <false/>
     <key>EXUpdatesURL</key>
     <string>https://u.expo.dev/be438aeb-085f-436a-a98a-9c8e0750cbbf</string>
     <key>EXUpdatesRuntimeVersion</key>

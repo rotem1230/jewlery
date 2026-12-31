@@ -677,7 +677,7 @@ export function DesignStudioScreen() {
   useEffect(() => {
     if (!route.params.start || !design || readOnly || startedRef.current === design.id) return
     startedRef.current = design.id
-    setTray(firstStep(studioTabs(itemTypeCode(design.itemType?.code))[0]))
+    setTray(firstStep(require('react-native').Settings.get('MJScene') || 'stones'))
   }, [design, readOnly, route.params.start])
 
   const openDetails = () => {
