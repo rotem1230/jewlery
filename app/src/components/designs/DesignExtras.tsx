@@ -1,3 +1,4 @@
+import { canSellSubscriptions } from '@/src/lib/subscriptionSales'
 import { useState } from 'react'
 import { Alert, Image, Linking, Pressable, ScrollView, Share, StyleSheet, Text, TextInput, View } from 'react-native'
 import { BrandButton } from '@/src/components/ui/BrandButton'
@@ -103,6 +104,7 @@ export function DesignExtras({ design, editable, onChanged, onShow, onPlans }: D
       // HD needs the hd_export entitlement (PRD 5.8); STL is free.
       const refusal = jobRefusal(err)
       if (refusal === 'paywall') {
+        if (!canSellSubscriptions()) return Alert.alert(t('studioExportTitle'), t('featureUnavailable'))
         Alert.alert(t('authErrorTitle'), t('dzExportPaywall'), [
           { text: t('cancel'), style: 'cancel' },
           { text: t('studioPaywallCta'), onPress: onPlans },

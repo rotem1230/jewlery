@@ -1,3 +1,4 @@
+import * as sales from '../src/lib/subscriptionSales'
 import { Alert, Linking, Share, type AlertButton } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
 import { shareDesign, unlockDesign, updateDesign } from '../src/api/designs'
@@ -100,7 +101,8 @@ describe("what moved out of the studio into the design's details (17.12)", () =>
     expect(share.mock.calls[0][0]).toMatchObject({ url: 'https://x.test/s/1' })
   })
 
-  it('the export says what each file is; a picture is shown, a model opened, a plan offered when it needs one', async () => {
+  it.each([true, false])('shows a picture, opens a model, offers a plan only with sales enabled (%s)', async (enabled) => {
+    const policy = jest.spyOn(sales, 'canSellSubscriptions').mockReturnValue(enabled)
     const tree = await render()
     await press(tree, 'design-export')
     expect(alert.mock.calls[0][1]).toBe(t('studioExportExplain'))
@@ -115,7 +117,14 @@ describe("what moved out of the studio into the design's details (17.12)", () =>
     ;(createRenderJob as jest.Mock).mockRejectedValue(new ApiError(403, '/render-jobs', JSON.stringify({ code: 'PAYWALL' })))
     await press(tree, 'design-export')
     await choose(t('studioExportPng'))
-    await choose(t('studioPaywallCta'))
-    expect(onPlans).toHaveBeenCalled()
+    if (enabled) {
+      await choose(t('studioPaywallCta'))
+      expect(onPlans).toHaveBeenCalled()
+    } else {
+      expect(alert.mock.calls.at(-1)![1]).toBe(t('featureUnavailable'))
+      expect(alert.mock.calls.at(-1)![2]).toBeUndefined()
+      expect(onPlans).not.toHaveBeenCalled()
+    }
+    policy.mockRestore()
   })
 })

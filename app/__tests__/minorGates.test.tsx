@@ -1,3 +1,4 @@
+import * as sales from '../src/lib/subscriptionSales'
 jest.mock('nativewind/jsx-runtime', () => require('react/jsx-runtime'))
 jest.mock('react-native-css-interop/jsx-runtime', () => require('react/jsx-runtime'))
 jest.mock('react-native-css-interop', () => ({ createInteropElement: require('react').createElement }))
@@ -107,7 +108,14 @@ describe('the blocks a minor meets (messages 09.05, 09.19, 09.24, 09.28)', () =>
     expect(requestGuardianApproval).toHaveBeenCalledWith('JEWELERS')
   })
 
-  it('a purchase: 09.28; "פנייה להורה" opens sharing', async () => {
+  it('on iOS a blocked purchase never asks someone else to buy a subscription', () => {
+    expect(showMinorBlock(apiError({ code: 'MINOR_CANNOT_PURCHASE' }), t)).toBe(true)
+    expect(alertCall()[1]).toBe(t('adultOnlyAction'))
+    expect(alertCall()[2]).toBeUndefined()
+  })
+
+  it('on Android a blocked purchase still offers sharing', async () => {
+    jest.spyOn(sales, 'canSellSubscriptions').mockReturnValue(true)
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' } as never)
     expect(showMinorBlock(apiError({ code: 'MINOR_CANNOT_PURCHASE' }), t)).toBe(true)
     expect(alertCall()[1]).toBe('רכישה מתבצעת רק בידי בגיר. הורה או אפוטרופוס יכול לבצע אותה עבורך בעצמו.')

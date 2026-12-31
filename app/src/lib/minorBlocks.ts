@@ -1,3 +1,4 @@
+import { canSellSubscriptions } from '@/src/lib/subscriptionSales'
 import { Alert, Share } from 'react-native'
 import { requestGuardianApproval } from '@/src/api/auth'
 import type { TranslationKey } from '@/src/i18n'
@@ -41,6 +42,10 @@ export function showMinorBlock(err: unknown, t: Translate): boolean {
   if (!(err instanceof ApiError)) return false
   const code = apiErrorCode(err)
   if (code === 'MINOR_CANNOT_PURCHASE') {
+    if (!canSellSubscriptions()) {
+      Alert.alert(t('guardianTitle'), t('adultOnlyAction'))
+      return true
+    }
     Alert.alert(t('guardianTitle'), t('minorCannotPurchase'), [
       { text: t('back'), style: 'cancel' },
       { text: t('guardianAskToBuy'), onPress: () => Share.share({ message: t('guardianAskToBuyMessage') }).catch(() => undefined) },

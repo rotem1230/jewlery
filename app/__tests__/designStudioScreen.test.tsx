@@ -1,3 +1,4 @@
+import * as sales from '../src/lib/subscriptionSales'
 import { Alert, Image, Text, type AlertButton } from 'react-native'
 import renderer, { act, type ReactTestRenderer } from 'react-test-renderer'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -768,7 +769,8 @@ describe('the render tray (17.12)', () => {
     expect(savedParameters(1).inspirationUploadId).toBe('pic-1')
   })
 
-  it('none left: says so and makes none', async () => {
+  it.each([false, true])('zero quota offers a plan only when sales are enabled (%s)', async (enabled) => {
+    const policy = jest.spyOn(sales, 'canSellSubscriptions').mockReturnValue(enabled)
     ;(getAiQuota as jest.Mock).mockResolvedValue({ limit: 10, used: 10, remaining: 0 })
     const tree = await renderStudio()
     await openTab(tree, 'render')
@@ -776,7 +778,12 @@ describe('the render tray (17.12)', () => {
     await type(tree, 'render-prompt', 'טבעת')
     await pressId(tree, 'render-make')
     expect(lastAlert()[0]).toBe(t('studioAiNoQuotaTitle'))
-    await answer(t('studioAiNoQuotaCta'))
+    if (enabled) await answer(t('studioAiNoQuotaCta'))
+    else {
+      expect(lastAlert()[1]).toBe(t('renderLimitReached'))
+      expect(lastAlert()[2]).toBeUndefined()
+    }
+    policy.mockRestore()
     expect(createInspiration).not.toHaveBeenCalled()
   })
 
@@ -828,7 +835,8 @@ describe('the render tray (17.12)', () => {
     try {
       const tree = await photographed()
       await pressId(tree, 'render-make')
-      expect(lastAlert()[1]).toBe(t('studioTryOnPaywall'))
+      expect(lastAlert()[1]).toBe(t('featureUnavailable'))
+      expect(lastAlert()[2]).toBeUndefined()
       expect(uploadChatFile).not.toHaveBeenCalled()
       expect(createInspiration).not.toHaveBeenCalled()
     } finally {
@@ -836,11 +844,14 @@ describe('the render tray (17.12)', () => {
     }
   })
 
-  it('placed by hand instead: nothing goes to the AI, and the plan is asked first', async () => {
+  it.each([true, false])('manual placement checks access before upload, sales enabled=%s', async (enabled) => {
+    const policy = jest.spyOn(sales, 'canSellSubscriptions').mockReturnValue(enabled)
     const tree = await photographed()
     await pressId(tree, 'render-make')
     await answer(t('renderByHand'))
-    expect(lastAlert()[1]).toBe(t('studioTryOnPaywall'))
+    expect(lastAlert()[1]).toBe(t(enabled ? 'studioTryOnPaywall' : 'featureUnavailable'))
+    if (!enabled) expect(lastAlert()[2]).toBeUndefined()
+    policy.mockRestore()
     expect(uploadChatFile).not.toHaveBeenCalled()
     expect(createInspiration).not.toHaveBeenCalled()
     expect(createVisualizationJob).not.toHaveBeenCalled()

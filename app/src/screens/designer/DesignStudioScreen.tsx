@@ -1,3 +1,4 @@
+import { canSellSubscriptions } from '@/src/lib/subscriptionSales'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, Animated, Image, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 import { ChevronLeft, ChevronRight, Redo2, Save, Undo2 } from 'lucide-react-native'
@@ -803,11 +804,13 @@ export function DesignStudioScreen() {
   // ---------------------------------------------------------------------------------------------
 
   const openPlans = () => tabNavigation?.navigate('Profile', { screen: 'Pricing', initial: false })
-  const showPaywall = (message: string) =>
-    Alert.alert(t('authErrorTitle'), message, [
+  const showPaywall = () => {
+    if (!canSellSubscriptions()) return Alert.alert(t('authErrorTitle'), t('featureUnavailable'))
+    Alert.alert(t('authErrorTitle'), t('studioTryOnPaywall'), [
       { text: t('cancel'), style: 'cancel' },
       { text: t('studioPaywallCta'), onPress: openPlans },
     ])
+  }
 
   // The latest values, for work that ends after this render.
   const latest = useRef({ persist, parameters, editable: false })
@@ -880,7 +883,7 @@ export function DesignStudioScreen() {
       const [flags, entitlements] = await Promise.all([getFeatureFlags().catch(() => null), getMyEntitlements()])
       const gate = tryOnGate(flags, entitlements)
       if (gate === 'coming_soon') Alert.alert(t('dzTryOnComingSoonTitle'), t('dzTryOnComingSoon'))
-      else if (gate === 'paywall') showPaywall(t('studioTryOnPaywall'))
+      else if (gate === 'paywall') showPaywall()
       else {
         const { id } = await uploadChatFile(photo)
         await rememberLoosePhoto(id)
@@ -913,7 +916,7 @@ export function DesignStudioScreen() {
       setTryOnPhoto(null)
       const refusal = jobRefusal(err)
       if (refusal === 'coming_soon') Alert.alert(t('dzTryOnComingSoonTitle'), t('dzTryOnComingSoon'))
-      else if (refusal === 'paywall') showPaywall(t('studioTryOnPaywall'))
+      else if (refusal === 'paywall') showPaywall()
       else if (refusal === 'quota') Alert.alert(t('authErrorTitle'), t('dzTryOnQuota'))
       else Alert.alert(t('authErrorTitle'), parseApiError(err) || t('studioTryOnFailed'))
     } finally {

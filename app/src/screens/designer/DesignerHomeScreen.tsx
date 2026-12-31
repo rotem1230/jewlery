@@ -1,3 +1,4 @@
+import { canSellSubscriptions } from '@/src/lib/subscriptionSales'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ScrollView, StyleSheet, View } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
@@ -43,7 +44,7 @@ export function DesignerHomeScreen() {
   const userId = useAppSelector((s) => s.auth.user?.id)
   const [trialModalVisible, setTrialModalVisible] = useState(false)
 
-  const subQuery = useAsyncData((signal) => getMySubscription(signal), { deps: [accessToken] })
+  const subQuery = useAsyncData((signal) => getMySubscription(signal), { deps: [accessToken], immediate: canSellSubscriptions() })
 
   const bannersQuery = useAsyncData((signal) => listBanners('home_banner', signal), { deps: [] })
   const banner = bannerViews(bannersQuery.data)[0] ?? null
@@ -100,7 +101,7 @@ export function DesignerHomeScreen() {
   // "Your trial is ending": a trial that ends within three days, at most once a day.
   const subscription = subQuery.data
   useEffect(() => {
-    if (!userId || !subscription) return
+    if (!canSellSubscriptions() || !userId || !subscription) return
     let cancelled = false
     const check = async () => {
       const now = new Date()
@@ -118,7 +119,7 @@ export function DesignerHomeScreen() {
   return (
     <View style={styles.root}>
       <TrialExpiredModal
-        visible={trialModalVisible}
+        visible={canSellSubscriptions() && trialModalVisible}
         title={t('trialExpiredTitle')}
         message={t('trialExpiredMessage')}
         primaryLabel={t('trialExpiredCta')}

@@ -1,3 +1,4 @@
+import { canSellSubscriptions } from '@/src/lib/subscriptionSales'
 /**
  * Shared HTTP transport for the backend.
  *
@@ -302,7 +303,7 @@ const ERROR_CODE_MESSAGES = new Map<string, TranslationKey>([
   ['QUOTE_NOT_PENDING', 'shErrQuoteNotPending'],
   ['QUOTE_PENDING', 'shErrQuotePending'],
   ['ORDER_COMPLETED', 'shErrOrderCompleted'],
-  ['PAYWALL', 'shErrPaywall'],
+  ['PAYWALL', canSellSubscriptions() ? 'shErrPaywall' : 'featureUnavailable'],
   ['FEATURE_DISABLED', 'shErrFeatureDisabled'],
   ['DESIGN_COMPLETED', 'shErrDesignCompleted'],
   ['DESIGN_NOT_PUBLISHED', 'shErrDesignNotPublished'],

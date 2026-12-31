@@ -1,3 +1,4 @@
+import { canSellSubscriptions } from '@/src/lib/subscriptionSales'
 import { getAiQuota } from '@/src/api/ai'
 import { useAsyncData } from '@/src/hooks/useAsyncData'
 import { useNavigation } from '@react-navigation/native'
@@ -31,8 +32,12 @@ export function RenderBalanceScreen() {
         <SettingsBlock title={t('renderFreeTitle')} body={data.freeLimit === null ? t('renderFreeUnlimited') : t('renderFree').replace('{{n}}', String(data.freeLimit))} />
       ) : null}
       <SettingsBlock title={t('renderWhatTitle')} body={t('renderWhatBody')} />
-      <SettingsBlock title={t('renderMoreTitle')} body={t('renderMoreBody')} />
-      <SettingsLink testID="render-plans" label={t('renderMoreCta')} onPress={() => navigation.navigate('Pricing')} />
+      {canSellSubscriptions() ? (
+        <>
+          <SettingsBlock title={t('renderMoreTitle')} body={t('renderMoreBody')} />
+          <SettingsLink testID="render-plans" label={t('renderMoreCta')} onPress={() => navigation.navigate('Pricing')} />
+        </>
+      ) : null}
     </SettingsPage>
   )
 }

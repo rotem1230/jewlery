@@ -1,3 +1,4 @@
+import { canSellSubscriptions } from '@/src/lib/subscriptionSales'
 /**
  * The studio's "render" tray (the client's notes of 17.12): a picture of the design by AI; the
  * design worn, on the designer's own photo; a design read from a picture; a personal element's
@@ -89,7 +90,7 @@ export function useStudioRender(options: StudioRenderOptions) {
     if (quota) {
       Alert.alert(title, quota.message, [
         { text: t('cancel'), style: 'cancel' },
-        ...(quota.upgrade ? [{ text: t('studioPaywallCta'), onPress: () => latest.current.onPlans() }] : []),
+        ...(quota.upgrade && canSellSubscriptions() ? [{ text: t('studioPaywallCta'), onPress: () => latest.current.onPlans() }] : []),
       ])
       return
     }
@@ -100,6 +101,10 @@ export function useStudioRender(options: StudioRenderOptions) {
   const confirm = async (): Promise<boolean> => {
     const remaining = await getAiQuota().then((quota) => quota.remaining, () => undefined)
     if (remaining === 0) {
+      if (!canSellSubscriptions()) {
+        Alert.alert(t('studioAiNoQuotaTitle'), t('renderLimitReached'))
+        return false
+      }
       const plans = await ask(t('studioAiNoQuotaTitle'), t('studioAiNoQuotaBody'), [
         { text: t('cancel'), value: false, style: 'cancel' },
         { text: t('studioAiNoQuotaCta'), value: true },

@@ -25,7 +25,8 @@ type ProfileNav = NativeStackNavigationProp<ProfileStackParamList, 'ProfileHome'
 
 /** The app in the stores: Google Play by its id; the App Store's id is set once the app is published there. */
 const ANDROID_PACKAGE = 'com.malinvoskyapp'
-const APP_STORE_ID = ''
+const APP_STORE_ID = '6854709352'
+const IOS_URL = `https://apps.apple.com/app/id${APP_STORE_ID}`
 const PLAY_URL = `https://play.google.com/store/apps/details?id=${ANDROID_PACKAGE}`
 
 /**
@@ -161,14 +162,13 @@ export function ProfileScreen() {
         offerGuide(() => navigation.getParent()?.navigate('Home', { screen: 'HomeMain', initial: false }))
         return
       case 'shareApp': {
-        const url = Platform.OS === 'android' ? PLAY_URL : APP_STORE_ID ? 'https://apps.apple.com/app/id' + APP_STORE_ID : ''
+        const url = Platform.OS === 'android' ? PLAY_URL : IOS_URL
         void Share.share({ message: [t('shareAppMessage'), url].filter(Boolean).join('\n') }).catch(() => undefined)
         return
       }
       case 'rateUs':
         if (Platform.OS === 'android') void Linking.openURL(`market://details?id=${ANDROID_PACKAGE}`).catch(() => Linking.openURL(PLAY_URL))
-        else if (APP_STORE_ID) void Linking.openURL(`itms-apps://apps.apple.com/app/id${APP_STORE_ID}?action=write-review`)
-        else Alert.alert(t('settingsRateUs'), t('rateUsSoon'))
+        else void Linking.openURL(`itms-apps://apps.apple.com/app/id${APP_STORE_ID}?action=write-review`).catch(() => Linking.openURL(IOS_URL).catch(() => Alert.alert(t('settingsRateUs'), t('rateUsSoon'))))
         return
       case 'appVersion': {
         const update = Updates.updateId ? ` · ${Updates.updateId.slice(0, 8)}` : ''

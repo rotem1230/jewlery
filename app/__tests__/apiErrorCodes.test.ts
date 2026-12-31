@@ -17,7 +17,7 @@ describe('error codes the server explains in Hebrew', () => {
     ['QUOTE_NOT_PENDING', 409, 'This quote is no longer pending', 'הצעת המחיר כבר אינה ממתינה לתשובה'],
     ['QUOTE_PENDING', 409, 'Withdraw your quote before declining the request', 'יש לבטל את הצעת המחיר שלך לפני דחיית הבקשה'],
     ['ORDER_COMPLETED', 409, 'This order is completed', 'ההזמנה כבר הושלמה'],
-    ['PAYWALL', 403, 'Entitlement "x" is required', 'הפעולה זמינה במנוי בתשלום'],
+    ['PAYWALL', 403, 'Entitlement "x" is required', 'האפשרות הזו אינה זמינה בחשבון שלך.'],
     ['FEATURE_DISABLED', 403, 'Visualization is not enabled', 'האפשרות תהיה זמינה בקרוב'],
     [
       'DESIGN_COMPLETED',

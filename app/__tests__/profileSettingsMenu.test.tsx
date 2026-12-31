@@ -125,7 +125,7 @@ describe('the settings menu on the profile screen', () => {
     await act(async () => tree.unmount())
   })
 
-  it('share the app, the app version, and rate us (until the app is in the stores: said so)', async () => {
+  it('iOS sharing and reviews use the Adir MyJewel record', async () => {
     const share = jest.spyOn(Share, 'share').mockResolvedValue({ action: 'sharedAction' })
     const tree = await render()
     await act(async () => menuItem(tree, t('settingsShareApp')).props.onPress())
@@ -135,8 +135,8 @@ describe('the settings menu on the profile screen', () => {
     expect(alert.mock.calls[alert.mock.calls.length - 1][1]).toContain('1.0.0')
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true)
     await act(async () => menuItem(tree, t('settingsRateUs')).props.onPress())
-    expect(open).not.toHaveBeenCalled()
-    expect(alert.mock.calls[alert.mock.calls.length - 1][1]).toBe(t('rateUsSoon'))
+    expect(share.mock.calls[0][0]).toMatchObject({ message: expect.stringContaining('https://apps.apple.com/app/id6854709352') })
+    expect(open).toHaveBeenCalledWith('itms-apps://apps.apple.com/app/id6854709352?action=write-review')
     share.mockRestore()
     open.mockRestore()
     await act(async () => tree.unmount())
