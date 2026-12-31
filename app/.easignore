@@ -79,3 +79,11 @@ yarn-error.log
 .env.*
 __tests__/
 coverage/
+
+/android/
+*.p12
+*.p8
+*.pem
+*.mobileprovision
+credentials.json
+.expo/

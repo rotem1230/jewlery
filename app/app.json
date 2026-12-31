@@ -3,13 +3,22 @@
   "displayName": "MyJewel",
   "extra": {
     "eas": {
-      "projectId": "b41aea9c-d809-42c6-ba73-f508d6169066"
+      "projectId": "be438aeb-085f-436a-a98a-9c8e0750cbbf"
     }
   },
-  "runtimeVersion": "1.0.0",
+  "runtimeVersion": "1.0.0-ios-store",
   "updates": {
-    "url": "https://u.expo.dev/b41aea9c-d809-42c6-ba73-f508d6169066",
+    "url": "https://u.expo.dev/be438aeb-085f-436a-a98a-9c8e0750cbbf",
     "checkAutomatically": "ON_LOAD",
     "fallbackToCacheTimeout": 0
+  },
+  "slug": "myjewel-store",
+  "owner": "rotem003s-team",
+  "version": "1.0.0",
+  "ios": {
+    "bundleIdentifier": "com.deploy.myjewel",
+    "buildNumber": "1",
+    "supportsTablet": true,
+    "usesAppleSignIn": true
   }
 }

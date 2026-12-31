@@ -37,14 +37,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>Find jewelers near you.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>Take photos to share with your jeweler or designer in chat.</string>
+	<string>Take a photo to preview jewelry on yourself or share an image in a chat with your jeweler or designer.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Choose photos from your library to share in chat.</string>
+	<string>Choose a photo to preview a design, try on jewelry or share an image in chat.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Save shared chat photos to your library.</string>
+	<string>Save photos you take with the chat camera to your photo library.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Record voice messages to send in chat.</string>
 	<key>RCTNewArchEnabled</key>

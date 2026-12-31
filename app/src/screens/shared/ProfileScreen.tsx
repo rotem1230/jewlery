@@ -160,9 +160,11 @@ export function ProfileScreen() {
       case 'guide':
         offerGuide(() => navigation.getParent()?.navigate('Home', { screen: 'HomeMain', initial: false }))
         return
-      case 'shareApp':
-        void Share.share({ message: `${t('shareAppMessage')}\n${PLAY_URL}` }).catch(() => undefined)
+      case 'shareApp': {
+        const url = Platform.OS === 'android' ? PLAY_URL : APP_STORE_ID ? 'https://apps.apple.com/app/id' + APP_STORE_ID : ''
+        void Share.share({ message: [t('shareAppMessage'), url].filter(Boolean).join('\n') }).catch(() => undefined)
         return
+      }
       case 'rateUs':
         if (Platform.OS === 'android') void Linking.openURL(`market://details?id=${ANDROID_PACKAGE}`).catch(() => Linking.openURL(PLAY_URL))
         else if (APP_STORE_ID) void Linking.openURL(`itms-apps://apps.apple.com/app/id${APP_STORE_ID}?action=write-review`)

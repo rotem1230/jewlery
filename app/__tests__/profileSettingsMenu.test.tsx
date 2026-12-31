@@ -130,6 +130,7 @@ describe('the settings menu on the profile screen', () => {
     const tree = await render()
     await act(async () => menuItem(tree, t('settingsShareApp')).props.onPress())
     expect((share.mock.calls[0][0] as { message: string }).message).toContain(t('shareAppMessage'))
+    expect((share.mock.calls[0][0] as { message: string }).message).not.toContain('play.google.com')
     await act(async () => menuItem(tree, t('settingsAppVersion')).props.onPress())
     expect(alert.mock.calls[alert.mock.calls.length - 1][1]).toContain('1.0.0')
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true)

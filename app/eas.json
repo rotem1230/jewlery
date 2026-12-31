@@ -1,7 +1,7 @@
 {
   "cli": {
     "version": ">= 16.0.0",
-    "appVersionSource": "remote"
+    "appVersionSource": "local"
   },
   "build": {
     "base": {
@@ -10,32 +10,15 @@
         "API_BASE_URL": "https://api.malinovskyjewelry.com/api/v1"
       }
     },
-    "preview": {
-      "extends": "base",
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk",
-        "gradleCommand": ":app:assembleRelease"
-      },
-      "ios": {
-        "simulator": false
-      },
-      "channel": "preview"
-    },
     "production": {
       "extends": "base",
+      "environment": "production",
       "distribution": "store",
-      "autoIncrement": true,
-      "android": {
-        "buildType": "app-bundle"
-      },
-      "channel": "production"
-    }
-  },
-  "submit": {
-    "production": {
+      "channel": "production",
       "ios": {
-        "ascAppId": "6822741753"
+        "scheme": "MalinvoskyApp",
+        "credentialsSource": "local",
+        "buildConfiguration": "Release"
       }
     }
   }

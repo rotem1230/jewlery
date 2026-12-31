@@ -299,7 +299,7 @@
 					"-lc++",
 				);
 				CODE_SIGN_ENTITLEMENTS = MalinvoskyApp/MalinvoskyApp.entitlements;
-				PRODUCT_BUNDLE_IDENTIFIER = com.malinvoskyapp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.deploy.myjewel;
 				PRODUCT_NAME = MalinvoskyApp;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
@@ -329,7 +329,7 @@
 					"-lc++",
 				);
 				CODE_SIGN_ENTITLEMENTS = MalinvoskyApp/MalinvoskyApp.entitlements;
-				PRODUCT_BUNDLE_IDENTIFIER = com.malinvoskyapp;
+				PRODUCT_BUNDLE_IDENTIFIER = com.deploy.myjewel;
 				PRODUCT_NAME = MalinvoskyApp;
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SWIFT_VERSION = 5.0;
